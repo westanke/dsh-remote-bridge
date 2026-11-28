@@ -320,7 +320,14 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   })
   // /ws/mobile 的全局模型目录 / providers / 文件浏览需要 settings 与 files 适配器，
   // 它们在此刻才构造完成（晚于 RemoteApiServer），通过 setter 注入避免构造顺序环。
-  remote.attachMobileHostServices({ settings, files, ...(jobs === undefined ? {} : { jobs }) })
+  // `maxUploadBytes` 与 REST `PUT /roots/{id}/content` 共用同一份配置：`file-write`
+  // 帧不能有第二个上限（同一能力两个上限 = 客户端只能按小的那个猜）。
+  remote.attachMobileHostServices({
+    settings,
+    files,
+    maxUploadBytes,
+    ...(jobs === undefined ? {} : { jobs }),
+  })
   remote.attachMobileRemoteServices(hostRemote.services, resolveKernelCatalog)
   remote.setCapabilityResolver(() => kernelCapabilityFlags(resolveKernelCatalog()))
   router = new ApiRouter({

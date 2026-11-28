@@ -141,6 +141,14 @@ export type ClientFrameType =
   | 'file-resolve'
   | 'file-list'
   | 'directory-create'
+  // 文件写操作（能力位 file-write-v1 / file-trash-v1，2026-11-28）。REST 的
+  // `PUT /roots/{id}/content`、`PATCH/DELETE /roots/{id}/entries`、`/trash*`
+  // 的帧等价物：路径语义与 REST 完全一致（授权根内相对路径 + 可选根提示）。
+  | 'file-write'
+  | 'file-rename'
+  | 'file-delete'
+  | 'trash-list'
+  | 'trash-restore'
   | 'host'
   | 'default-model'
   | 'save-default-model'
@@ -189,6 +197,10 @@ export type ClientFrameType =
   | 'session-agent-preset'
   | 'fork'
   | 'workspace-create'
+  // 工作区改名/删除（能力位 workspace-manage-v1）：帧等价于 REST 的
+  // `PATCH` / `DELETE /chat/workspaces/{workspaceId}`。
+  | 'workspace-update'
+  | 'workspace-delete'
   | 'select-agent-preset'
   | 'file-upload-open'
   | 'file-upload-chunk'
@@ -197,6 +209,9 @@ export type ClientFrameType =
   | 'file-upload-status'
   | 'agent-team'
   | 'subagents'
+  // 子会话历史分页（能力位 subagent-history-v1，帧版
+  // `GET /chat/sessions/{leadSessionId}/subagents/{subagentId}/messages`）。
+  | 'subagent-history'
   | 'speech-catalog'
   | 'speech-subscribe'
   | 'speech-unsubscribe'
@@ -234,6 +249,59 @@ export type ClientFrameType =
   | 'job-kill'
 
 /** 服务端 → 客户端的 `kind` 取值。 */
+/**
+ * 全部客户端帧 type 的运行时词表（与上面的 `ClientFrameType` 联合一一对应）。
+ *
+ * 存在的理由：`hello.frames` 要把「本桥能处理哪些帧」告诉客户端，而 type union
+ * 在运行时不存在。增加/删除帧时两处必须同改 —— `tests/mobile-frame-contract.spec.ts`
+ * 会解析源码里的 union 并与此词表做**集合相等**断言，漏改直接红。
+ *
+ * 顺序与 union 声明序一致（分组可读）；对外宣告用 `availableClientFrames()`，
+ * 那里会去重并字典序排序。
+ */
+export const CLIENT_FRAME_TYPES: readonly ClientFrameType[] = [
+  'ping', 'subscribe', 'unsubscribe', 'message',
+  'workspaces', 'sessions', 'history', 'attachment',
+  'file-download-open', 'file-download-read', 'file-download-cancel', 'file-resolve',
+  'file-list', 'directory-create', 'file-write', 'file-rename',
+  'file-delete', 'trash-list', 'trash-restore', 'host',
+  'default-model', 'save-default-model', 'models', 'providers',
+  'commands', 'command-execute', 'command-options', 'command-select',
+  'select-model', 'permission-options', 'permission', 'context-usage',
+  'session-stats', 'tasks', 'goal', 'goal-edit',
+  'goal-pause', 'goal-resume', 'goal-clear', 'session-queues',
+  'queue-update', 'goals-get', 'plugin-catalog', 'plugin-inspect',
+  'plugin-install', 'plugin-settings', 'agent-presets', 'question-answer',
+  'question-cancel', 'questions', 'approval-response', 'session-create',
+  'session-cancel', 'session-archive', 'session-rename', 'session-pin',
+  'session-unpin', 'session-wait', 'session-agent-preset', 'fork',
+  'workspace-create', 'workspace-update', 'workspace-delete', 'select-agent-preset',
+  'file-upload-open', 'file-upload-chunk', 'file-upload-finish', 'file-upload-cancel',
+  'file-upload-status', 'agent-team', 'subagents', 'subagent-history',
+  'speech-catalog', 'speech-subscribe', 'speech-unsubscribe', 'speech-configure',
+  'speech-prepare', 'speech-cancel-preparation', 'speech-transcribe', 'speech-cancel',
+  'schedule-catalog', 'schedule-list', 'schedule-history', 'schedule-update',
+  'schedule-delete', 'kernel-call', 'kernel-call-cancel', 'plugin-detail',
+  'plugin-install-status', 'plugin-remove', 'plugin-update', 'plugin-versions',
+  'plugin-registries', 'schedule-create', 'schedule-edit', 'schedule-view',
+  'schedule-run', 'schedule-delete-inactive', 'job-list', 'job-output',
+  'job-kill',
+]
+
+/**
+ * 这条连接实际能处理的客户端帧 type：去重 + 字典序。
+ *
+ * `kernel-call` / `kernel-call-cancel` 是 `dshrb-v1` 子协议面：没协商 dshrb 或内核
+ * 服务不可用时，它们虽然仍在词表里（会回 `NOT_IMPLEMENTED` 而不是 `UNKNOWN_TYPE`），
+ * 但不算「能处理」，所以从 `hello.frames` 里剔除。
+ */
+export function availableClientFrames(includeKernelCallFrames: boolean): string[] {
+  const frames = includeKernelCallFrames
+    ? CLIENT_FRAME_TYPES
+    : CLIENT_FRAME_TYPES.filter(type => type !== 'kernel-call' && type !== 'kernel-call-cancel')
+  return [...new Set(frames)].sort()
+}
+
 export type ServerFrameKind =
   | 'hello'
   | 'pong'
@@ -257,6 +325,11 @@ export type ServerFrameKind =
   | 'attachment'
   | 'file-list'
   | 'directory-create'
+  | 'file-written'
+  | 'file-renamed'
+  | 'file-deleted'
+  | 'trash-list'
+  | 'trash-restored'
   | 'file-download-opened'
   | 'file-download-chunk'
   | 'file-download-cancelled'
@@ -268,6 +341,7 @@ export type ServerFrameKind =
   | 'file-upload-status'
   | 'agent-team'
   | 'subagents'
+  | 'subagent-history'
   | 'speech-catalog'
   | 'speech-subscribed'
   | 'speech-unsubscribed'
@@ -307,6 +381,8 @@ export type ServerFrameKind =
   | 'session-created'
   | 'fork'
   | 'workspace-create'
+  | 'workspace-updated'
+  | 'workspace-deleted'
   | 'session-stats'
   | 'context-usage'
   | 'session-archived'
@@ -380,6 +456,14 @@ export interface ServerEnvelope {
 export interface HelloData {
   protocol: number
   capabilities: string[]
+  /**
+   * 本连接**实际能处理**的客户端帧 type（去重 + 字典序，2026-11-28 新增）。
+   *
+   * 客户端据此判断某个帧能不能用，不必拿能力位反推 REST 面；老客户端忽略该字段
+   * 即可（纯增量，向后兼容）。`kernel-call` / `kernel-call-cancel` 只在协商了
+   * `dshrb-v1` 且内核服务可用时出现。
+   */
+  frames?: string[]
   authenticated: boolean
   device?: { id: string; name: string; scopes: string[]; rootIds: string[] }
   port?: number

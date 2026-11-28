@@ -51,7 +51,8 @@
 
 ### 2. 迁移中：帧已就绪，客户端仍在用 REST
 
-这三域是 2026-10 为 App 补的 REST 对等面（见 [BFF-REST-CONTRACT.md](BFF-REST-CONTRACT.md)）。
+前三域是 2026-10 为 App 补的 REST 对等面（见 [BFF-REST-CONTRACT.md](BFF-REST-CONTRACT.md)）；
+后四行是 2026-11-28 补的帧 —— 它们原先记在下面的「永久例外」里，桥侧 WS 补齐后移到这里。
 帧是主路径，REST 只作回落；3.0.0 前迁完后按上表规则降级为「已弃用」。
 
 | REST（老） | 替代帧（新） | 说明 |
@@ -60,6 +61,10 @@
 | `/chat/schedules` 四条 | `schedule-*` 十个帧 | 定时任务（REST 只支持 cron 形态） |
 | `/chat/speech/*` 三条 | `speech-*` 八个帧 | 官方语音输入 |
 | `POST …/attachments`（单条 base64） | 分块上传 / `attachment` 读取 | 大文件不可靠，建议直接分块 |
+| `/roots/{rootId}/entries` 的 `POST`/`PATCH`/`DELETE`、`PUT /roots/{rootId}/content` | `file-write` / `file-rename` / `file-delete` | 2026-11-28；同一套 `FileService` 与路径校验 |
+| `GET /trash`、`POST /trash/{trashId}/restore` | `trash-list` / `trash-restore` | 2026-11-28；同一套回收站实现 |
+| `PATCH/DELETE /chat/workspaces/{workspaceId}` | `workspace-update` / `workspace-delete` | 2026-11-28；与 REST 同一 `chat.*Workspace` 适配层 |
+| `GET /chat/sessions/{lead}/subagents/{subagentId}/messages` | `subagent-history` | 2026-11-28；同样两步授权（Lead 可见 + 投影成员背书） |
 
 ### 3. 永久例外：没有帧等价物，不弃用
 
@@ -68,15 +73,13 @@
 | `/manage/*`、`GET /image-handoff`、`GET /plugin/dsh-remote-bridge/raw` | 浏览器直连/免令牌只读，HTTP 语义本身就是需求 |
 | `GET /healthz`、`GET /debug/host-services` | 运维与排障探针 |
 | `POST /pairings/exchange`、`GET /devices/self` | 配对发生在 WS 握手之前 |
-| `/roots*`、`/trash*` | 授权根与回收站管理；`file-*` 帧只覆盖工作区文件 |
+| `GET /roots`、`GET /roots/resolve`、`GET /roots/{rootId}/content` | 授权根清单、**绝对路径 → 根内路径**解析、原始字节/流式读取（`ETag` 条件请求与 `<img>` 直连要 HTTP 语义）。目录浏览与写/改名/删/回收站已有帧 |
 | `GET /attachments/{attachmentId}` | 附件字节；消息里以 `file` 部件引用 |
-| `/chat/sessions/{lead}/subagents/{subagentId}/messages` | 子会话历史没有帧 |
-| `POST /chat/workspaces`、`PATCH/DELETE /chat/workspaces/{id}` | 帧只有 `workspace-create` |
 | `/settings/*` | 设置面：帧只覆盖 `providers` 只读、`plugin-*` 插件管理与 `default-model` |
 
 ### 4. 给我的迁移指引
 
-1. 先连 `/ws/mobile`，用 `hello.capabilities` 判断帧是否可用；
+1. 先连 `/ws/mobile`：用 `hello.frames`（2026-11-28 起，**本连接实际能处理的客户端帧 type，去重 + 字典序**）判断某个帧能不能发；老桥没有该字段时退回 `hello.capabilities`；
 2. 只有「连不上 WS」或「对端老桥回 `NOT_IMPLEMENTED`」才回落 REST —— 回落原因要能说清；
 3. 3.0.0 之前把表 1、表 2 的调用全部换成帧。表 3 不需要迁移。
 
@@ -218,6 +221,10 @@ REST 调用全部失败。管理面则靠**端口分离**做拓扑级隔离 —�
 重建即换新 —— 客户端应用最新的 `url`，不要缓存。
 
 ## 管理文件
+
+> WS 客户端优先用帧：浏览/写/改名/删除/回收站分别是 `file-list`、`file-write`、`file-rename`、
+> `file-delete`、`trash-list` / `trash-restore`（2026-11-28 起完整，见「客户端 → 服务端帧」表）。
+> 本节的 REST 面保留给 `<img>` 直连、流式读取、`ETag` 条件请求这类 HTTP 语义场景。
 
 路径必须由 `rootId` 和使用 `/` 的相对路径组成：
 
@@ -508,6 +515,10 @@ GET /api/v1/attachments/{attachmentId}?sessionId=<sessionId>
 `GET /chat/sessions/{leadSessionId}/subagents/{subagentId}/messages` 读**子会话**历史，
 参数与响应形状与上一条**完全一致**（同样受字节预算约束、同样带 `historyFormatVersion`）。
 
+WS 等价帧：`subagent-history {leadSessionId, subagentId, beforeSeq?, maxMessages?}` → 同名 kind，
+走**同一个** `chat.subagentHistory()`（同样的两步授权与字节预算），路径校验/错误码与本节完全一致
+（非成员或投影取不到统一 `SUBAGENT_NOT_FOUND`）。2026-11-28 起这条 REST 不再是唯一入口。
+
 为什么需要单独一条路径：内核 0.2.x 把子会话也列在 `sessions.list` 里并标 `origin: 'subagent'`，
 而桥把这类行整批滤掉（内核拒绝把子会话当普通会话激活，暴露出来只会得到「点开就崩」的行）。
 `requireSession()` 的可见性判定建立在 `listSessions()` 上，于是任何子会话 id 打进
@@ -729,7 +740,7 @@ curl http://127.0.0.1:3090/api/v1/debug/host-services \
 | --- | --- | --- | --- |
 | usage（用法错） | `false` | `UNKNOWN_TYPE`、`MISSING_TYPE`、`INVALID_FRAME`、`MISSING_PARAMS`、`bad-request`/`BAD_REQUEST`、`REQUEST_INVALID`、`JSON_INVALID`、`NOT_IMPLEMENTED`、`PATH_OUTSIDE_ROOTS` | 客户端 bug 或能力缺失：原样重发永远不会成功，修请求或换内核 |
 | auth（授权缺） | `false` | `AUTH_REQUIRED`、`FORBIDDEN_SCOPE`、`SCOPE_REQUIRED`、`ACCOUNT_SIGNED_OUT`、`TUNNEL_MODE_ADMIN_DISABLED` | 走重新配对/授权流程，重试无意义 |
-| state（状态已定） | `false` | `NOT_FOUND`、`ROUTE_NOT_FOUND`、`SESSION_NOT_FOUND`、`CONFLICT`、`PAYLOAD_TOO_LARGE` | 结果确定，重试只会拿到同一个答案 |
+| state（状态已定） | `false` | `NOT_FOUND`、`ROUTE_NOT_FOUND`、`SESSION_NOT_FOUND`、`CONFLICT`、`PAYLOAD_TOO_LARGE`、`SHA256_MISMATCH` | 结果确定，重试只会拿到同一个答案（`SHA256_MISMATCH` 说明文件在预期之外变了：重读内容、核对新摘要再写；帧 `details.currentSha256` 带当前摘要） |
 | transport（传输层限制） | `true` | `FRAME_TOO_LARGE` | 入站单帧超过 `hello.maxFrameBytes`：先收到本 error 帧，随后 close `1009`；按 `details.limitBytes` 压缩/拆分后重连重发，仍超限才需要调大 `maxPayloadBytes` |
 | upstream（上游暂时性故障） | `true` | `UPSTREAM_UNAVAILABLE`、`SCHEDULE_FAILED`、`TIMEOUT`、`RATE_LIMITED` | 可原样重试；`RATE_LIMITED` 的 `details.retryAfterMs` 给了退避时长 |
 | internal（桥内部错） | `true` | `INTERNAL_ERROR` | 可原样重试，但同一请求反复失败就该上报 |
@@ -989,10 +1000,12 @@ v2.8 新增，**现在是桥的第一协议面**：新能力只在这里落帧�
 每条被接受的连接，第一帧是 `hello`：
 
 ```json
-{ "kind": "hello", "protocol": 3, "capabilities": [...], "authenticated": true|false, "device": {...}, "port": 3090, "clients": N, "maxFrameBytes": 1048576 }
+{ "kind": "hello", "protocol": 3, "capabilities": [...], "frames": ["attachment", "..."], "authenticated": true|false, "device": {...}, "port": 3090, "clients": N, "maxFrameBytes": 1048576 }
 ```
 
 `capabilities` 与 `connection.ready` 的能力位同源（见 `src/host/capabilities.ts`），命名 `<能力>-v<主版本>`，只增不撤。
+
+`frames`（2026-11-28）：**本连接实际能处理的客户端帧 `type` 全集，去重后按字典序排序**。它是 `capabilities` 的帧级补充——客户端不必再拿「REST 面有没有这个能力」反推「这个帧能不能发」；发之前查一下 `frames` 即可。纯增量字段：老客户端忽略、老桥（2026-11-28 之前）不发，客户端缺失时回退到 `capabilities`。`kernel-call` 与 `kernel-call-cancel` **只在**协商了 `dshrb-v1` 且内核服务可用的连接上出现（未协商时它们仍在服务端词表里，会回 `NOT_IMPLEMENTED`，但不宣告为「可处理」）。
 
 `maxFrameBytes`（issue #IKXGYX）：**本连接的入站单帧上限（字节）**。服务端按实际生效值宣告（`maxPayloadBytes` 可配，issue #10），客户端据此设置自己发送帧的上限，不要按 1 MiB 默认值硬编码；超限时服务端先补一帧 `FRAME_TOO_LARGE` error（`/ws/mobile`），再以 close `1009` 关闭，reason 为 `FRAME_TOO_LARGE limitBytes=…`；`/api/v1/events` 没有 error 帧，只带同样的 close reason。老版本桥（2026-11-23 之前）不发该字段，客户端缺省回退 1 MiB。
 
@@ -1047,8 +1060,12 @@ v2.8 新增，**现在是桥的第一协议面**：新能力只在这里落帧�
 | `session-cancel` / `session-archive` / `session-rename` / `fork` | 会话生命周期 | `sessionId` |
 | `session-pin` / `session-unpin` | 置顶/取消置顶会话（能力位 `session-pin-v1`） | `sessionId`；应答 `session-pinned` / `session-unpinned` 带 `{sessionId, pinnedSessionIds}`（完整集合，最近置顶在前）。越权 id 回 `SESSION_NOT_FOUND`；重复操作幂等 |
 | `session-wait` | 长轮询会话状态（DSH 0.2.2 `session/wait`，P2-C） | `sessionId`, `timeoutMs?`（1–120000，缺省 30000）, `afterSeq?`, `maxMessages?`（1–200）；应答 `session-waited` 带 `{sessionId, wait:{reason:'idle'\|'input-required'\|'timeout', state, output}}` 原样透传内核结果 |
-| `directory-create` / `workspace-create` | 目录/工作区操作 | `directory-create`/`workspace-create`：`rootId?`,`path`（`directory-create` 还可带 `name`），均限授权根内；授权根内浏览用 `file-list` |
+| `file-list` | 授权根内目录列举（`GET /roots/{rootId}/entries` 的帧等价物） | `rootId?` + `path?`（**根内相对路径**，缺省 `''` = 根目录）、`limit?`、`cursor?`。**2026-11-28 修正**：给了 `rootId` 时相对 `path` 就按该根解析（此前非空 `path` 一律当宿主绝对路径）；不带 `rootId` 的相对路径落首个授权根；**绝对宿主路径仍兼容**，但必须命中授权根，否则 `PATH_OUTSIDE_ROOTS`；`..` 等非法段回 `PATH_INVALID`，未授权/不存在的 `rootId` 回 `ROOT_NOT_FOUND`；需 `files.read` |
+| `directory-create` / `workspace-create` / `workspace-update` / `workspace-delete` | 目录与工作区操作（后两帧需 `workspace-manage-v1`，2026-11-28） | `directory-create`/`workspace-create`：`rootId?`,`path`（`directory-create` 还可带 `name`），均限授权根内；授权根内浏览用 `file-list`。`workspace-update`：`workspaceId`+`name` → `workspace-updated {workspace}`；`workspace-delete`：`workspaceId` → `workspace-deleted {workspaceId}`；均需 `chat.write`，不可见 id 回 `WORKSPACE_NOT_FOUND` |
+| `file-write` / `file-rename` / `file-delete` | 文件写/改名/删除（能力位 `file-write-v1`，2026-11-28） | `rootId?` + 根内相对 `path`（`file-rename` 用 `from`/`to`）；`file-write` 另带 `content`（**标准 base64**，上限与 REST `PUT …/content` 同源、默认 20 MiB）、`expectedSha256?`（64 hex；不符回 `SHA256_MISMATCH`）、`createParents?`；写覆盖由桥补 ETag 前置条件。回 `file-written {rootId,path,size,sha256}` / `file-renamed {rootId,from,to}` / `file-deleted {rootId,path,trashId}`。需 `files.write`，`file-delete` 需 `files.delete`。路径以根内相对路径为主；`file-rename` 的 `from`/`to` 与 `file-delete` 的 `path` 也兼容授权根内的宿主绝对路径（realpath 归一后必须落在同一根，否则 `PATH_OUTSIDE_ROOTS`），应答仍回相对路径 |
+| `trash-list` / `trash-restore` | 回收站列表/恢复（能力位 `file-trash-v1`，2026-11-28） | `trash-list`：`limit?`（默认 200、上限 500）→ `{entries:[{trashId,rootId,path,kind,deletedAt,size}]}`，只列本设备授权根；需 `files.read`。`trash-restore`：`trashId`,`overwrite?` → `{rootId,path}`；未知/已恢复回 `TRASH_NOT_FOUND`，别人的根回 `ROOT_FORBIDDEN`，目标已存在回 `RESTORE_CONFLICT`（`overwrite:true` 先把占位项移进回收站再重试一次）；需 `files.delete` |
 | `agent-team` / `subagents` | 智能体团队/子会话目录（只读会话投影） | `sessionId`, `requestId?`（应答回显，见上）；回 `projectionState:'ready'|'unavailable'|'migration-required'` |
+| `subagent-history` | 子会话历史（能力位 `subagent-history-v1`，2026-11-28） | `leadSessionId`,`subagentId`,`beforeSeq?`,`maxMessages?`；先按投影验成员关系（非成员回 `SUBAGENT_NOT_FOUND`），再代理内核 `sessions.history`；回 `subagent-history {leadSessionId,subagentId,events,hasMore,…}`；需 `chat.read` |
 | `speech-catalog` / `speech-subscribe` / `speech-unsubscribe` / `speech-configure` / `speech-prepare` / `speech-cancel-preparation` / `speech-transcribe` / `speech-cancel` | 官方语音输入（纯代理内核 speech Remote） | `requestId?`（应答回显；`speech-state` 等推送帧自带的是订阅上下文里那个 id，不跟随本次请求），transcribe 带 `audioBase64`（16k PCM16 WAV，≤4 MiB）、`providerId?`、`language?` |
 | `schedule-catalog` / `schedule-list` / `schedule-history` / `schedule-update` / `schedule-delete` | 定时任务（代理内核 schedule Remote，DSH 0.2.2 记录面） | catalog 无会话；其余带 `sessionId`；update 带完整 `expected`+`change`（桥只取 `expected.updatedAt` 做 `expectedUpdatedAt` 乐观并发，`change` 即 `patch.timing`）；回程记录按旧形状呈现（`sessionId` 从内核 `target` 派生，`paused`/`ended` → `inactive`，新字段原样透传）；**scope：catalog/list/history 需 `chat.read`，update/delete 需 `chat.write`** |
 | `kernel-call` | 通用内核调用（**仅 `dshrb-v1`**，issue #26 阶段 5；不按业务类目造新帧，端点名走内核描述符） | `callId`（客户端自铸，重试带同一个即按 `(principal,callId)` 幂等回放，24 h）、`endpoint`（内核原名 `namespace/method`，桥不维护第二份端点表）、`args?`（严格按描述符键集，多/漏键本地拒）。回一帧 `kernel-call-result`；授权失败在结果帧 `ok:false`（`METHOD_NOT_ALLOWED`，先于目录查询 ⇒ 不可拿错误码探端点存在性）、`kernel/endpoint-unknown`、`call/in-flight`、`call/cancelled`、端点自身错误。帧形状错回 `error BAD_REQUEST`；清单里没提供 `dshrb-v1` 的连接上不启用（老连接的能力面里没有这帧）；流式端点结果为 `{frames,truncated?}`（默认收 64 帧） |
@@ -1100,10 +1117,11 @@ v2.8 新增，**现在是桥的第一协议面**：新能力只在这里落帧�
 | `workspaces` / `sessions` / `history` | 查询响应（会话搜索没有 WS 通道；`search` 帧已在阶段 8 从词表删除，发送即 `UNKNOWN_TYPE`）。`workspaces` 的 `data` 为 `{workspaces, pinnedSessionIds}`，后者恒为数组 |
 | `commands` / `command-options` / `command-executed` / `command-selected` | 命令响应；`commands` 另带 `builtinTokens`（0.2.2 一方命令 en/zh 六条）与每条目的 `definitionId`/`builtin`（P2-B） |
 | `attachment` / `file-list` / `directory-create` / `file-download-opened/chunk/cancelled` | 附件、目录浏览/建目录（需 `files.write`）与文件下载（chunk 末块带 `sha256`） |
+| `file-written` / `file-renamed` / `file-deleted` / `trash-list` / `trash-restored` | 文件写/改名/删除与回收站应答（2026-11-28）。`file-written` 带 `{rootId,path,size,sha256}`（sha256 是**实际写入**字节的摘要，不是请求里的 `expectedSha256`）；`trash-list` 带 `{entries[]}`；路径恒为根内相对路径，不回显宿主绝对路径 |
 | `file-upload-opened/chunk-accepted/completed/cancelled` | 分片上传（completed 带 `receiptId` 与 `sha256`） |
 | `file-upload-status` | 上传结果查询应答（`state` 三档，见上表） |
 | `session-cancelled` | 会话取消回执 |
-| `session-created` / `session-archived` / `session-pinned` / `session-unpinned` / `session-renamed` / `session-waited` / `fork` / `workspace-create` | 会话与工作区生命周期（`session-created` 带 `{sessionId, rootId \| workspaceId, agentPreset?}`；`session-pinned`/`session-unpinned` 带 `{sessionId, pinnedSessionIds}`） |
+| `session-created` / `session-archived` / `session-pinned` / `session-unpinned` / `session-renamed` / `session-waited` / `fork` / `workspace-create` / `workspace-updated` / `workspace-deleted` | 会话与工作区生命周期（`session-created` 带 `{sessionId, rootId \| workspaceId, agentPreset?}`；`session-pinned`/`session-unpinned` 带 `{sessionId, pinnedSessionIds}`；`workspace-updated` 带 `{workspace}`，`workspace-deleted` 带 `{workspaceId}`） |
 | `error` | 错误（不回显绝对路径）；**带** `data.requestId` 与 `data.requestType`——前者钉到具体在途请求，后者说明是哪类请求。分发**前**的拒绝（`UNKNOWN_TYPE`/`INVALID_FRAME`/`MISSING_TYPE`）没有 `requestType`（没有处理器可署名）；`UNKNOWN_TYPE` 仍带 `requestId`（若请求给了） |
 | `event` | 内部事件透传（与 `/api/v1/events` 同源，受 scope/授权过滤）；推送帧，不带 `requestId` |
 | `tasks` / `goal` / `goal-edit` / `goal-pause` / `goal-resume` / `goal-clear` | 任务/目标投影（tasks/goal 读基线，goal-* 为写应答带新 `ref` 或 `cleared:true`）。`goal-clear` 另带 `clearedAt` 与内核返回的墓碑 `ref`（revision = 清除前 + 1）。目标变化现在有推送帧 `goal-updated`（见下），不再要求客户端轮询 |
@@ -1117,7 +1135,7 @@ v2.8 新增，**现在是桥的第一协议面**：新能力只在这里落帧�
 | `approval-response` / `approval-resolved` | HITL 审批回执（outcome `allowed-once`\|`rejected`，不支持始终允许）；**主动推送走 `event` 帧**（`chat.approval.*` 载荷） |
 | `paired` / `host` / `models` / `default-model` / `providers` / `permission` / `permission-options` / `agent-presets` | 配对流程与设置面查询/写入应答（`paired` 先于 `hello`，见握手一节） |
 | `connection-resync-required` | 反压溢出丢帧后的全量重同步提示（`{dropped, reason}`，多次溢出合并成一条） |
-| `agent-team` / `subagents` | 团队/子会话投影响应（随 `projectionState` 与 `asOfSeq`） |
+| `agent-team` / `subagents` / `subagent-history` | 团队/子会话投影响应（随 `projectionState` 与 `asOfSeq`）；`subagent-history` 带 `{leadSessionId,subagentId,events,hasMore,…}`，形状与 REST `GET …/messages` 同源 |
 | `speech-catalog` / `speech-subscribed` / `speech-unsubscribed` / `speech-state` / `speech-configured` / `speech-preparing` / `speech-preparation-cancelled` / `speech-transcript` / `speech-cancelled` | 语音输入响应与就绪状态推送；内核无该服务时 catalog 回 `available:false, code:'speech/unavailable'`，其余回 `error` |
 | `schedule-catalog` / `schedule-list` / `schedule-history` / `schedule-update` / `schedule-delete` | 定时任务响应；内核无 schedule Remote 时回 `error code:'schedule/unavailable'`，引导 REST 兜底 |
 | `schedule-create` / `schedule-edit` / `schedule-view` / `schedule-run` / `schedule-delete-inactive` | 阶段 7 直通帧的**同名应答**：`{request}` 原样交给内核 `schedule/create|edit|view|run|deleteInactive`，`data` 为 `{ok:true, value}` 或 `{ok:false, error:{code,message}}`（+ `requestId` 回显）。错误走结果帧而不是 `error` 帧：这五条是请求-应答，客户端按 kind 找回调 |

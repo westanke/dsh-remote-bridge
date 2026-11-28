@@ -1,6 +1,60 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · 文件写/回收站/工作区管理/子会话历史补齐 WS 帧 + `hello.frames`（2026-11-28）
+
+**为什么**：`/roots*` 的写面、`/trash*`、`PATCH/DELETE /chat/workspaces/{id}` 与
+`GET …/subagents/{id}/messages` 此前只有 REST，客户端要维护两套通道；同时 `hello` 只给能力位，
+客户端只能拿「REST 面有没有这个能力」反推「这个帧能不能发」。这次把四条能力补成帧（能力位
+`file-write-v1` / `file-trash-v1` / `workspace-manage-v1` / `subagent-history-v1`），并给 `hello`
+加帧级可用性清单。**REST 一行未改、未删**（仍可回落）。
+
+**wire 形状（客户端帧 → 服务端 kind）**
+
+| 客户端帧 | 载荷 | 应答 kind / data | scope |
+| --- | --- | --- | --- |
+| `file-write` | `rootId?`,`path`,`content`(标准 base64),`expectedSha256?`,`createParents?` | `file-written {rootId,path,size,sha256}` | `files.write` |
+| `file-rename` | `rootId?`,`from`,`to` | `file-renamed {rootId,from,to}` | `files.write` |
+| `file-delete` | `rootId?`,`path` | `file-deleted {rootId,path,trashId}` | `files.delete` |
+| `trash-list` | `limit?`（默认 200、上限 500） | `trash-list {entries:[{trashId,rootId,path,kind,deletedAt,size}]}` | `files.read` |
+| `trash-restore` | `trashId`,`overwrite?` | `trash-restored {rootId,path}` | `files.delete` |
+| `workspace-update` | `workspaceId`,`name` | `workspace-updated {workspace}` | `chat.write` |
+| `workspace-delete` | `workspaceId` | `workspace-deleted {workspaceId}` | `chat.write` |
+| `subagent-history` | `leadSessionId`,`subagentId`,`beforeSeq?`,`maxMessages?` | `subagent-history {leadSessionId,subagentId,events,hasMore,…}` | `chat.read` |
+
+全部复用 REST 背后的同一套服务：`FileService.writeContent/moveEntry/trashEntry/listTrash/restoreTrash`、
+`chat.renameWorkspace/deleteWorkspace/subagentHistory`；路径仍过 `resolveAuthorizedPath` 与授权根
+realpath 校验，越权/不存在沿用既有码（`PATH_OUTSIDE_ROOTS` / `ROOT_NOT_FOUND` / `ROOT_FORBIDDEN` /
+`TRASH_NOT_FOUND` / `SUBAGENT_NOT_FOUND`）。写类帧只收根内相对路径；`file-write` 的体积上限与
+REST `maxUploadBytes` **同源**（默认 20 MiB），超限 `PAYLOAD_TOO_LARGE`，`expectedSha256` 不符新增
+state 组码 `SHA256_MISMATCH`（412，`retryable:false`）。
+
+**`hello.frames`**：本连接实际能处理的客户端帧 `type`，去重 + 字典序。纯增量字段，老客户端忽略、
+老桥不发；`kernel-call` / `kernel-call-cancel` 只在 `dshrb-v1` 已协商且内核服务可用时出现。
+
+**`file-list` 路径语义修正**：此前任何非空 `path` 都被当宿主绝对路径 `resolvePath`，`rootId` 只在
+`path===''` 时生效，于是「`rootId` + 子目录相对路径」会静默逃出授权根。现在以「`rootId` + 根内相对
+`path`」为主（不带 `rootId` 的相对路径落首个授权根），绝对路径仍兼容但必须命中授权根。
+
+**改动**
+
+| 文件 | 改了什么 |
+| --- | --- |
+| `src/host/ws-protocol.ts` | 8 个客户端帧 + 8 个 kind；`CLIENT_FRAME_TYPES` / `availableClientFrames()`；`HelloData.frames?` |
+| `src/host/ws-files.ts` | 5 个新帧 + `file-list` 的 `resolveListTarget`（相对路径为主）；`FilesDomainService` / `maxWriteBytes` |
+| `src/host/ws-sessions.ts` / `ws-team.ts` | `workspace-update`/`workspace-delete`；`subagent-history` |
+| `src/host/ws-handler.ts` / `src/index.ts` | `maxUploadBytes` 透传成 `maxWriteBytes`；`hello.frames` 按连接算 |
+| `src/host/file-service.ts` | `contentSha256()`（64 KiB 分块） |
+| `src/host/error-codes.ts` | state 组 `SHA256_MISMATCH` |
+| `tests/ws-file-frames.spec.ts` / `mobile-frame-contract.spec.ts` / `capabilities.spec.ts` | 31 + 2 个新用例 + 能力位证据 |
+| `docs/project/{API,CAPABILITY-CLIENT-MATRIX,INTERFACES,STRUCTURE,SECURITY}.md`、`docs/api/asyncapi.yaml`、`kotlin-sdk` | 契约与锚点同步；SECURITY.md 新增四类帧的授权边界断言与回归钉子 |
+
+**兼容性**：只加帧、只加 kind、只加可选字段。老客户端不认识新 kind 直接忽略；老桥没有 `frames`
+时客户端回退能力位。REST 行为逐字节不变（新增帧不经过 REST 路由）。
+
+**验收**：`pnpm check` 四道门通过；回归锚见 `tests/ws-file-frames.spec.ts` 与
+`tests/mobile-frame-contract.spec.ts`。
+
 ## 未发布 · 定时任务帧补齐 scope 校验（2026-11-28）
 
 **为什么**：`ScheduleHandler.handle()` 之前只有一句 `void principal`，十种 `schedule-*` 帧完全不校验

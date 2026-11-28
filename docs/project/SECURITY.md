@@ -37,6 +37,20 @@
   `lets a chat.write device create but refuses the schedule read frames` /
   `refuses both schedule read and write frames for a device without any chat scope`，
   以及 `tests/ws-schedule-passthrough.spec.ts` 的既有透传用例（双 scope 正常路径）。
+- **文件写/回收站/工作区/子会话历史帧的授权边界（2026-11-28 起）**：`file-write`/`file-rename` 要
+  `files.write`，`file-delete`/`trash-restore` 要 `files.delete`，`trash-list` 要 `files.read`，
+  `workspace-update`/`workspace-delete` 要 `chat.write`，`subagent-history` 要 `chat.read`。**可证伪断言**：
+  ① 缺 scope 时回 `FORBIDDEN_SCOPE`（`message` 形如 `file-delete needs files.delete scope.`，带
+  `requestType`/`requestId`），且判据在进入任何路径解析或 `FileService`/`chat.*` 调用**之前**；
+  ② 写类四帧（write/rename/delete/restore）只接受根内**相对**路径，绝对路径/盘符/`..` 回
+  `PATH_INVALID`，未授权或不存在的 `rootId` 回 `ROOT_NOT_FOUND`，根外绝对路径回
+  `PATH_OUTSIDE_ROOTS`，符号链接逃逸回 `LINK_TRAVERSAL_FORBIDDEN`；
+  ③ `trash-list` 只返回设备授权根内的条目，`trash-restore` 对未授权根回 `ROOT_FORBIDDEN`
+  （与 REST `POST /trash/{id}/restore` 同一判据）；
+  ④ 以上错误帧的 `message` 都不含宿主绝对路径。回归钉子：`tests/ws-file-frames.spec.ts` ›
+  `needs files.write scope` / `needs files.delete for delete/restore and root isolation holds for
+  trash-list` / `needs chat.read scope` / `rejects absolute paths, "..", and a rootId outside the
+  device authorization` / `refuses to follow a symlink that leaves the root`。
 - WebSocket 使用 Upgrade Authorization 或 `bearer.<token>` 子协议，不接受会进入代理日志的 query token。每条事件重新读取设备状态，并同时检查实时 root grant 与 `files.read`/`chat.read` scope。连接级闸口（真值在 `src/host/server.ts`）：默认最多 32 条连接（可配置），**鉴权先于计数**——超额连接在通过鉴权后才于 Upgrade 阶段收到 HTTP 429（`Retry-After: 5`），未鉴权请求不消耗名额；单帧上限 1 MiB，超限 close(1009)；30 秒 ping 心跳，连续 2 个周期缺 pong 即 terminate；每连接发送队列 512 帧，背压溢出时优先丢可重建的 `chat.message.delta` 并补发 `connection.resyncRequired` 通知客户端改走 REST 补历史，状态帧也塞不进时 close(1013,'Backpressure')。
 - Provider 列表只返回凭据的 `configured/source/writable` 元数据，绝不读取或回传 API 密钥。供应商读取和修改分别要求 `settings.read`、`settings.write`；密钥只通过 DSH credential service 写入或清除，审计不记录正文。
 - 供应商 `baseURL`（三个写入口：创建、修改、`discover`）必须过地址策略：协议限 `http`/`https`，私网/回环/链路本地/CGNAT **默认拒绝**，且已有凭据的供应商换 host 必须同时给新 key。理由是内核会带着真实凭据去请求这个地址——实测能直接收到 `Bearer sk-…`（2.6.1 / SEC-H11）。放宽只走部署方配置 `allowPrivateProviderHosts`。详见下节「供应商 `baseURL` 的地址策略」。

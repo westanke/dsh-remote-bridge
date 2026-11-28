@@ -57,6 +57,9 @@ const ERROR_FRAME_TABLE: Record<string, { group: ErrorFrameGroup; retryable: boo
   SESSION_NOT_FOUND: { group: 'state', retryable: false },
   CONFLICT: { group: 'state', retryable: false },
   PAYLOAD_TOO_LARGE: { group: 'state', retryable: false },
+  // `file-write` 帧的 `expectedSha256` 与磁盘内容不一致（2026-11-28）：这是前提条件
+  // 失败，不是暂时性故障 —— 客户端得重读内容再决定，原样重发永远是同一个答案。
+  SHA256_MISMATCH: { group: 'state', retryable: false },
 
   // transport：单帧超过连接上限 —— 压缩/拆分后重连重发可能成功。
   FRAME_TOO_LARGE: { group: 'transport', retryable: true },

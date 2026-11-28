@@ -16,8 +16,15 @@ const asyncapi = readFileSync(new URL('../docs/api/asyncapi.yaml', import.meta.u
 const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   'device-pairing-v1': { openapi: ['/pairings/exchange', '/devices/self'] },
   'file-browse-v1': { openapi: ['/roots/{rootId}/entries', '/roots/{rootId}/content'] },
-  'file-write-v1': { openapi: ['/roots/{rootId}/entries', '/roots/{rootId}/content'] },
-  'file-trash-v1': { openapi: ['/trash', '/trash/{trashId}/restore'] },
+  // 两条依据都写：REST 路径是旧客户端的门槛，帧是新能力的实际落点（2026-11-28）。
+  'file-write-v1': {
+    openapi: ['/roots/{rootId}/entries', '/roots/{rootId}/content'],
+    asyncapi: ['file-write', 'file-written', 'file-rename', 'file-renamed', 'file-delete', 'file-deleted'],
+  },
+  'file-trash-v1': {
+    openapi: ['/trash', '/trash/{trashId}/restore'],
+    asyncapi: ['trash-list', 'trash-restore', 'trash-restored'],
+  },
   'session-list-v1': { openapi: ['/chat/sessions'] },
   'session-rename-v1': { openapi: ['/chat/sessions/{sessionId}'] },
   'session-fork-v1': { openapi: ['/chat/sessions/{sessionId}/fork'] },
@@ -29,7 +36,10 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   'history-v1': { openapi: ['/chat/sessions/{sessionId}/messages'] },
   // 子会话历史是**另一条**路径：普通 history 对子会话 id 永远 404（被 sessions.list 滤掉），
   // 所以这条能力位不能拿 history-v1 的路径当依据。
-  'subagent-history-v1': { openapi: ['/chat/sessions/{leadSessionId}/subagents/{subagentId}/messages'] },
+  'subagent-history-v1': {
+    openapi: ['/chat/sessions/{leadSessionId}/subagents/{subagentId}/messages'],
+    asyncapi: ['subagent-history'],
+  },
   'turn-cancel-v1': { openapi: ['/chat/runs/{id}/cancel'] },
   'session-config-v1': {
     openapi: ['/chat/sessions/{sessionId}/model', '/chat/sessions/{sessionId}/agent-preset'],
@@ -37,7 +47,10 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   'commands-v1': { openapi: ['/chat/sessions/{sessionId}/commands'] },
   'agent-presets-v1': { openapi: ['/chat/agent-presets'] },
   'workspace-list-v1': { openapi: ['/chat/workspaces'] },
-  'workspace-manage-v1': { openapi: ['/chat/workspaces/{workspaceId}'] },
+  'workspace-manage-v1': {
+    openapi: ['/chat/workspaces/{workspaceId}'],
+    asyncapi: ['workspace-update', 'workspace-updated', 'workspace-delete', 'workspace-deleted'],
+  },
   'provider-settings-v1': {
     openapi: [
       '/settings/providers',

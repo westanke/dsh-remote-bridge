@@ -288,7 +288,8 @@
   经 `kernel-allowlist.ts` 的 `KERNEL_FRAME_CALLS` 落到 `pluginManager/*`，scope 判据与
   `kernel-call` 帧同源（同一份 `KernelCallService`）。这十帧在**任何**子协议下都收，但未协商
   `dshrb-v1` 或内核服务缺席时回 `NOT_IMPLEMENTED`。
-- 连接即推 `hello`：`{kind:'hello', protocol:3, capabilities, authenticated, device, port, clients}`；能力位与 §3.4 同源（`src/host/capabilities.ts`）。协商到 `dshrb-v1` 时，`hello` **之后**再推一帧 `kernel-endpoints`（白名单 ∩ 目录，含每个端点的 `scope`/`stream`/`wires`/`summary`）。
+- 连接即推 `hello`：`{kind:'hello', protocol:3, capabilities, frames, authenticated, device, port, clients, maxFrameBytes}`；能力位与 §3.4 同源（`src/host/capabilities.ts`）。`frames`（2026-11-28）是**本连接实际能处理的客户端帧 type**，去重 + 字典序（`availableClientFrames()`；`dsh-mobile-v1` 连接不含 `kernel-call`/`kernel-call-cancel`），给客户端一个帧级可用性判据，不必拿能力位反推 REST 面。协商到 `dshrb-v1` 时，`hello` **之后**再推一帧 `kernel-endpoints`（白名单 ∩ 目录，含每个端点的 `scope`/`stream`/`wires`/`summary`）。
+- **帧面补齐（2026-11-28）**：`file-write` / `file-rename` / `file-delete`（能力位 `file-write-v1`）、`trash-list` / `trash-restore`（`file-trash-v1`）、`workspace-update` / `workspace-delete`（`workspace-manage-v1`）、`subagent-history`（`subagent-history-v1`）全部落在既有域处理器里（`ws-files.ts` / `ws-sessions.ts` / `ws-team.ts`，不新增文件），背后是 REST 同一套 `FileService`/`chat.*Workspace`/`chat.subagentHistory`。写类帧只收根内相对路径；`file-list` 以「`rootId` + 相对 `path`」为主，宿主绝对路径仅作兼容且仍过授权根 realpath 校验。`SHA256_MISMATCH` 是 `file-write` 的 `expectedSha256` 前置条件不满足码（`error-codes.ts` 的 state 组）。
 - 客户端帧 `{type:…}`：**清单不在此抄第二份**（抄了必漂 —— 本行此前就漏过 file-upload-*、agent-team/subagents、speech-* 与 schedule-* 家族）。权威是
   `src/host/ws-protocol.ts` 的 `ClientFrameType` 联合类型，逐条说明见 [API.md](API.md) 的
   「客户端→服务端帧」表。只有两条子协议专属项需要在这里点名：`kernel-call` /
@@ -480,6 +481,7 @@ export interface StoredRoot / AuthenticatedDevice / TrashRecord
 export class FileService {  // 构造 (database, emit)
   list(root, relativePath, limit?, cursor?) / inspectContent(root, relativePath) / streamContent(descriptor, range?)
   writeContent(root, relativePath, bytes, opts) / createEntry(root, relativePath, kind)
+  contentSha256(root, relativePath)  // 64 KiB 分块摘要，file-write 的 expectedSha256 前置条件用
   moveEntry(root, sourcePath, destinationPath) / trashEntry(root, relativePath)
   listTrash(rootIds?) / restoreTrash(root, trashId) / purgeTrash(trashId)
 }
@@ -673,6 +675,9 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export class WorkspaceDatabase` | `src/host/database.ts` | class |
 | `export function hashSecret` | `src/host/database.ts` | function |
 | `export class FileService` | `src/host/file-service.ts` | class |
+| `FileService.contentSha256` | `src/host/file-service.ts` | method（64 KiB 分块 sha256，`file-write` 的 `expectedSha256` 前置条件用） |
+| `export const CLIENT_FRAME_TYPES` | `src/host/ws-protocol.ts` | const（客户端帧词表的运行时副本，与 `ClientFrameType` 联合逐条一致） |
+| `export function availableClientFrames` | `src/host/ws-protocol.ts` | function（`hello.frames`：去重 + 字典序，按内核调用面开关剔除 kernel-call 两帧） |
 | `export class AuthService` | `src/host/auth.ts` | class |
 | `export function adminRefusal` | `src/host/auth.ts` | function |
 | `export function isLocalAdminRequest` | `src/host/auth.ts` | function |
@@ -738,6 +743,8 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `sessionProjections` | `src/host/chat/sessions.ts` | method（读会话投影基线，agent-team/subagents 用） |
 | `export class FilesHandler` | `src/host/ws-files.ts` | class |
 | `FilesHandler.handleDirectoryCreate` | `src/host/ws-files.ts` | method |
+| `FilesHandler.handleFileWrite` | `src/host/ws-files.ts` | method（`file-write`：base64 → `writeContent`，上限与 REST `maxUploadBytes` 同源） |
+| `FilesHandler.handleTrashRestore` | `src/host/ws-files.ts` | method（`trash-restore`：`overwrite` 时先收站再重试） |
 | `export class FileTransferHandler` | `src/host/ws-file-transfer.ts` | class（分块下载/上传，连接隔离 + 并发上限 + SHA-256） |
 | `closeConnection` | `src/host/ws-file-transfer.ts` | method（连接关闭清理该连接全部传输） |
 | `mediaTypeOf` | `src/host/ws-file-transfer.ts` | function |

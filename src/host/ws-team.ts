@@ -1,6 +1,9 @@
 /**
  * 智能体团队 / 子会话目录 WS 处理器（/ws/mobile）。
  *
+ * 帧：`agent-team` / `subagents`（只读投影）与 `subagent-history`（子会话历史分页，
+ * 2026-11-28 补；帧版 `GET /chat/sessions/{leadSessionId}/subagents/{subagentId}/messages`）。
+ *
  * 对齐 mobile-gateway v0.11.1 的 `agent-team` / `subagents`：
  * 两者都**只读会话投影基线**（内核 `sessionController.projections`），不直接调团队服务：
  * - `agent-team` 读 `values.agentTeam`（{members:[], tasks:[]}）。
@@ -28,6 +31,7 @@ export class TeamHandler {
 
   /** 处理团队相关客户端帧。返回 true 表示已处理。 */
   async handle(principal: Principal, frame: ClientFrame): Promise<boolean> {
+    if (frame.type === 'subagent-history') return await this.handleSubagentHistory(principal, frame)
     if (frame.type !== 'agent-team' && frame.type !== 'subagents') return false
 
     const sessionId = typeof frame.sessionId === 'string' ? frame.sessionId : ''
@@ -81,6 +85,50 @@ export class TeamHandler {
       }
     }
     return true
+  }
+
+  // ───────────────────────── subagent-history ─────────────────────────
+
+  /**
+   * subagent-history：{leadSessionId, subagentId, beforeSeq?, maxMessages?}
+   * → `subagent-history {events, hasMore, …}`。
+   *
+   * 授权与成员关系判据**完全复用** REST 那条（`chat.subagentHistory`）：
+   * ① 这台设备必须看得见 Lead（`requireSession` → 404 `SESSION_NOT_FOUND`）；
+   * ② 子会话必须真属于该 Lead 的团队（投影 `subagentCatalog` / `agentTeam.members`），
+   *    否则 404 `SUBAGENT_NOT_FOUND` —— 不能拿别的 Lead 的 subagentId 冒领。
+   * 所以「越权读别人团队的历史」在帧上同样是 404，与 REST 一致。
+   *
+   * 页码参数语义与 REST 查询串一致：非负整数，非法回 400 `NUMBER_INVALID`。
+   * 回帧把适配层的整份结果（events/hasMore + projections/bytes/truncated/
+   * historyFormatVersion）原样带出，再补 leadSessionId/subagentId 便于多请求复用。
+   */
+  private async handleSubagentHistory(principal: Principal, frame: ClientFrame): Promise<boolean> {
+    if (!principal.scopes.has('chat.read')) {
+      throw new ApiError(403, 'FORBIDDEN_SCOPE', 'subagent-history needs chat.read scope.')
+    }
+    const leadSessionId = typeof frame.leadSessionId === 'string' && frame.leadSessionId !== '' ? frame.leadSessionId : undefined
+    const subagentId = typeof frame.subagentId === 'string' && frame.subagentId !== '' ? frame.subagentId : undefined
+    if (leadSessionId === undefined || subagentId === undefined) {
+      throw new ApiError(400, 'MISSING_PARAMS', 'subagent-history needs leadSessionId and subagentId.')
+    }
+    const beforeSeq = this.optionalNonNegativeInteger(frame.beforeSeq, 'beforeSeq')
+    const maxMessages = this.optionalNonNegativeInteger(frame.maxMessages, 'maxMessages')
+    const page = await this.chat.subagentHistory(principal, leadSessionId, subagentId, {
+      ...(beforeSeq === undefined ? {} : { beforeSeq }),
+      ...(maxMessages === undefined ? {} : { maxMessages }),
+    })
+    this.sendFrame({ kind: 'subagent-history', data: { leadSessionId, subagentId, ...page } })
+    return true
+  }
+
+  /** 分页参数：缺省/空按「没给」；非安全整数或负数 → 400 `NUMBER_INVALID`（与 REST 同码）。 */
+  private optionalNonNegativeInteger(value: unknown, field: string): number | undefined {
+    if (value === undefined || value === null) return undefined
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+      throw new ApiError(400, 'NUMBER_INVALID', `${field} must be a non-negative integer.`)
+    }
+    return value
   }
 
   /** agentTeam 须为 {members:[], tasks:[]}；subagentCatalog 须为数组。 */

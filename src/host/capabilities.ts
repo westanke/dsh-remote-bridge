@@ -56,8 +56,10 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   'device-pairing-v1', // POST /pairings/exchange、GET /devices/self
   // —— 文件 ——
   'file-browse-v1', // GET /roots、GET /roots/{rootId}/entries、GET /roots/{rootId}/content
-  'file-write-v1', // POST/PATCH/DELETE /roots/{rootId}/entries、PUT /roots/{rootId}/content
-  'file-trash-v1', // GET /trash、POST /trash/{trashId}/restore
+  // 2026-11-28 起帧面补齐：写/改名/删除走 file-write、file-rename、file-delete，
+  // 回收站走 trash-list、trash-restore（与列出的 REST 路径同一实现）。
+  'file-write-v1', // 帧 file-write/file-rename/file-delete + POST/PATCH/DELETE /roots/{rootId}/entries、PUT /roots/{rootId}/content
+  'file-trash-v1', // 帧 trash-list/trash-restore + GET /trash、POST /trash/{trashId}/restore
   // —— 会话 ——
   'session-list-v1', // GET /chat/sessions、POST /chat/sessions
   'session-rename-v1', // PATCH /chat/sessions/{sessionId}
@@ -72,14 +74,14 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // 子会话（团队成员）历史的**只读**窄口（2026-10-30）。为什么必须是独立一位：
   // 子会话被 `sessions.list` 刻意滤掉，`history-v1` 那条路径对子会话 id 永远 404 ——
   // 客户端拿 history-v1 探测不到「这个桥能不能读团队成员的历史」。依据是新路径本身。
-  'subagent-history-v1', // GET /chat/sessions/{leadSessionId}/subagents/{subagentId}/messages
+  'subagent-history-v1', // 帧 subagent-history + GET /chat/sessions/{leadSessionId}/subagents/{subagentId}/messages
   'turn-cancel-v1', // POST /chat/runs/{id}/cancel
   'session-config-v1', // GET /chat/sessions/{id}/models、PUT …/model、PUT …/agent-preset
   'commands-v1', // GET/POST /chat/sessions/{sessionId}/commands
   'agent-presets-v1', // GET /chat/agent-presets
   // —— 工作区与设置 ——
   'workspace-list-v1', // GET/POST /chat/workspaces
-  'workspace-manage-v1', // PATCH/DELETE /chat/workspaces/{workspaceId}
+  'workspace-manage-v1', // 帧 workspace-update/workspace-delete + PATCH/DELETE /chat/workspaces/{workspaceId}
   'provider-settings-v1', // GET/POST /settings/providers（含 PATCH/DELETE 与 discover）
   'model-catalog-v1', // GET /settings/models
   'plugin-inventory-v1', // GET /settings/plugins

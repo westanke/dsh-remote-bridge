@@ -110,6 +110,14 @@ data class MobileHello(
     val clients: Int? = null,
     /** 本连接的入站单帧上限（字节，issue #IKXGYX）；缺省（老服务端）按 1 MiB 处理。 */
     val maxFrameBytes: Long? = null,
+    /**
+     * 本连接**实际能处理**的客户端帧 `type`（2026-11-28 起，去重 + 字典序）。
+     *
+     * 帧级可用性判据：某项在列表里，就代表可以把对应帧发给这条连接。老服务端不发该字段
+     * （空列表），此时应回退到 [capabilities]。`kernel-call` / `kernel-call-cancel` 只在
+     * `dshrb-v1` 已协商且内核服务可用时出现。
+     */
+    val frames: List<String> = emptyList(),
 )
 
 /** 配对成功的凭证下发帧，只会在 `MobileCredentials.Pairing` 流程里出现，且**早于** hello。 */
@@ -580,6 +588,14 @@ class MobileGatewayClient(
     fun unsubscribe() {
         sendRaw(buildJsonObject { put("type", "unsubscribe") })
     }
+
+    /**
+     * 这条连接能不能处理某个客户端帧（`hello.frames` 判据，2026-11-28 起）。
+     *
+     * 老服务端不发 `frames`（空列表）⇒ 恒为 false，调用方应回退到能力位判断，而不是
+     * 把「老服务端」误判成「这个帧坏了」。
+     */
+    fun supportsFrame(type: String): Boolean = hello?.frames?.contains(type) == true
 
     // ── 通用内核调用面（`dshrb-v1`，issue #26 阶段 5）────────────────────────────
 

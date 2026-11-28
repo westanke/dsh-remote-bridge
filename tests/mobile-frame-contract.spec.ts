@@ -14,6 +14,8 @@ import {
   PROTOCOL_PAIR_PREFIX,
   WS_PATH,
   WS_PROTOCOL,
+  CLIENT_FRAME_TYPES,
+  availableClientFrames,
 } from '../src/host/ws-protocol.ts'
 
 /**
@@ -196,6 +198,10 @@ describe('/ws/mobile 通道与握手在 asyncapi 里有形状', () => {
     expect(hello.required).not.toContain('maxFrameBytes')
     // 契约里写明「生效值」语义，而不是把 1 MiB 当硬契约。
     expect(hello.properties?.maxFrameBytes?.description ?? '').toContain('Effective inbound per-frame limit')
+    // frames（2026-11-28）：帧级可用性清单，纯增量 —— 可省略（老服务端不发），类型必须是字符串数组。
+    expect(hello.properties?.frames?.type).toBe('array')
+    expect(hello.properties?.frames?.items?.type).toBe('string')
+    expect(hello.required).not.toContain('frames')
   })
 
   it('设备 scope 枚举覆盖 contracts.ts 的 DEVICE_SCOPES 全集', async () => {
@@ -359,5 +365,25 @@ describe('/ws/mobile 契约保留了既有事件契约', () => {
   it('版本号仍是 package.json 的版本（改契约不许顺手改版本）', () => {
     const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
     expect(asyncapi.info?.version).toBe(packageJson.version)
+  })
+})
+
+describe('hello.frames 的运行时词表', () => {
+  it('CLIENT_FRAME_TYPES 与 ClientFrameType 联合逐条一致（加帧漏改即红）', () => {
+    expect([...CLIENT_FRAME_TYPES].sort()).toEqual([...clientUnion].sort())
+    expect(new Set(CLIENT_FRAME_TYPES).size).toBe(CLIENT_FRAME_TYPES.length)
+  })
+
+  it('availableClientFrames 去重、字典序，且只按内核调用面开关剔除两帧', () => {
+    const withKernel = availableClientFrames(true)
+    expect(withKernel).toEqual([...new Set(withKernel)].sort())
+    expect(withKernel).toContain('kernel-call')
+    expect(withKernel).toContain('kernel-call-cancel')
+
+    const withoutKernel = availableClientFrames(false)
+    expect(withoutKernel).toEqual([...new Set(withoutKernel)].sort())
+    expect(withoutKernel).not.toContain('kernel-call')
+    expect(withoutKernel).not.toContain('kernel-call-cancel')
+    expect(withoutKernel.length).toBe(withKernel.length - 2)
   })
 })

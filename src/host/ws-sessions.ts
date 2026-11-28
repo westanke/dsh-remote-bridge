@@ -43,6 +43,10 @@ export class SessionHandler {
         return await this.handleFork(principal, frame)
       case 'workspace-create':
         return await this.handleWorkspaceCreate(principal, frame)
+      case 'workspace-update':
+        return await this.handleWorkspaceUpdate(principal, frame)
+      case 'workspace-delete':
+        return await this.handleWorkspaceDelete(principal, frame)
       default:
         return false
     }
@@ -243,6 +247,49 @@ export class SessionHandler {
     } catch (error) {
       this.reportError(error, 'Failed to create workspace.')
     }
+    return true
+  }
+
+  // ───────────────────────── workspace-update / workspace-delete ─────────────────────────
+
+  /**
+   * workspace-update：{workspaceId, name} → `workspace-updated {workspace}`。
+   *
+   * 与 REST `PATCH /chat/workspaces/{workspaceId}` 同源（都走 `chat.renameWorkspace`：
+   * 工作区不可见 → 404 `WORKSPACE_NOT_FOUND`；名字去空白后为空 → 400
+   * `WORKSPACE_TITLE_INVALID`；改名后落到授权根外 → 403 `WORKSPACE_OUTSIDE_ROOT`）。
+   * 与 REST 一样先判 `chat.write`：写权限缺失不该等到业务分支深处才报。
+   */
+  private async handleWorkspaceUpdate(principal: Principal, frame: ClientFrame): Promise<boolean> {
+    if (!principal.scopes.has('chat.write')) {
+      throw new ApiError(403, 'FORBIDDEN_SCOPE', 'workspace-update needs chat.write scope.')
+    }
+    const workspaceId = typeof frame.workspaceId === 'string' && frame.workspaceId !== '' ? frame.workspaceId : undefined
+    const name = typeof frame.name === 'string' ? frame.name : undefined
+    if (workspaceId === undefined || name === undefined) {
+      throw new ApiError(400, 'MISSING_PARAMS', 'workspace-update needs workspaceId and name.')
+    }
+    const workspace = await this.chat.renameWorkspace(principal, workspaceId, name)
+    this.sendFrame({ kind: 'workspace-updated', data: { workspace } })
+    return true
+  }
+
+  /**
+   * workspace-delete：{workspaceId} → `workspace-deleted {workspaceId}`。
+   *
+   * 与 REST `DELETE /chat/workspaces/{workspaceId}` 同源（`chat.deleteWorkspace`；
+   * 只注销工作区，**不动**磁盘目录 —— 与 REST 完全一致，避免「删卡片连文件一起删」）。
+   */
+  private async handleWorkspaceDelete(principal: Principal, frame: ClientFrame): Promise<boolean> {
+    if (!principal.scopes.has('chat.write')) {
+      throw new ApiError(403, 'FORBIDDEN_SCOPE', 'workspace-delete needs chat.write scope.')
+    }
+    const workspaceId = typeof frame.workspaceId === 'string' && frame.workspaceId !== '' ? frame.workspaceId : undefined
+    if (workspaceId === undefined) {
+      throw new ApiError(400, 'MISSING_PARAMS', 'workspace-delete needs workspaceId.')
+    }
+    await this.chat.deleteWorkspace(principal, workspaceId)
+    this.sendFrame({ kind: 'workspace-deleted', data: { workspaceId } })
     return true
   }
 

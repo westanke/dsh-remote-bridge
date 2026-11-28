@@ -630,6 +630,61 @@ components:
         client can still learn whether that finish succeeded. Unknown or
         expired ids answer `error` code `file-upload-not-found`.
 
+        **File write / rename / delete + trash** (`file-write-v1`,
+        `file-trash-v1`, 2026-11-28): these frames reuse the exact services
+        behind the REST endpoints (same root authorization, same path-escape
+        checks, same trash records), so a client that already has
+        `directory-create` can finish file management without falling back to
+        REST.
+
+        - `file-write` `{ path, content, expectedSha256?, createParents?,
+          rootId? }` → `file-written` `{ rootId, path, size, sha256 }`.
+          `path` is relative to an authorized root (`rootId` picks one; absent ⇒
+          the device's first authorized root); absolute paths and `..` are
+          rejected with `PATH_INVALID`. `content` is **standard base64** and is
+          capped by the bridge's file-write limit (the same
+          `maxUploadBytes` used by `PUT /roots/{rootId}/content`, default
+          20 MiB); exceeding it answers `PAYLOAD_TOO_LARGE`. `expectedSha256`
+          (64 hex chars) is a byte-level precondition: a mismatch — including
+          the file not existing — answers `SHA256_MISMATCH` and writes nothing.
+          `createParents: true` creates missing intermediate directories.
+          Overwriting an existing file is allowed and is made safe by the
+          service's ETag precondition, filled in by the bridge itself.
+        - `file-rename` `{ from, to, rootId? }`（`from`/`to` 可为根内相对路径或授权根内绝对路径）→ `file-renamed` `{ rootId,
+          from, to }`; both paths are relative to the same root. Conflict ⇒
+          `PATH_ALREADY_EXISTS` (409), missing source ⇒ `PATH_NOT_FOUND` (404).
+        - `file-delete` `{ path, rootId? }` → `file-deleted` `{ rootId, path,
+          trashId }` (needs `files.delete`). Deleting twice answers
+          `PATH_NOT_FOUND`: the second call must not silently succeed.
+        - `trash-list` `{ limit? }` → `trash-list` `{ entries: [{ trashId,
+          rootId, path, kind, deletedAt, size }] }`. Entries are already
+          filtered to the device's authorized roots; `limit` defaults to 200
+          and is capped at 500. `deletedAt` is epoch milliseconds and is named
+          after the protocol field, not the storage column.
+        - `trash-restore` `{ trashId, overwrite? }` → `trash-restored` `{ rootId,
+          path }`. Unknown/consumed id ⇒ `TRASH_NOT_FOUND` (404), a trash item
+          in a root this device cannot see ⇒ `ROOT_FORBIDDEN` (403), an
+          occupied destination ⇒ `RESTORE_CONFLICT` (409). With
+          `overwrite: true` the occupying entry is moved to trash first and the
+          restore is retried once, so the restore never destroys bytes.
+
+        **Workspace management** (`workspace-manage-v1`, 2026-11-28):
+        `workspace-update` `{ workspaceId, name }` → `workspace-updated`
+        `{ workspace }` and `workspace-delete` `{ workspaceId }` →
+        `workspace-deleted` `{ workspaceId }`, both needing `chat.write` and
+        both delegating to the same adapter methods as
+        `PATCH/DELETE /chat/workspaces/{workspaceId}`. An id outside the
+        device's visible workspace set answers `WORKSPACE_NOT_FOUND`.
+
+        **Subagent history** (`subagent-history-v1`, 2026-11-28):
+        `subagent-history` `{ leadSessionId, subagentId, beforeSeq?,
+        maxMessages? }` → `subagent-history` `{ leadSessionId, subagentId,
+        events, hasMore, …page }`, needing `chat.read`. This is the frame
+        equivalent of `GET /chat/sessions/{leadSessionId}/subagents/{subagentId}/messages`:
+        the bridge first proves the subagent belongs to the lead session's
+        projection (otherwise `SUBAGENT_NOT_FOUND`, 404) and then pages the
+        kernel history with `beforeSeq` / `maxMessages` unchanged.
+
         **Session pinning** (`session-pin-v1`, 2026-11-28): `session-pin` /
         `session-unpin` take exactly `{ sessionId }` and answer
         `session-pinned` / `session-unpinned` with
@@ -684,9 +739,20 @@ components:
             - session-agent-preset
             - fork
             - workspace-create
+            # 工作区管理（2026-11-28，能力位 workspace-manage-v1）：rename/delete 补成帧，
+            # 与 REST PATCH/DELETE /chat/workspaces/{id} 同一实现。
+            - workspace-update
+            - workspace-delete
             # 文件浏览 / 目录（ws-files.ts）
             - file-list
             - directory-create
+            # 文件写 / 改名 / 删除 + 回收站（2026-11-28，能力位 file-write-v1 / file-trash-v1）。
+            # 路径一律相对授权根；`content` 走 base64，上限与 REST PUT content 同源。
+            - file-write
+            - file-rename
+            - file-delete
+            - trash-list
+            - trash-restore
             # 分块传输（ws-file-transfer.ts）
             - file-resolve
             - file-download-open
@@ -724,6 +790,9 @@ components:
             - goal-clear
             - agent-team
             - subagents
+            # 子会话历史（2026-11-28，能力位 subagent-history-v1）：与 REST
+            # GET /chat/sessions/{lead}/subagents/{id}/messages 同一适配层。
+            - subagent-history
             # 队列与目标 activation（issue IKX1ZM，ws-queues.ts / ws-goals.ts）。
             # session-queues / queue-update 读写的都是 inbox 投影，写代理内核
             # session/updateQueue；goals-get 代理内核 goals/get（投影不含 activation）。
@@ -823,6 +892,14 @@ components:
         recently pinned first. It is always present — old kernels that expose
         no pin getter answer `[]`.
 
+        The file-management replies (`file-written`, `file-renamed`,
+        `file-deleted`, `trash-list`, `trash-restored`), the workspace-lifecycle
+        replies (`workspace-updated`, `workspace-deleted`) and
+        `subagent-history` are all request answers: each echoes the request's
+        `requestId`, and paths inside them are always **root-relative** — an
+        absolute host path never appears in a frame (the same rule as the REST
+        error bodies).
+
         The `dshrb-v1`-only kinds `kernel-call-result` / `kernel-endpoints` are
         shaped by `KernelCallResultFrame` / `KernelEndpointsFrame`. They never
         carry `data.requestId`: the call plane correlates by its own `callId`.
@@ -852,6 +929,11 @@ components:
             # 文件
             - file-list
             - directory-create
+            - file-written
+            - file-renamed
+            - file-deleted
+            - trash-list
+            - trash-restored
             - file-resolved
             - file-download-opened
             - file-download-chunk
@@ -871,6 +953,8 @@ components:
             - session-waited
             - fork
             - workspace-create
+            - workspace-updated
+            - workspace-deleted
             # 模型 / 设置
             - models
             - default-model
@@ -894,6 +978,7 @@ components:
             - context-usage
             - agent-team
             - subagents
+            - subagent-history
             - host
             # 队列与目标 activation（issue IKX1ZM）。前两种是请求应答，
             # 后两种是**主动推送**（整份快照；进 REQUEST_ID_ECHO_EXCLUDED_KINDS）。
@@ -972,6 +1057,12 @@ components:
         #IKXGYX) declares the **effective** inbound per-frame limit for this
         connection — `maxPayloadBytes` is server-configurable (issue #10), so
         clients must use this value instead of hard-coding the 1 MiB default.
+        `frames` (2026-11-28) is the sorted, deduplicated set of client frame
+        types **this connection can handle** — it is the frame-level
+        complement of `capabilities`, for clients that would otherwise infer
+        frame support from the REST surface. Older clients ignore it; older
+        servers omit it. `kernel-call` / `kernel-call-cancel` appear only on
+        connections that negotiated `dshrb-v1` with the kernel service enabled.
       required: [protocol, capabilities, authenticated]
       properties:
         protocol:
@@ -984,6 +1075,16 @@ components:
         authenticated:
           type: boolean
           const: true
+        frames:
+          type: array
+          items: { type: string }
+          description: |
+            Client frame `type` values this connection handles, deduplicated and
+            sorted lexicographically (e.g. `file-write`, `trash-restore`). Absent
+            from servers older than 2026-11-28; clients then fall back to
+            capability bits / protocol revision. `kernel-call` and
+            `kernel-call-cancel` are only listed when `dshrb-v1` was negotiated
+            and the kernel service is available.
         maxFrameBytes:
           type: integer
           description: |

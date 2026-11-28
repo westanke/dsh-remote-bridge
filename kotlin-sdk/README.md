@@ -27,6 +27,20 @@ val forkedSessionId = client.forkSession(session.id)
 
 应用必须把配对返回的 token 存入 Android Keystore 支持的加密存储，不能写入日志或明文偏好。公网连接建议把 `apiBase` 配置为 HTTPS 或使用 VPN。
 
+## 帧可用性（`hello.frames`，2026-11-28 起）
+
+`MobileHello.frames` 是这条连接**实际能处理的客户端帧 type**（去重 + 字典序）。发某个帧之前先查它，
+不要把「REST 面有这个能力」当成「这个帧能发」——两者在过渡期并不等价：
+
+```kotlin
+if (client.supportsFrame("file-write")) {
+    // 发 file-write；否则回落 REST PUT /roots/{rootId}/content
+}
+```
+
+老服务端不发该字段（`frames` 为空列表）⇒ `supportsFrame()` 恒为 false，此时应回退到 `capabilities`。
+`kernel-call` / `kernel-call-cancel` 只在 `dshrb-v1` 已协商且内核服务可用时出现在列表里。
+
 ## 通用内核调用面（`kernel-call`，issue #26 阶段 5）
 
 `DshWorkspaceClient` 只覆盖 REST；`/ws/mobile` 长连接面的能力在 `MobileGatewayClient`，通用内核调用面也加在它上面——客户端按名字调**内核端点**，桥不维护第二份端点表，可调清单由服务端在连接建立后推下来。

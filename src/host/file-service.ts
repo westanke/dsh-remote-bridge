@@ -128,6 +128,33 @@ export class FileService {
     return createReadStream(descriptor.absolutePath, range)
   }
 
+  /**
+   * 授权根内单个文件的 sha256（十六进制）+ 大小。
+   *
+   * `file-write` 帧的 `expectedSha256` 前提条件用它：与 REST 的 `If-Match` 是同一类
+   * 「写之前先证明我看到的是哪一版」，只是键换成内容摘要 —— 客户端手里通常只有字节。
+   * 路径与类型校验直接复用 {@link inspectContent}（含符号链接叶子的 403 判据），
+   * 读文件用**同一次** open 的句柄，避免「先 lstat 再按路径读」之间被换掉。
+   */
+  async contentSha256(root: StoredRoot, relativePath: string): Promise<{ sha256: string; size: number }> {
+    const descriptor = await this.inspectContent(root, relativePath)
+    const handle = await open(descriptor.absolutePath, 'r')
+    try {
+      const hash = createHash('sha256')
+      const buffer = Buffer.alloc(64 * 1024)
+      let position = 0
+      for (;;) {
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, position)
+        if (bytesRead === 0) break
+        hash.update(buffer.subarray(0, bytesRead))
+        position += bytesRead
+      }
+      return { sha256: hash.digest('hex'), size: descriptor.size }
+    } finally {
+      await handle.close()
+    }
+  }
+
   async writeContent(
     root: StoredRoot,
     relativePath: string,

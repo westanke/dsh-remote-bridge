@@ -48,8 +48,8 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `device-pairing-v1` | 55 | `POST /pairings/exchange`、`GET /devices/self` | **已** | 配对走 WS 子协议 `dsh-pair.<code>`，不走 REST：`dsh-Chat/app/lib/bridge/gateway.dart:248-263`。位本身在 hello 之后才可见，无法用于门控配对流程。 | 未知（未按位探测） |
 | 2 | `file-browse-v1` | 57 | `GET /roots`、`GET /roots/{rootId}/entries`、`GET /roots/{rootId}/content` | **已** | `file-list` 帧：`dsh-Chat/app/lib/bridge/gateway_api.dart:236-250`；REST 根/条目/字节：`dsh-Chat/app/lib/bridge/gateway_rest.dart:218-250`、`:263-316`、`:336-346`。 | 未知 |
-| 3 | `file-write-v1` | 58 | `POST/PATCH/DELETE /roots/{rootId}/entries`、`PUT /roots/{rootId}/content` | **部分** | 只用了「建目录」：`directory-create` 帧 `dsh-Chat/app/lib/bridge/gateway_api.dart:252-260`。不写文件、不改名/移动/删除条目。 | 未知 |
-| 4 | `file-trash-v1` | 59 | `GET /trash`、`POST /trash/{trashId}/restore` | **未** | 全仓 `trash` 零命中；没有回收站 UI，删除入口也没做（见 #3）。 | 未知 |
+| 3 | `file-write-v1` | 58 | WS `file-write` / `file-rename` / `file-delete`（**2026-11-28 桥侧 WS 已完整**）；REST `POST/PATCH/DELETE /roots/{rootId}/entries`、`PUT /roots/{rootId}/content` | **部分** | 只用了「建目录」：`directory-create` 帧 `dsh-Chat/app/lib/bridge/gateway_api.dart:252-260`。不写文件、不改名/移动/删除条目 —— 桥侧 `file-write`/`file-rename`/`file-delete` 已就绪，**待客户端消费**。 | 未知 |
+| 4 | `file-trash-v1` | 59 | WS `trash-list` / `trash-restore`（**2026-11-28 桥侧 WS 已完整**）；REST `GET /trash`、`POST /trash/{trashId}/restore` | **未** | 全仓 `trash` 零命中；没有回收站 UI，删除入口也没做（见 #3）。桥侧 WS 已完整，**待客户端消费**。 | 未知 |
 | 5 | `session-list-v1` | 61 | `GET /chat/sessions`、`POST /chat/sessions` | **已** | `sessions` 帧 `dsh-Chat/app/lib/bridge/gateway_api.dart:109-117`；建会话 `session-create` `:190-233`。 | **探测**：`dsh-companion/.../data/ws/WsFrames.kt:334`（P2 必需集） |
 | 6 | `session-rename-v1` | 62 | `PATCH /chat/sessions/{sessionId}` | **已** | `session-rename` 帧 `dsh-Chat/app/lib/bridge/gateway_api.dart:119-129`。 | 未知 |
 | 7 | `session-fork-v1` | 63 | `POST /chat/sessions/{sessionId}/fork` | **已** | `fork` 帧 `dsh-Chat/app/lib/bridge/gateway_api.dart:141-150`。 | 未知 |
@@ -57,13 +57,13 @@
 | 9 | `session-archive-list-v1` | 65 | `GET /chat/sessions?archived=true` | **已** | `sessions(archived: true)` `dsh-Chat/app/lib/ui/chat_state.dart:327-343`。 | **探测**：`dsh-companion/.../data/BridgeCapabilities.kt:84-85` |
 | 10 | `session-pin-v1` | 69 | WS: `session-pin` / `session-unpin` → `session-pinned` / `session-unpinned`；`workspaces` 帧带 `pinnedSessionIds` | **已** | 客户端已有能力位时优先发 `session-pin` / `session-unpin` 帧，老桥才回退 kernel-call：`dsh-Chat/app/lib/bridge/gateway_api.dart:75-110`（测试 `test/drawer_org_test.dart`）。 | 未知 |
 | 11 | `history-v1` | 70 | `GET/POST /chat/sessions/{sessionId}/messages` | **已** | `history` 帧 `dsh-Chat/app/lib/bridge/gateway_api.dart:396-433`（`beforeSeq` 翻页、`truncated`/`bytes` 解析）。 | **探测**：`dsh-companion/.../data/ws/WsFrames.kt:334` |
-| 12 | `subagent-history-v1` | 74 | `GET /chat/sessions/{leadSessionId}/subagents/{subagentId}/messages` | **已** | REST：`dsh-Chat/app/lib/bridge/gateway_api.dart:435-457`（帧没有等价物，见 `API.md:1285`）。 | 未知 |
+| 12 | `subagent-history-v1` | 74 | WS `subagent-history`（**2026-11-28 桥侧 WS 已完整**）；REST `GET /chat/sessions/{leadSessionId}/subagents/{subagentId}/messages` | **已** | REST：`dsh-Chat/app/lib/bridge/gateway_api.dart:435-457`。帧 `subagent-history` 已于 2026-11-28 补齐（与 REST 同一 `chat.subagentHistory()`），**待客户端消费**。 | 未知 |
 | 13 | `turn-cancel-v1` | 75 | `POST /chat/runs/{id}/cancel` | **已** | `session-cancel` 帧 `dsh-Chat/app/lib/bridge/gateway_api.dart:485-498`。 | **探测**：`dsh-companion/.../data/ws/WsFrames.kt:334` |
 | 14 | `session-config-v1` | 76 | `GET /chat/sessions/{id}/models`、`PUT …/model`、`PUT …/agent-preset` | **已** | `models`/`select-model` 帧 `dsh-Chat/app/lib/bridge/gateway_api.dart:548-562`、`:579-597`；Agent 预设走 REST PUT `:656-666`（实现拆在 `gateway_rest.dart:422-445`）。 | 未知 |
 | 15 | `commands-v1` | 77 | `GET/POST /chat/sessions/{sessionId}/commands` | **已** | `commands`/`command-execute` 帧 `dsh-Chat/app/lib/bridge/gateway_api.dart:564-577`。 | 未知 |
 | 16 | `agent-presets-v1` | 78 | `GET /chat/agent-presets` | **已** | REST：`dsh-Chat/app/lib/bridge/gateway_api.dart:652-654` → `gateway_rest.dart:346-400`。 | 未知 |
 | 17 | `workspace-list-v1` | 80 | `GET/POST /chat/workspaces` | **已** | `workspaces` 帧 `dsh-Chat/app/lib/bridge/gateway_api.dart:49-73`；登记工作区 REST `:262-266`。 | 未知 |
-| 18 | `workspace-manage-v1` | 81 | `PATCH/DELETE /chat/workspaces/{workspaceId}` | **部分** | 只有改名 PATCH：`dsh-Chat/app/lib/bridge/gateway_rest.dart:44-66`（`gateway_api.dart:268-270` 同义入口）。DELETE 无调用点——没有「移除工作区」入口。 | 未知 |
+| 18 | `workspace-manage-v1` | 81 | WS `workspace-update` / `workspace-delete`（**2026-11-28 桥侧 WS 已完整**）；REST `PATCH/DELETE /chat/workspaces/{workspaceId}` | **部分** | 只有改名 PATCH：`dsh-Chat/app/lib/bridge/gateway_rest.dart:44-66`（`gateway_api.dart:268-270` 同义入口）。DELETE 无调用点——没有「移除工作区」入口。桥侧两帧已就绪，**待客户端消费**。 | 未知 |
 | 19 | `provider-settings-v1` | 82 | `GET/POST /settings/providers`（含 PATCH/DELETE 与 discover） | **未** | 明确不做：`dsh-Chat/app/lib/ui/settings_page.dart:4-10` 与 `settings_sections.dart:73-76` 说明 provider 设置只在 REST 且设备默认 scope 无 `settings.write`，因此不提供任何服务端写入入口。 | 未知 |
 | 20 | `model-catalog-v1` | 83 | `GET /settings/models` | **已** | 走等价帧而非 REST：`default-model` / `models` `dsh-Chat/app/lib/bridge/gateway_api.dart:548-562`；模型面板 `dsh-Chat/app/lib/ui/model_sheet.dart`。**REST `/settings/models` 客户端零命中**。 | 未知 |
 | 21 | `plugin-inventory-v1` | 84 | `GET /settings/plugins` | **已** | 走 kernel-call：`pluginManager/listBundles` `dsh-Chat/app/lib/bridge/plugin_center.dart:243`、`:260`、`:354`；面板挂在会话信息页 `dsh-Chat/app/lib/ui/session_info_sheet.dart:351`。**REST `/settings/plugins` 零命中**。 | 未知 |
@@ -98,10 +98,13 @@
 | **未消费** | **8** | 4 `file-trash-v1`、19 `provider-settings-v1`、23 `settings-namespaces-v1`、28 `history-compact-v1`、30 `session-snapshot-v1`、31 `mobile-tasks-v1`、39 `attachment-chunked-upload-v1`、41 `speech-transcription-v1` |
 | **不可消费** | **2** | 27 `history-byte-budget-v1`、29 `interaction-replay-v1` |
 | 合计 | **43** | 与 `src/host/capabilities.ts:55-129` 逐条对齐 |
+| 桥侧 WS 已完整 / 待客户端消费 | **4** | 3 `file-write-v1`、4 `file-trash-v1`、12 `subagent-history-v1`、18 `workspace-manage-v1`（2026-11-28 补齐帧面；**分类仍按客户端消费判定**，所以上面三档计数不变） |
 
 拆细一点：
 
 - 已消费 33 条里，**部分消费 2 条**（`file-write-v1` 只建目录、`workspace-manage-v1` 只改名）。
+- 这 4 条（3/4/12/18）的共同状态是「**桥侧 WS 已完整、客户端还没消费**」：帧已经可用（`hello.frames` 里能查到），
+  客户端接上就能删掉对应的 REST 回落分支。
 - 已消费 33 条里，**按位门控 3 条**（`chat-schedules-v1`、`session-pin-v1`、`kernel-call-v1`），其余 30 条是「直接调」。
 - 未消费 8 条都是真缺口。
 - 下文的客户端缺口只针对 `dsh-Chat`；`dsh-companion` 已停止更新，不再计入。
@@ -131,7 +134,7 @@
 ## 4. 怎么复核这张表
 
 ```sh
-# 位全集与顺序（42 条）
+# 位全集与顺序（43 条）
 grep -n "^  '" src/host/capabilities.ts
 
 # 客户端是否按位门控（应只命中两处）

@@ -41,6 +41,7 @@ import {
   withRequestIdEcho,
   isRebuildableServerFrame,
   RESYNC_REQUIRED_KIND,
+  availableClientFrames,
 } from './ws-protocol.ts'
 import { SessionHandler } from './ws-sessions.ts'
 import { HitlHandler } from './ws-hitl.ts'
@@ -49,6 +50,7 @@ import { CommandsHandler } from './ws-commands.ts'
 import { PresetsHandler } from './ws-presets.ts'
 import { GoalsHandler } from './ws-goals.ts'
 import { FilesHandler } from './ws-files.ts'
+import type { FilesDomainService } from './ws-files.ts'
 import { FileTransferHandler } from './ws-file-transfer.ts'
 import { SettingsHandler } from './ws-settings.ts'
 import { HostHandler } from './ws-host.ts'
@@ -100,6 +102,11 @@ interface MobileSocketState {
   pairingToken: string | undefined
   /** 是否已发过 hello（配对流需要先 paired 再 hello）。 */
   helloSent: boolean
+  /**
+   * 本连接实际能处理的客户端帧 type（hello.frames，去重 + 字典序）。
+   * 建连接时按「词表 − 未启用的内核调用面」算一次，hello 直接读，不随手改。
+   */
+  clientFrames: readonly string[]
   /** 连接唯一标识（文件传输归属隔离用）。 */
   connectionKey: string
   /** 本条连接接入的监听端口（hello.port，取 socket 本地端口；LAN/隧道场景随实际监听）。 */
@@ -219,10 +226,13 @@ export class MobileGatewayWsHandler {
     catalog: () => Promise<{ groups: unknown[]; failures: unknown[] }>
     listProviders: () => Promise<unknown>
   } | undefined
-  private filesService: {
-    list: (root: import('./database.ts').StoredRoot, relativePath: string, limit?: number, cursor?: string) => Promise<unknown>
-    createEntry: (root: import('./database.ts').StoredRoot, relativePath: string, kind: 'file' | 'directory') => Promise<unknown>
-  } | undefined
+  private filesService: FilesDomainService | undefined
+  /**
+   * `file-write` 帧 content 的单帧字节上限。由 `attachHostServices({maxUploadBytes})`
+   * 注入 —— 与 REST `PUT .../content` 共用同一份配置（`index.ts` 的 `maxUploadBytes`），
+   * 不能出现「REST 收 20 MiB、帧只收 1 MiB」这种同一能力两个上限。
+   */
+  private fileWriteMaxBytes: number | undefined
   /**
    * 可选内核远程服务（typertGateway + owner peer）。存在时才启用定时任务与官方语音代理；
    * 缺失（老内核）时对应帧回结构化 unavailable，引导 REST 兜底。
@@ -265,12 +275,15 @@ export class MobileGatewayWsHandler {
 
   attachHostServices(services: {
     settings: MobileGatewayWsHandler['settingsService']
-    files: MobileGatewayWsHandler['filesService']
+    files: FilesDomainService
+    /** 文件内容写上限（字节）；缺省沿用 `DEFAULT_FILE_WRITE_MAX_BYTES`。 */
+    maxUploadBytes?: number
     /** 后台任务 adapter；缺席时 job-* 帧回结构化 404（与 REST 未挂载一致）。 */
     jobs?: JobAdapter
   }): void {
     this.settingsService = services.settings
     this.filesService = services.files
+    this.fileWriteMaxBytes = services.maxUploadBytes
     if (services.jobs !== undefined) {
       this.jobsAdapter = services.jobs
       this.jobWatchers ??= new JobWatchers(this.chat, services.jobs, this.events)
@@ -627,6 +640,7 @@ export class MobileGatewayWsHandler {
       device: deviceView,
       pairingToken: device?.pairingToken ?? undefined,
       helloSent: false,
+      clientFrames: availableClientFrames(kernelCallEnabled),
       connectionKey,
       listenerPort: req.socket.localPort,
       queue: [],
@@ -665,7 +679,9 @@ export class MobileGatewayWsHandler {
         // 始终存在：adapter 缺席时三帧仍能识别并回 NOT_FOUND（不是 UNKNOWN_TYPE）。
         jobs: new JobsHandler(this.chat, this.jobsAdapter, (frame) => this.sendFrame(webSocket, frame)),
         ...(this.filesService === undefined ? {} : {
-          files: new FilesHandler(this.database, this.filesService, (frame) => this.sendFrame(webSocket, frame)),
+          files: new FilesHandler(this.database, this.filesService, (frame) => this.sendFrame(webSocket, frame), {
+            ...(this.fileWriteMaxBytes === undefined ? {} : { maxWriteBytes: this.fileWriteMaxBytes }),
+          }),
         }),
         ...(this.settingsService === undefined ? {} : {
           settings: new SettingsHandler(this.chat, (frame) => this.sendFrame(webSocket, frame), this.settingsService),
@@ -753,6 +769,9 @@ export class MobileGatewayWsHandler {
       // 宣告本连接的入站单帧上限（issue #IKXGYX）：`maxPayloadBytes` 可配（issue #10），
       // 客户端不该按 1 MiB 默认值硬编码。总是带，值就是生效值。
       maxFrameBytes: this.maxPayloadBytes,
+      // 帧可用性信号（2026-11-28）：客户端不必拿能力位反推哪个帧能用。
+      // 这里给的是**本连接**的集合（未协商 dshrb 时不含 kernel-call 两帧）。
+      frames: [...state.clientFrames],
       ...(state.device !== undefined ? {
         device: {
           id: state.device.id,
