@@ -164,6 +164,14 @@ const LOCAL_ENDPOINTS: readonly LocalEndpoint[] = [
     run: (host, args) => host.workspaceController.archiveSession(one(args)),
   },
   {
+    descriptor: { namespace: 'workspace', method: 'pinSession', parameters: [request()] },
+    run: (host, args) => host.workspaceController.pinSession(one(args)),
+  },
+  {
+    descriptor: { namespace: 'workspace', method: 'unpinSession', parameters: [request()] },
+    run: (host, args) => host.workspaceController.unpinSession(one(args)),
+  },
+  {
     // 无参端点：`args` 必须是空对象（真网关同样会拒多余键）。
     descriptor: { namespace: 'settings', method: 'describe', parameters: [] },
     run: host => host.settingsController.describe(),

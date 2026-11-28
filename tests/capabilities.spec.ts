@@ -24,6 +24,8 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   'session-archive-v1': { openapi: ['/chat/sessions/{sessionId}/archive'] },
   // 依据是那个 query 参数本身（路径与 session-list-v1 共用，靠参数名区分能力）。
   'session-archive-list-v1': { openapi: ['name: archived'] },
+  // 会话置顶只有帧：请求/应答四个帧名就是依据（AsyncAPI 的 enum + description）。
+  'session-pin-v1': { asyncapi: ['session-pin', 'session-unpin', 'session-pinned', 'session-unpinned'] },
   'history-v1': { openapi: ['/chat/sessions/{sessionId}/messages'] },
   // 子会话历史是**另一条**路径：普通 history 对子会话 id 永远 404（被 sessions.list 滤掉），
   // 所以这条能力位不能拿 history-v1 的路径当依据。

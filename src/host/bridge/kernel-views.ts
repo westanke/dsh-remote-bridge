@@ -36,7 +36,7 @@ import {
 import { enrichModelGroups } from './models.ts'
 import { normalizePermissionCatalog, FALLBACK_PERMISSION_CATALOG } from './permissions.ts'
 import { projectionsOf, readSessionProjections } from './projections.ts'
-import { readArchivedSessionIds } from './host-reads.ts'
+import { readArchivedSessionIds, readPinnedSessionIds } from './host-reads.ts'
 import { handoffImagesForTextOnlyModel } from './attachments.ts'
 import type { QuestionBridge } from './chat.ts'
 import { toUserQuestionView, userQuestionsOf } from './kernel-services.ts'
@@ -275,6 +275,7 @@ export async function listWorkspace(
           value?: {
             items?: { workspaceId: string; path: string; title: string; sessionIds: string[]; createdAt: string; updatedAt: string }[]
             archivedSessionIds?: string[]
+            pinnedSessionIds?: string[]
           }
         }
       | undefined
@@ -288,6 +289,11 @@ export async function listWorkspace(
       archivedSessionIds: Array.isArray(baseline?.archivedSessionIds) && baseline.archivedSessionIds.length > 0
         ? baseline.archivedSessionIds
         : readArchivedSessionIds(host.workspaceRegistry),
+      // 置顶同理：只有 baseline 带 pinned（或注册表有 getter）时才有值；两者都缺席
+      // 就退化成空数组 —— 老内核的 `workspace/follow` 不认识这个字段。
+      pinnedSessionIds: Array.isArray(baseline?.pinnedSessionIds) && baseline.pinnedSessionIds.length > 0
+        ? baseline.pinnedSessionIds
+        : readPinnedSessionIds(host.workspaceRegistry),
     }
   } finally {
     controller.abort()

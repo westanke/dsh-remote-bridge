@@ -837,6 +837,76 @@ describe('dsh 0.2.x bridge: contract shapes', () => {
     expect(value?.archivedSessionIds).toEqual([])
   })
 
+  it('forwards the kernel pin set with the workspace list', async () => {
+    const { host } = makeHost()
+    host.workspaceRegistry.list = vi.fn(() => [
+      { id: 'workspace-1', path: '/project', title: 'Project', sessionIds: ['session-1'], createdAt: 'c', updatedAt: 'u' },
+    ])
+    // 内核 `WorkspaceRegistry` 用 getter 暴露置顶集合（pin 顺序：最近置顶在前）。
+    Reflect.set(host.workspaceRegistry, 'pinnedSessionIds', ['session-2', 'session-1'])
+    const api = createDsh02ApiProxy(host)
+
+    const response = await api.workspace.list({ rpcId: 'r', payload: {} })
+    const value = response.result.ok ? response.result.value : undefined
+    expect(value?.pinnedSessionIds).toEqual(['session-2', 'session-1'])
+  })
+
+  it('prefers the follow baseline pin set when it carries one', async () => {
+    const { host } = makeHost()
+    Reflect.set(host.workspaceRegistry, 'pinnedSessionIds', ['session-registry'])
+    // 真实内核的 `workspace/follow` baseline 必带 pinnedSessionIds（schema required）；
+    // baseline 是「打开时的快照」，与注册表冲突时以它为准。
+    Reflect.set(host.workspaceController, 'follow', vi.fn(() => (async function* () {
+      yield { type: 'baseline', value: { items: [], archivedSessionIds: [], pinnedSessionIds: ['session-baseline'] } }
+    })()))
+    const api = createDsh02ApiProxy(host)
+
+    const response = await api.workspace.list({ rpcId: 'r', payload: {} })
+    const value = response.result.ok ? response.result.value : undefined
+    expect(value?.pinnedSessionIds).toEqual(['session-baseline'])
+  })
+
+  it('falls back to the registry pin getter when the baseline omits pinned', async () => {
+    const { host } = makeHost()
+    // 老内核的 baseline 不认识 pinned 字段：注册表 getter 仍在，就照旧读得到。
+    Reflect.set(host.workspaceRegistry, 'pinnedSessionIds', ['session-registry'])
+    Reflect.set(host.workspaceController, 'follow', vi.fn(() => (async function* () {
+      yield { type: 'baseline', value: { items: [], archivedSessionIds: [] } }
+    })()))
+    const api = createDsh02ApiProxy(host)
+
+    const response = await api.workspace.list({ rpcId: 'r', payload: {} })
+    const value = response.result.ok ? response.result.value : undefined
+    expect(value?.pinnedSessionIds).toEqual(['session-registry'])
+  })
+
+  it('degrades to an empty pin set when neither baseline nor registry exposes one', async () => {
+    const { host } = makeHost()
+    Reflect.deleteProperty(host.workspaceRegistry, 'pinnedSessionIds')
+    const api = createDsh02ApiProxy(host)
+
+    const response = await api.workspace.list({ rpcId: 'r', payload: {} })
+    const value = response.result.ok ? response.result.value : undefined
+    expect(value?.pinnedSessionIds).toEqual([])
+  })
+
+  it('forwards pin/unpin to the kernel endpoints and returns the resulting set', async () => {
+    const { host } = makeHost()
+    Object.assign(host.workspaceController, {
+      pinSession: vi.fn(async (request: { sessionId: string }) => ({ pinnedSessionIds: [request.sessionId] })),
+      unpinSession: vi.fn(async () => ({ pinnedSessionIds: [] })),
+    })
+    const api = createDsh02ApiProxy(host)
+
+    const pinned = await api.workspace.pinSession({ rpcId: 'r', payload: { sessionId: 'session-1' } })
+    expect(host.workspaceController.pinSession).toHaveBeenCalledWith({ sessionId: 'session-1' })
+    expect(pinned.result.ok ? pinned.result.value.pinnedSessionIds : undefined).toEqual(['session-1'])
+
+    const unpinned = await api.workspace.unpinSession({ rpcId: 'r', payload: { sessionId: 'session-1' } })
+    expect(host.workspaceController.unpinSession).toHaveBeenCalledWith({ sessionId: 'session-1' })
+    expect(unpinned.result.ok ? unpinned.result.value.pinnedSessionIds : undefined).toEqual([])
+  })
+
   it('reads history from the follow opening snapshot, not a guessed page cut', async () => {
     const { host } = makeHost()
     const follow = vi.fn(() => (async function* () {

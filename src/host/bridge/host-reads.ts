@@ -71,6 +71,22 @@ export function readArchivedSessionIds(registry: WorkspaceRegistryLike): string[
   return value.filter((item): item is string => typeof item === 'string')
 }
 
+/**
+ * 读注册表级置顶集合，读不到就返回空数组。
+ *
+ * 与 {@link readArchivedSessionIds} 同源、同兜底：内核 `WorkspaceRegistry` 用 getter
+ * 暴露 `pinnedSessionIds`，老内核 / 测试替身可能没有。置顶是**界面偏好**，
+ * 读不到只该表现为「没有置顶」，不该让 `workspaces` 帧整条失败。
+ *
+ * @param registry - 内核工作区注册表（`ctx.workspaceRegistry`）。
+ * @returns 置顶的会话 id；字段缺失或不是字符串数组时为空数组。
+ */
+export function readPinnedSessionIds(registry: WorkspaceRegistryLike): string[] {
+  const value = registry.pinnedSessionIds
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is string => typeof item === 'string')
+}
+
 // ── agent resolution ──────────────────────────────────────────────────
 /**
  * 解出会话背后的 Agent（原 `createDsh02ApiProxy` 内联，拆分时原样搬出；

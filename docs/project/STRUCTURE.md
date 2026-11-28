@@ -287,7 +287,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/bridge/chat.ts` | file | 审批桥 ApprovalBridge 与提问桥 QuestionBridge（挂起态与超时） |
 | `src/host/bridge/file-upload-stream.ts` | file | 流式附件上传接线：uploadAttachmentStreamToKernel（走内核 `ctx.fileUploads.uploadStream`）+ 不可流式时的稳定 code FILE_UPLOAD_STREAM_UNSUPPORTED（issue #23） |
 | `src/host/bridge/frame-hub.ts` | file | FrameHub 帧中枢（背压/重建）+ SessionEventRelay + wireSessionRegistryRelay（原工厂内联接线） |
-| `src/host/bridge/host-reads.ts` | file | 宿主读取助手：sessionIdOfAgent/sessionIdOf/readArchivedSessionIds/createAgentResolver（原工厂内联） |
+| `src/host/bridge/host-reads.ts` | file | 宿主读取助手：sessionIdOfAgent/sessionIdOf/readArchivedSessionIds/readPinnedSessionIds/createAgentResolver（原工厂内联；pinned 读取为 2026-11-28 会话置顶新增） |
 | `src/host/bridge/kernel-endpoints.ts` | file | 内核端点目录（issue #26 阶段 2）：describeKernelEndpoint/readKernelEndpoints/createKernelEndpointCatalog/readTypertRegistry/kernelCapabilityFlags —— 从 Typert 登记表抄 wire 键与描述，只读、永不抛 |
 | `src/host/bridge/kernel-allowlist.ts` | file | 通用内核调用面的**唯一执法点**（issue #26 阶段 5）：KERNEL_ALLOWLIST（24 条 unary；7 条带 `sessions` 第二维、`session/search` 带结果过滤）/ KERNEL_DENIED_NAMESPACES（terminal·sandbox·dynamicCordisRunner·workspaceFiles·fileUploads·settings·credentials·account·liveshareShares·cuaAccess·forgePanel·agentTeams 永不外放）/ authorizeKernelEndpoint（默认拒绝先于 scope 判定，文案不区分「没这个端点」与「没被允许」）/ requestSession（从 `request.sessionId` 取第二维判据）/ isKernelEndpointAllowed / kernelAllowlistIndex / BRIDGE_OWNED_ENDPOINTS（35 条）/ singlePathViolations —— 单一路径原则的机检入口 |
 | `src/host/bridge/kernel-call.ts` | file | 通用内核调用面的执行器（issue #26 阶段 5）：createKernelCallService —— 授权（scope）→ 幂等回放（键含 endpoint，仅成功入表，读取侧判 24 h）→ 同 callId 在飞行拒绝 → 目录查找 → 本地参数校验 → **第二维**会话可见性（`KernelCallGuard.sessionVisible`；`session/search` 结果再过滤）→ invoke/stream → 归一错误；流式端点收集到 streamFrameLimit（默认 64）帧并带 truncated；30 s 硬截止（`call/timeout`，没声明 cancellation 的端点取消时回 false 而不假装已取消）；endpoints() 只报「白名单 ∩ 目录」 |
@@ -295,7 +295,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/bridge/kernel-local.ts` | file | 进程内传输（issue #26 阶段 3a / 3b）：createLocalKernelGateway —— 没有 typertGateway 时（单测 / 缺席的可选服务）把同一套端点语义接到宿主服务上，表从 11 条增到 31 条（3b 起承载 workspace 写侧 / settings / credentials，3c 起承载 llm / agentPresets / permissionPresets，3d 起承载 fileUploads / session attachment·prompt / userQuestions.answer，并支持多顶层参与 agent lookup）；`assertWires` 补上与内核同一条「拒多余键」判定；wires 手写，由 tests/kernel-local.spec.ts 在装了内核的机器上与真实描述符比对防漂 |
 | `src/host/bridge/kernel-contracts.ts` | file | 0.2.x 宿主服务的**结构视图**（issue #26 阶段 4 从 kernel-services.ts 拆出，474 行）：全部 `*Like` 类型 + Dsh02HostServices。只放类型不放行为 —— 「内核长什么样」与「桥的补丁」分开后，改签名与改语义不会混在一个 diff 里 |
 | `src/host/bridge/kernel-deltas.ts` | file | 11 条 delta 的纯函数（issue #26 阶段 4）：visibleSessionItems / withSystemTrust / providerActivity / markProvidersActive / capacityPatch / agentScopeSkip / historyAddress / historyPageQuery / pickProjections / stripKernelUnsupportedFields / handoffKeepsMessageDeliverable / questionAnswerOutcome / questionAnswerTerminal —— 每条对应 issue #26 正文里一条「内核没有、桥必须有」的语义 |
-| `src/host/bridge/kernel-views.ts` | file | 换源后的端点视图（issue #26 阶段 4 从门面搬出）：listSessions / readSessionHistory / promptSession / uploadAttachment / readAttachment / readSessionModels / listWorkspace / listAgentPresets / readLlmProviders / readLlmModels / readPermissionCatalog / listQuestions / answerQuestion —— 门面只留路由与 4 条永久留桥 |
+| `src/host/bridge/kernel-views.ts` | file | 换源后的端点视图（issue #26 阶段 4 从门面搬出）：listSessions / readSessionHistory / promptSession / uploadAttachment / readAttachment / readSessionModels / listWorkspace（含 archived/pinned 双集合兜底） / listAgentPresets / readLlmProviders / readLlmModels / readPermissionCatalog / listQuestions / answerQuestion —— 门面只留路由与 4 条永久留桥 |
 | `src/host/bridge/kernel-services.ts` | file | 永久留桥的语义 + 宿主服务的容错读取（issue #26 阶段 4 缩到 122 行）：optionalService / userQuestionsOf / toUserQuestionView，类型改从 kernel-contracts.ts 再导出 |
 | `src/host/bridge/models.ts` | file | 模型目录补容 modelCapacityOf/enrichModelGroups（TTL 缓存，不缓存失败） |
 | `src/host/bridge/permissions.ts` | file | 权限档位目录读取与降级清单（normalizePermissionCatalog/FALLBACK_PERMISSION_CATALOG） |
@@ -356,7 +356,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/settings-namespace.ts` | file | 通用设置命名空间的写策略、脱敏与 ops 校验（纯函数） |
 | `src/host/tunnel-listener.ts` | file | 隧道专用数据端口监听（issue #26 阶段 0.2）：只绑回环、只放行 `/api/v1/**` 与 `/ws/mobile`，`/manage/**` 与宿主前缀在该端口不存在；进入分派前剥掉 `X-Dsh-Workspace-Admin`，永不产生回环管理员身份 |
 | `src/host/wire-json.ts` | file | 出网 JSON 安全序列化 |
-| `src/host/ws-basic.ts` | file | 移动端网关 WS 基础帧处理器（message/workspaces/sessions/history/attachment，与 13 个域处理器同构：每连接一个实例，/ws/mobile） |
+| `src/host/ws-basic.ts` | file | 移动端网关 WS 基础帧处理器（message/workspaces/sessions/history/attachment，与 13 个域处理器同构：每连接一个实例，/ws/mobile；workspaces 应答带 pinnedSessionIds） |
 | `src/host/ws-commands.ts` | file | 移动端网关 WS 命令域（commands/command-execute、model/permission 通用二级菜单 command-options/select、permission 会话档位切换，/ws/mobile） |
 | `src/host/ws-connection-policy.ts` | file | 移动端网关 WS 连接策略（连接上限判定 + 心跳调度，持 sockets 引用而非副本，/ws/mobile） |
 | `src/host/ws-event-bridge.ts` | file | 移动端网关 WS 事件桥：订阅事件总线，按主体授权 + subscribe 会话白名单过滤后主动推 {kind:'event'}（/ws/mobile） |
@@ -377,7 +377,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/ws-kernel-call.ts` | file | 通用内核调用面 WS 处理器（issue #26 阶段 5）：KernelCallHandler —— 只认 kernel-call / kernel-call-cancel，仅在协商到 dshrb-v1 时启用（否则回 NOT_IMPLEMENTED），连接建立即推一帧 kernel-endpoints（白名单 ∩ 目录），连接关闭 dispose 掉在飞行调用；权限与参数判定不在这里（在 kernel-allowlist / kernel-call） |
 | `src/host/ws-kernel-frames.ts` | file | 通用内核调用面「既有帧 → 内核端点」处理器（issue #26 阶段 7）：KernelFrameHandler —— 插件族十帧经 kernel-allowlist 的 KERNEL_FRAME_CALLS 走同一个 KernelCallService（scope 判据/在飞行表/幂等与 kernel-call 帧同源），载荷按描述符 wire 键翻译，结果装进 `{ok,value}` / `{ok,error}` 信封按同 kind 回包；未协商 dshrb-v1 回 NOT_IMPLEMENTED |
 | `src/host/ws-schedule.ts` | file | 移动端网关 WS 定时任务域（schedule-*，代理内核 schedule Remote，缺失回 unavailable）；阶段 7 起含五个直通帧（schedule-create/edit/view/run/delete-inactive，`{request}` 原样进内核，同 kind 回 `{ok,value\|error}`） |
-| `src/host/ws-sessions.ts` | file | 移动端网关 WS 会话生命周期域（session-create/cancel/archive/rename，/ws/mobile） |
+| `src/host/ws-sessions.ts` | file | 移动端网关 WS 会话生命周期域（session-create/cancel/archive/rename/pin/unpin、fork、session-wait、workspace-create，/ws/mobile） |
 | `src/host/ws-speech.ts` | file | 移动端网关 WS 官方语音域（speech-*，纯代理内核 speech Remote，4MiB/4并发/180s，缺失回 unavailable） |
 | `src/host/ws-settings.ts` | file | 移动端网关 WS 全局设置域（default-model 全局目录/providers/permission-options，/ws/mobile） |
 | `src/host/ws-team.ts` | file | 移动端网关 WS 智能体团队/子会话域（agent-team/subagents，只读会话投影，/ws/mobile） |

@@ -155,7 +155,8 @@ channels:
       `command-options`, `command-executed`, `command-selected`, `permission`,
       `permission-options`, `agent-presets`, `host`, `default-model`,
       `session-created`, `session-renamed`, `session-archived`,
-      `session-cancelled`, `session-stats`, `context-usage`, `tasks`, `goal*`,
+      `session-pinned`, `session-unpinned`, `session-cancelled`,
+      `session-stats`, `context-usage`, `tasks`, `goal*`,
       `agent-team`, `subagents`, `schedule-*`, `speech-*` (except the pushes
       below), `file-list`, `directory-create`, `file-resolve`,
       `file-download-open`/`-cancelled`, `file-upload-open`/`-completed`/`-cancelled`,
@@ -629,6 +630,21 @@ components:
         client can still learn whether that finish succeeded. Unknown or
         expired ids answer `error` code `file-upload-not-found`.
 
+        **Session pinning** (`session-pin-v1`, 2026-11-28): `session-pin` /
+        `session-unpin` take exactly `{ sessionId }` and answer
+        `session-pinned` / `session-unpinned` with
+        `{ sessionId, pinnedSessionIds }` — the **complete** registry-global pin
+        set, most recently pinned first. Before the kernel is called the bridge
+        requires the session to be in this principal/device's visible session
+        set; an id outside it answers `error` code `SESSION_NOT_FOUND` and never
+        reaches the kernel. Both calls are idempotent: pinning an already-pinned
+        session and unpinning an unpinned one resolve with the unchanged set.
+        The kernel may still reject a visible but archived session (its own
+        `gateway/bad-request`), which the bridge reports through the normal
+        error frame. The `workspaces` reply carries the same set as
+        `data.pinnedSessionIds` so a client needs only one round trip after
+        connecting.
+
         **`history` frame — `compact` parameter** (`history-compact-v1`,
         2026-11-24): the optional boolean `compact: true` asks for a bounded
         summary projection. Every over-long string inside the events is
@@ -661,6 +677,8 @@ components:
             - session-create
             - session-cancel
             - session-archive
+            - session-pin
+            - session-unpin
             - session-rename
             - session-wait
             - session-agent-preset
@@ -800,6 +818,11 @@ components:
         frames (that envelope belongs to `/api/v1/events`); a client must key on
         `kind` plus its own `requestId`.
 
+        `workspaces` also carries `data.pinnedSessionIds` (string[], possibly
+        empty) next to `data.workspaces`: the registry-global pin set, most
+        recently pinned first. It is always present — old kernels that expose
+        no pin getter answer `[]`.
+
         The `dshrb-v1`-only kinds `kernel-call-result` / `kernel-endpoints` are
         shaped by `KernelCallResultFrame` / `KernelEndpointsFrame`. They never
         carry `data.requestId`: the call plane correlates by its own `callId`.
@@ -842,6 +865,8 @@ components:
             - session-created
             - session-cancelled
             - session-archived
+            - session-pinned
+            - session-unpinned
             - session-renamed
             - session-waited
             - fork

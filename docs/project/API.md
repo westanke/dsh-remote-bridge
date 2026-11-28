@@ -877,6 +877,16 @@ assistant 消息，只有最后那条含正文。桥此前只送了 `role`，客
 为什么这两位不按「没 Remote 就不发位」处理：它们各自包住**读/写两面**，写在缺 Remote 时本来就有
 结构化的 `unsupported` 应答（老内核），把读面也一起藏起来反而让客户端连「队列里有几条」都看不见。
 
+**2026-11-28 新增的位**（会话置顶；只有帧，没有 REST —— 新能力只进 `/ws/mobile`）：
+
+| 能力位 | 契约依据（AsyncAPI 帧） | 运行时降级 |
+| --- | --- | --- |
+| `session-pin-v1` | `session-pin` / `session-unpin` / `session-pinned` / `session-unpinned`（另：`workspaces` 应答带 `pinnedSessionIds`） | 老内核没有 `workspace/pinSession` / `workspace/unpinSession` 端点时，写请求走正常 error 帧（端点不存在）；`workspaces` 仍可用，`pinnedSessionIds` 为 `[]`。**位照发**，理由同上：读面（工作区列表带置顶集合）与写面（置顶/取消）分开降级 |
+
+授权：置顶前必须过 `requireSession`（会话在本设备/principal 可见集合内）；越权 id 回
+`SESSION_NOT_FOUND` 且**不会**调用内核。内核侧仍会拒绝不可见之外的边界情况（如已归档会话），
+错误码原样透传。幂等由内核集合语义保证：重复置顶/取消返回同一集合，不报错。
+
 ### 历史格式版本（`historyFormatVersion`）
 
 `GET /chat/sessions/{id}/messages` 的响应**总是**带 `historyFormatVersion`（当前 `1`）：
@@ -1006,7 +1016,7 @@ v2.8 新增，**现在是桥的第一协议面**：新能力只在这里落帧�
 | `ping` | 心跳 | — |
 | `subscribe` / `unsubscribe` | 事件流会话白名单过滤 | `subscribe`：非空 `sessionId`（可重复订阅多个会话）；缺省未订阅 = 接收所有已授权会话。订阅后只放行这些会话的事件，无 `sessionId` 的全局/文件帧仍放行；紧接着补推该会话待处理审批/提问（`replayed:true`）。`unsubscribe` 恢复全量 |
 | `message` | 发消息（sessionId 可选，省略自动创建新会话） | `sessionId?`, `mode:'queue'|'steer'`, `content` (PromptContentPart[]), `clientTimeZone?`, `workspaceId?`, `cwd?` |
-| `workspaces` | 列工作区 | — |
+| `workspaces` | 列工作区 | 应答 `data` 为 `{workspaces, pinnedSessionIds}`：后者是注册表全局置顶集合（最近置顶在前，无置顶为 `[]`），老内核/无 getter 时也保证是数组 |
 | `sessions` | 列会话（按授权过滤） | `archived?` |
 | `history` | 分页拉历史 | `sessionId`, `beforeSeq?`, `maxMessages?`（**`maxBytes?` 与 `view?` 目前声明了但服务端不读**，见下）；**首屏（不带 `beforeSeq`）的响应额外带 `projections`**（与 REST `GET /chat/sessions/{id}/messages` 同源），翻页不带 —— 投影只要一份，而这一帧有 1 MiB 上限。响应带 `hasMore`，**不带** `nextBeforeSeq`（客户端按 `events` 内的 seq 自行推算游标）。可选 `compact: true`（能力位 `history-compact-v1`，2026-11-24）：请求有界摘要投影（每个超长字符串压到「首 512 + `…[truncated]…` + 尾 512」），响应带 `compact: true` 标明「这批是摘要、别当全文缓存」；纯服务端投影，`beforeSeq` 翻页照旧，不请求时响应与旧版逐字节一致 |
 | `attachment` | 取附件/图片 base64 | `attachmentId` 或 `sessionId+name` |
@@ -1035,6 +1045,7 @@ v2.8 新增，**现在是桥的第一协议面**：新能力只在这里落帧�
 | `approval-response` | HITL 审批回应 | `approvalId`, `outcome: 'allowed-once'|'rejected'` |
 | `session-create` | 提前建空会话（不发消息） | 两种寻址，与 REST `POST /chat/sessions` 同语义：① `workspaceId`（只认工作区，推荐 —— 客户端不必知道「哪个根 + 相对路径」）；② `rootId?`（缺省取首个授权根）+ `cwd?`（相对根）。另带 `agentPreset?` 与 `reuseBlank?`：`reuseBlank !== false` 时优先复用同路径的空白会话，`false` 则强制新建。响应 `session-created` 带 `{sessionId, rootId \| workspaceId, agentPreset?}`，`agentPreset` 是内核落定后的值（可能被改写），客户端应据此刷新而不是假定自己选的那个生效 |
 | `session-cancel` / `session-archive` / `session-rename` / `fork` | 会话生命周期 | `sessionId` |
+| `session-pin` / `session-unpin` | 置顶/取消置顶会话（能力位 `session-pin-v1`） | `sessionId`；应答 `session-pinned` / `session-unpinned` 带 `{sessionId, pinnedSessionIds}`（完整集合，最近置顶在前）。越权 id 回 `SESSION_NOT_FOUND`；重复操作幂等 |
 | `session-wait` | 长轮询会话状态（DSH 0.2.2 `session/wait`，P2-C） | `sessionId`, `timeoutMs?`（1–120000，缺省 30000）, `afterSeq?`, `maxMessages?`（1–200）；应答 `session-waited` 带 `{sessionId, wait:{reason:'idle'\|'input-required'\|'timeout', state, output}}` 原样透传内核结果 |
 | `directory-create` / `workspace-create` | 目录/工作区操作 | `directory-create`/`workspace-create`：`rootId?`,`path`（`directory-create` 还可带 `name`），均限授权根内；授权根内浏览用 `file-list` |
 | `agent-team` / `subagents` | 智能体团队/子会话目录（只读会话投影） | `sessionId`, `requestId?`（应答回显，见上）；回 `projectionState:'ready'|'unavailable'|'migration-required'` |
@@ -1086,13 +1097,13 @@ v2.8 新增，**现在是桥的第一协议面**：新能力只在这里落帧�
 | `pong` | 心跳应答（`{at,time}`，同一毫秒时间戳） |
 | `subscribed` | 订阅确认 |
 | `sent` | 消息已发（应答帧，回显 `requestId`） |
-| `workspaces` / `sessions` / `history` | 查询响应（会话搜索没有 WS 通道；`search` 帧已在阶段 8 从词表删除，发送即 `UNKNOWN_TYPE`） |
+| `workspaces` / `sessions` / `history` | 查询响应（会话搜索没有 WS 通道；`search` 帧已在阶段 8 从词表删除，发送即 `UNKNOWN_TYPE`）。`workspaces` 的 `data` 为 `{workspaces, pinnedSessionIds}`，后者恒为数组 |
 | `commands` / `command-options` / `command-executed` / `command-selected` | 命令响应；`commands` 另带 `builtinTokens`（0.2.2 一方命令 en/zh 六条）与每条目的 `definitionId`/`builtin`（P2-B） |
 | `attachment` / `file-list` / `directory-create` / `file-download-opened/chunk/cancelled` | 附件、目录浏览/建目录（需 `files.write`）与文件下载（chunk 末块带 `sha256`） |
 | `file-upload-opened/chunk-accepted/completed/cancelled` | 分片上传（completed 带 `receiptId` 与 `sha256`） |
 | `file-upload-status` | 上传结果查询应答（`state` 三档，见上表） |
 | `session-cancelled` | 会话取消回执 |
-| `session-created` / `session-archived` / `session-renamed` / `session-waited` / `fork` / `workspace-create` | 会话与工作区生命周期（`session-created` 带 `{sessionId, rootId \| workspaceId, agentPreset?}`） |
+| `session-created` / `session-archived` / `session-pinned` / `session-unpinned` / `session-renamed` / `session-waited` / `fork` / `workspace-create` | 会话与工作区生命周期（`session-created` 带 `{sessionId, rootId \| workspaceId, agentPreset?}`；`session-pinned`/`session-unpinned` 带 `{sessionId, pinnedSessionIds}`） |
 | `error` | 错误（不回显绝对路径）；**带** `data.requestId` 与 `data.requestType`——前者钉到具体在途请求，后者说明是哪类请求。分发**前**的拒绝（`UNKNOWN_TYPE`/`INVALID_FRAME`/`MISSING_TYPE`）没有 `requestType`（没有处理器可署名）；`UNKNOWN_TYPE` 仍带 `requestId`（若请求给了） |
 | `event` | 内部事件透传（与 `/api/v1/events` 同源，受 scope/授权过滤）；推送帧，不带 `requestId` |
 | `tasks` / `goal` / `goal-edit` / `goal-pause` / `goal-resume` / `goal-clear` | 任务/目标投影（tasks/goal 读基线，goal-* 为写应答带新 `ref` 或 `cleared:true`）。`goal-clear` 另带 `clearedAt` 与内核返回的墓碑 `ref`（revision = 清除前 + 1）。目标变化现在有推送帧 `goal-updated`（见下），不再要求客户端轮询 |

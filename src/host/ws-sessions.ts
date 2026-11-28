@@ -1,10 +1,10 @@
 /**
  * 会话生命周期 WS 处理器（/ws/mobile）。
  *
- * 处理 session-create / session-cancel / session-archive / session-rename / fork /
- * workspace-create，与 `dsh-plugin-mobile-gateway` 对齐：session-create 提前创建空会话，
- * cancel 只停当前回合，archive/rename 同步投影，fork 从历史某轮分叉，
- * workspace-create 对已存在目录幂等创建工作区。
+ * 处理 session-create / session-cancel / session-archive / session-rename / session-pin /
+ * session-unpin / fork / workspace-create，与 `dsh-plugin-mobile-gateway` 对齐：session-create
+ * 提前创建空会话，cancel 只停当前回合，archive/rename 同步投影，pin/unpin 改注册表级
+ * 置顶集合，fork 从历史某轮分叉，workspace-create 对已存在目录幂等创建工作区。
  */
 import { resolve as resolvePath } from 'node:path'
 import type { Principal } from '../shared/contracts.ts'
@@ -33,6 +33,10 @@ export class SessionHandler {
         return await this.handleSessionArchive(principal, frame)
       case 'session-rename':
         return await this.handleSessionRename(principal, frame)
+      case 'session-pin':
+        return await this.handleSessionPin(principal, frame)
+      case 'session-unpin':
+        return await this.handleSessionUnpin(principal, frame)
       case 'session-wait':
         return await this.handleSessionWait(principal, frame as SessionWaitFrame)
       case 'fork':
@@ -114,6 +118,36 @@ export class SessionHandler {
       this.sendFrame({ kind: 'session-archived', data: { sessionId } })
     } catch (error) {
       this.reportError(error, 'Failed to archive session.')
+    }
+    return true
+  }
+
+  private async handleSessionPin(principal: Principal, frame: ClientFrame): Promise<boolean> {
+    const sessionId = typeof frame.sessionId === 'string' ? frame.sessionId : undefined
+    if (sessionId === undefined) {
+      this.sendFrame({ kind: 'error', data: { code: 'MISSING_PARAMS', message: 'session-pin needs sessionId.' } })
+      return true
+    }
+    try {
+      const pinnedSessionIds = await this.chat.pinSession(principal, sessionId)
+      this.sendFrame({ kind: 'session-pinned', data: { sessionId, pinnedSessionIds } })
+    } catch (error) {
+      this.reportError(error, 'Failed to pin session.')
+    }
+    return true
+  }
+
+  private async handleSessionUnpin(principal: Principal, frame: ClientFrame): Promise<boolean> {
+    const sessionId = typeof frame.sessionId === 'string' ? frame.sessionId : undefined
+    if (sessionId === undefined) {
+      this.sendFrame({ kind: 'error', data: { code: 'MISSING_PARAMS', message: 'session-unpin needs sessionId.' } })
+      return true
+    }
+    try {
+      const pinnedSessionIds = await this.chat.unpinSession(principal, sessionId)
+      this.sendFrame({ kind: 'session-unpinned', data: { sessionId, pinnedSessionIds } })
+    } catch (error) {
+      this.reportError(error, 'Failed to unpin session.')
     }
     return true
   }

@@ -21,6 +21,7 @@ import type { ChatAdapterInternals, ChatSessionView, ChatWorkspaceView, CreateSe
 export interface SessionsMethods {
   listSessions(principal: Principal, options?: { archived?: boolean }): Promise<ChatSessionView[]>
   listWorkspaces(principal: Principal): Promise<ChatWorkspaceView[]>
+  listWorkspaceState(principal: Principal): Promise<{ workspaces: ChatWorkspaceView[]; pinnedSessionIds: string[] }>
   createWorkspace(principal: Principal, rootId: string, relativePath: string): Promise<ChatWorkspaceView>
   renameWorkspace(principal: Principal, workspaceId: string, title: string): Promise<ChatWorkspaceView>
   deleteWorkspace(principal: Principal, workspaceId: string): Promise<void>
@@ -50,6 +51,8 @@ export interface SessionsMethods {
   renameSession(principal: Principal, sessionId: string, title: string): Promise<{ title: string; seq: number }>
   forkSession(principal: Principal, sessionId: string, atSeq?: number): Promise<string>
   archiveSession(principal: Principal, sessionId: string): Promise<string[]>
+  pinSession(principal: Principal, sessionId: string): Promise<string[]>
+  unpinSession(principal: Principal, sessionId: string): Promise<string[]>
   sessionWait(
     principal: Principal,
     sessionId: string,
@@ -130,9 +133,29 @@ export const sessionsMethods = {
     return visible
   },
 
-  async listWorkspaces(this: ChatAdapterInternals, principal: Principal): Promise<ChatWorkspaceView[]> {
+  /**
+   * 工作区列表 + 置顶集合一次读回（`workspaces` 帧用）。
+   *
+   * `workspace.list` 背后是 `workspace/follow` 的第一帧 baseline，一次调用已经把两样都
+   * 带回来了；分两次读会多开一条内核 follower，还会让「工作区」与「置顶」来自两个时刻。
+   * 置顶字段对老内核/测试替身可能缺席 —— 按空数组归一，与 `readPinnedSessionIds`
+   * 的兜底语义一致（置顶是界面偏好，读不到不等于整帧失败）。
+   */
+  async listWorkspaceState(
+    this: ChatAdapterInternals,
+    principal: Principal,
+  ): Promise<{ workspaces: ChatWorkspaceView[]; pinnedSessionIds: string[] }> {
     const value = unwrapDsh(await this.api.workspace.list({ rpcId: randomUUID(), payload: {} }))
-    return this.visibleWorkspaces(principal, value.items)
+    return {
+      workspaces: this.visibleWorkspaces(principal, value.items),
+      pinnedSessionIds: Array.isArray(value.pinnedSessionIds)
+        ? value.pinnedSessionIds.filter((item): item is string => typeof item === 'string')
+        : [],
+    }
+  },
+
+  async listWorkspaces(this: ChatAdapterInternals, principal: Principal): Promise<ChatWorkspaceView[]> {
+    return (await this.listWorkspaceState(principal)).workspaces
   },
 
   async createWorkspace(this: ChatAdapterInternals, principal: Principal, rootId: string, relativePath: string): Promise<ChatWorkspaceView> {
@@ -394,6 +417,30 @@ export const sessionsMethods = {
       rpcId: randomUUID(),
       payload: { sessionId },
     })).archivedSessionIds
+  },
+
+  /**
+   * 置顶会话（工作区列表排序偏好）。
+   *
+   * 先过 `requireSession`：置顶键是**全局**注册表集合，不先判可见性就能拿别人的
+   * sessionId 往列表里塞一条 —— 置顶本身不读内容，但它会向该设备的界面确认
+   * 「这个 id 存在」，属于跨设备的信息泄露。幂等由内核集合语义保证（重复 pin 同一条
+   * 不会产生第二份），桥不额外去重，否则内核与桥会各有一套「置顶集合」。
+   */
+  async pinSession(this: ChatAdapterInternals, principal: Principal, sessionId: string): Promise<string[]> {
+    await this.requireSession(principal, sessionId)
+    return unwrapDsh(await this.api.workspace.pinSession({
+      rpcId: randomUUID(),
+      payload: { sessionId },
+    })).pinnedSessionIds
+  },
+
+  async unpinSession(this: ChatAdapterInternals, principal: Principal, sessionId: string): Promise<string[]> {
+    await this.requireSession(principal, sessionId)
+    return unwrapDsh(await this.api.workspace.unpinSession({
+      rpcId: randomUUID(),
+      payload: { sessionId },
+    })).pinnedSessionIds
   },
 
   /**

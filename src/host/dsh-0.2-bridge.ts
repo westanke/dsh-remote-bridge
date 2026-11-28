@@ -210,6 +210,10 @@ export function createDsh02ApiProxy(
       }),
       archiveSession: request => call('workspace.archiveSession', signal =>
         invokeRequestEndpoint(kernel.caller, kernel.catalog.byName, 'workspace/archiveSession', request.payload, signal)),
+      pinSession: request => call('workspace.pinSession', signal =>
+        invokeRequestEndpoint(kernel.caller, kernel.catalog.byName, 'workspace/pinSession', request.payload, signal)),
+      unpinSession: request => call('workspace.unpinSession', signal =>
+        invokeRequestEndpoint(kernel.caller, kernel.catalog.byName, 'workspace/unpinSession', request.payload, signal)),
     },
 
     agentPresets: {

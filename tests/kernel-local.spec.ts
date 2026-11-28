@@ -45,6 +45,24 @@ describe('local kernel transport (in-process)', () => {
     expect(host.sessionController.rename).toHaveBeenCalledTimes(1)
   })
 
+  it('unpacks the pin endpoints and returns the kernel pin set', async () => {
+    const workspaceController = {
+      pinSession: vi.fn(async (request: { sessionId: string }) => ({ pinnedSessionIds: [request.sessionId] })),
+      unpinSession: vi.fn(async () => ({ pinnedSessionIds: [] })),
+    }
+    const host = fakeHost({ workspaceController })
+    const gateway = createLocalKernelGateway(host)
+
+    // wire 形状与内核描述符一致：唯一参数 `request`，里面就是 `{sessionId}`。
+    await expect(gateway.caller.invoke('workspace', 'pinSession', { request: { sessionId: 's-1' } }))
+      .resolves.toEqual({ pinnedSessionIds: ['s-1'] })
+    expect(workspaceController.pinSession).toHaveBeenCalledWith({ sessionId: 's-1' })
+
+    await expect(gateway.caller.invoke('workspace', 'unpinSession', { request: { sessionId: 's-1' } }))
+      .resolves.toEqual({ pinnedSessionIds: [] })
+    expect(workspaceController.unpinSession).toHaveBeenCalledWith({ sessionId: 's-1' })
+  })
+
   it('refuses a wire key the descriptor does not declare', async () => {
     const gateway = createLocalKernelGateway(fakeHost())
     // 真网关在 `assertExactArguments` 里就拒了；进程内传输必须做同一条判定，
@@ -141,7 +159,9 @@ describe('local kernel transport (in-process)', () => {
       'workspace/create',
       'workspace/delete',
       'workspace/follow', // 3a
+      'workspace/pinSession', // 会话置顶（2026-11-28）
       'workspace/rename', // 3b
+      'workspace/unpinSession', // 会话置顶（2026-11-28）
     ])
     // 目录条目与表里的描述符逐条同源：换源点拿到的 wire 键就是这里声明的。
     for (const descriptor of localEndpointDescriptors()) {

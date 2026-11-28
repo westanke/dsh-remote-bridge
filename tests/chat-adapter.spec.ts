@@ -36,6 +36,8 @@ describe('DSH chat choices', () => {
     let sessionRenamePayload: Record<string, unknown> | undefined
     let sessionForkPayload: Record<string, unknown> | undefined
     let sessionArchivePayload: Record<string, unknown> | undefined
+    let sessionPinPayload: Record<string, unknown> | undefined
+    let sessionUnpinPayload: Record<string, unknown> | undefined
     const commandLines: string[] = []
     const commandAgent = { id: 'session-visible' }
     const api = fakeApi({
@@ -50,6 +52,8 @@ describe('DSH chat choices', () => {
       renameSession: payload => { sessionRenamePayload = payload },
       forkSession: payload => { sessionForkPayload = payload },
       archiveSession: payload => { sessionArchivePayload = payload },
+      pinSession: payload => { sessionPinPayload = payload },
+      unpinSession: payload => { sessionUnpinPayload = payload },
     })
     const adapter = new DshChatAdapter(api as never, database, {
       agents: { get: sessionId => sessionId === 'session-visible' ? commandAgent : undefined },
@@ -140,6 +144,19 @@ describe('DSH chat choices', () => {
       expect(sessionForkPayload).toEqual({ sessionId: 'session-visible', atSeq: 4 })
       await expect(adapter.archiveSession(principal, 'session-visible')).resolves.toContain('session-visible')
       expect(sessionArchivePayload).toEqual({ sessionId: 'session-visible' })
+      // 置顶集合与工作区列表同源：一次 workspace.list 同时给两者，避免两帧读到不同的快照。
+      await expect(adapter.listWorkspaceState(principal)).resolves.toMatchObject({
+        pinnedSessionIds: ['session-visible'],
+        workspaces: [expect.objectContaining({ id: 'workspace-visible' })],
+      })
+      await expect(adapter.pinSession(principal, 'session-visible')).resolves.toEqual(['session-visible'])
+      expect(sessionPinPayload).toEqual({ sessionId: 'session-visible' })
+      await expect(adapter.unpinSession(principal, 'session-visible')).resolves.toEqual([])
+      expect(sessionUnpinPayload).toEqual({ sessionId: 'session-visible' })
+      // 不在本设备可见集合里的会话绝不能被置顶；内核调用根本不能发生。
+      sessionPinPayload = undefined
+      await expect(adapter.pinSession(principal, 'session-hidden')).rejects.toMatchObject({ code: 'SESSION_NOT_FOUND' })
+      expect(sessionPinPayload).toBeUndefined()
       await expect(adapter.models(principal, 'session-visible')).resolves.toMatchObject({
         current: { provider: 'deepseek', model: 'deepseek-v3' },
         routable: true,
@@ -967,6 +984,8 @@ function fakeApi(options: {
   renameSession: (payload: Record<string, unknown>) => void
   forkSession: (payload: Record<string, unknown>) => void
   archiveSession: (payload: Record<string, unknown>) => void
+  pinSession: (payload: Record<string, unknown>) => void
+  unpinSession: (payload: Record<string, unknown>) => void
 }) {
   const ok = <T>(value: T) => ({ result: { ok: true as const, value } })
   const workspaces = [
@@ -1044,7 +1063,7 @@ function fakeApi(options: {
       },
     },
     workspace: {
-      list: async () => ok({ items: workspaces, archivedSessionIds: ['session-archived'] }),
+      list: async () => ok({ items: workspaces, archivedSessionIds: ['session-archived'], pinnedSessionIds: ['session-visible'] }),
       create: async (request: { payload: { path: string } }) => {
         options.createWorkspace(request.payload)
         return ok({
@@ -1070,6 +1089,14 @@ function fakeApi(options: {
       archiveSession: async (request: { payload: Record<string, unknown> }) => {
         options.archiveSession(request.payload)
         return ok({ archivedSessionIds: [request.payload.sessionId as string] })
+      },
+      pinSession: async (request: { payload: Record<string, unknown> }) => {
+        options.pinSession(request.payload)
+        return ok({ pinnedSessionIds: [request.payload.sessionId as string] })
+      },
+      unpinSession: async (request: { payload: Record<string, unknown> }) => {
+        options.unpinSession(request.payload)
+        return ok({ pinnedSessionIds: [] })
       },
     },
     agentPresets: {

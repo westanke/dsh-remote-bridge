@@ -422,7 +422,7 @@ export type PromptContentPartLike / FileUploadsLike / AttachmentStoreLike / Sess
 | 家族文件 | 方法 |
 | --- | --- |
 | `chat/access.ts` | `isSessionAuthorized` / `startEvents` + 私有 `requireSession` / `rememberVisibility` / `requireWorkspace` / `visibleWorkspaces` / `requireAuthorizedRoot` / `authorizedRoots` / `sessionRootId` / `commandAgent` |
-| `chat/sessions.ts` | `listSessions` / `listWorkspaces` / `createWorkspace` / `renameWorkspace` / `deleteWorkspace` / `createSessionInWorkspace` / `createSession` / `history` / `subagentHistory` / `cancel` / `renameSession` / `forkSession` / `archiveSession` / `sessionWait` / `sessionProjections` |
+| `chat/sessions.ts` | `listSessions` / `listWorkspaces` / `listWorkspaceState` / `createWorkspace` / `renameWorkspace` / `deleteWorkspace` / `createSessionInWorkspace` / `createSession` / `history` / `subagentHistory` / `cancel` / `renameSession` / `forkSession` / `archiveSession` / `pinSession` / `unpinSession` / `sessionWait` / `sessionProjections` |
 | `chat/content.ts` | `prompt` / `uploadAttachment` / `uploadAttachmentStream` / `readAttachment` / `readHandoffImage` |
 | `chat/hitl.ts` | `listPendingApprovals` / `replayPendingApprovals` / `replayPendingQuestions` / `decideApproval` / `listUserQuestions` / `answerUserQuestion` / `cancelUserQuestion` |
 | `chat/models-commands.ts` | `listAgentPresets` / `listPermissionPresets` / `selectAgentPreset` / `models` / `selectModel` / `listCommands` / `executeCommand` |
@@ -433,6 +433,7 @@ export type PromptContentPartLike / FileUploadsLike / AttachmentStoreLike / Sess
 
 ```txt
 listSessions(principal, { archived? })        listWorkspaces(principal)      createWorkspace(principal, rootId, relativePath)
+listWorkspaceState(principal)                 // { workspaces, pinnedSessionIds }（同一次 workspace.list）
 renameWorkspace(principal, workspaceId, title) deleteWorkspace(principal, workspaceId)
 listAgentPresets()                            listPermissionPresets()        selectAgentPreset(principal, sessionId, agentPreset)
 createSessionInWorkspace(principal, workspaceId, …)  createSession(principal, rootId, …)
@@ -442,6 +443,7 @@ uploadAttachmentStream(principal, sessionId, bytes, name)  // 流式；宿主不
 readAttachment(principal, sessionId, attachmentId)   readHandoffImage(principal, sessionId, name)
 cancel(principal, sessionId)                  renameSession(principal, sessionId, title)
 forkSession(principal, sessionId, atSeq?)     archiveSession(principal, sessionId)
+pinSession(principal, sessionId)              unpinSession(principal, sessionId)  // 均先过 requireSession
 listPendingApprovals(principal, sessionId)    replayPendingApprovals(principal)
 replayPendingQuestions(principal)            decideApproval(principal, sessionId, approvalId, allowOnce)
 listUserQuestions(principal, sessionId)      answerUserQuestion(principal, sessionId, callId, answers)

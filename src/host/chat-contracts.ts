@@ -128,6 +128,8 @@ export interface DshApiProxy {
     list(request: { rpcId: string; payload: Record<string, never> }): Promise<RpcResponse<{
       items: DshWorkspaceSummary[]
       archivedSessionIds: string[]
+      /** 注册表级置顶集合；老内核/替身可能缺这个字段，读取方按空数组兜底。 */
+      pinnedSessionIds?: string[]
     }>>
     create(request: { rpcId: string; payload: { path: string } }): Promise<RpcResponse<{
       workspace: DshWorkspaceSummary
@@ -139,6 +141,12 @@ export interface DshApiProxy {
     delete(request: { rpcId: string; payload: { workspaceId: string } }): Promise<RpcResponse<{ deleted: true }>>
     archiveSession(request: { rpcId: string; payload: { sessionId: string } }): Promise<RpcResponse<{
       archivedSessionIds: string[]
+    }>>
+    pinSession(request: { rpcId: string; payload: { sessionId: string } }): Promise<RpcResponse<{
+      pinnedSessionIds: string[]
+    }>>
+    unpinSession(request: { rpcId: string; payload: { sessionId: string } }): Promise<RpcResponse<{
+      pinnedSessionIds: string[]
     }>>
   }
   agentPresets: {

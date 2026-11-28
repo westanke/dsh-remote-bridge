@@ -603,6 +603,105 @@ describe('mobile gateway WebSocket (/ws/mobile) — WS-first RPC', () => {
     socket.close()
   })
 
+  it('carries the pinned session set on the workspaces frame', async () => {
+    const { database, root, url } = await startHarness({
+      apiOverrides: api => ({
+        workspace: {
+          ...api.workspace,
+          list: async (request: { rpcId: string }) => ({
+            rpcId: request.rpcId,
+            result: {
+              ok: true,
+              value: { items: [], archivedSessionIds: [], pinnedSessionIds: ['sess-1', 'sess-2'] },
+            },
+          }),
+        },
+      }),
+    })
+    const { socket, frames } = await authed(database, root.id, url)
+
+    socket.send(JSON.stringify({ type: 'workspaces' }))
+    await nextKind(frames, 'workspaces')
+
+    const data = frames.find(frame => frame.kind === 'workspaces')?.data as
+      { pinnedSessionIds?: string[]; workspaces?: unknown[] }
+    // 内核 pin 顺序 = 最近置顶在前，桥原样透传，不重排。
+    expect(data.pinnedSessionIds).toEqual(['sess-1', 'sess-2'])
+    expect(data.workspaces).toEqual([])
+    socket.close()
+  })
+
+  it('pins and unpins a visible session over frames, idempotently', async () => {
+    let pinned: string[] = []
+    const kernelCalls: Array<{ op: string; sessionId: string }> = []
+    const { database, root, url } = await startHarness({
+      apiOverrides: api => ({
+        workspace: {
+          ...api.workspace,
+          list: async (request: { rpcId: string }) => ({
+            rpcId: request.rpcId,
+            result: {
+              ok: true,
+              value: { items: [], archivedSessionIds: [], pinnedSessionIds: [...pinned] },
+            },
+          }),
+          pinSession: async (request: { rpcId: string; payload: { sessionId: string } }) => {
+            kernelCalls.push({ op: 'pin', sessionId: request.payload.sessionId })
+            // 内核语义：已置顶 → no-op；新置顶 → 插到最前。
+            if (!pinned.includes(request.payload.sessionId)) pinned = [request.payload.sessionId, ...pinned]
+            return { rpcId: request.rpcId, result: { ok: true, value: { pinnedSessionIds: [...pinned] } } }
+          },
+          unpinSession: async (request: { rpcId: string; payload: { sessionId: string } }) => {
+            kernelCalls.push({ op: 'unpin', sessionId: request.payload.sessionId })
+            pinned = pinned.filter(id => id !== request.payload.sessionId)
+            return { rpcId: request.rpcId, result: { ok: true, value: { pinnedSessionIds: [...pinned] } } }
+          },
+        },
+      }),
+    })
+    const { socket, frames } = await authed(database, root.id, url)
+
+    const reply = async (kind: string, requestId: string) => {
+      const frame = await awaitNewFrame(
+        frames,
+        frames.length - 1,
+        candidate => candidate.kind === kind && (candidate.data as { requestId?: string } | undefined)?.requestId === requestId,
+        `${kind} ${requestId}`,
+      )
+      return frame.data as { sessionId?: string; pinnedSessionIds?: string[] }
+    }
+
+    socket.send(JSON.stringify({ type: 'session-pin', sessionId: 'sess-1', requestId: 'pin-1' }))
+    const first = await reply('session-pinned', 'pin-1')
+    expect(first.sessionId).toBe('sess-1')
+    expect(first.pinnedSessionIds).toEqual(['sess-1'])
+
+    // 幂等：重复 pin 不报错、集合不重复。
+    socket.send(JSON.stringify({ type: 'session-pin', sessionId: 'sess-1', requestId: 'pin-2' }))
+    const second = await reply('session-pinned', 'pin-2')
+    expect(second.pinnedSessionIds).toEqual(['sess-1'])
+
+    socket.send(JSON.stringify({ type: 'session-unpin', sessionId: 'sess-1', requestId: 'unpin-1' }))
+    const third = await reply('session-unpinned', 'unpin-1')
+    expect(third.pinnedSessionIds).toEqual([])
+
+    // 未置顶的 id 再 unpin 也是 no-op（内核保证）。
+    socket.send(JSON.stringify({ type: 'session-unpin', sessionId: 'sess-1', requestId: 'unpin-2' }))
+    const fourth = await reply('session-unpinned', 'unpin-2')
+    expect(fourth.pinnedSessionIds).toEqual([])
+
+    // 越权：不在本设备可见集合里的会话必须被桥拒掉，根本到不了内核。
+    socket.send(JSON.stringify({ type: 'session-pin', sessionId: 'sess-hidden', requestId: 'pin-hidden' }))
+    await nextKind(frames, 'error')
+    const denied = frames.filter(frame => frame.kind === 'error').at(-1)?.data as
+      { code?: string; requestId?: string }
+    expect(denied.code).toBe('SESSION_NOT_FOUND')
+    expect(denied.requestId).toBe('pin-hidden')
+    // 四次合法调用之后没有第五次 → 越权请求在桥内就被挡住。
+    expect(kernelCalls).toHaveLength(4)
+    socket.close()
+  })
+
   it('cancels a pending question over question-cancel (rpcId) and echoes action:cancel', async () => {
     const cancelCalls: Array<{ sessionId: string; rpcId?: string; callId?: string }> = []
     const { database, root, url } = await startHarness({
@@ -1512,6 +1611,7 @@ function fakeApi(initialMuxFrames: unknown[] = [], projection: 'sequenced' | 'mi
           value: {
             items: workspaceItems,
             archivedSessionIds: [],
+            pinnedSessionIds: [],
           },
         },
       }),
@@ -1523,6 +1623,15 @@ function fakeApi(initialMuxFrames: unknown[] = [], projection: 'sequenced' | 'mi
           result: { ok: true, value: { workspace } },
         }
       },
+      // 置顶写面：默认桩只验证 wire 形状；需要真实集合语义的用例用 apiOverrides 覆盖。
+      pinSession: async (request: { rpcId: string; payload: { sessionId: string } }) => ({
+        rpcId: request.rpcId,
+        result: { ok: true, value: { pinnedSessionIds: [request.payload.sessionId] } },
+      }),
+      unpinSession: async (request: { rpcId: string }) => ({
+        rpcId: request.rpcId,
+        result: { ok: true, value: { pinnedSessionIds: [] } },
+      }),
     },
     events: { mux: muxWithInitial, host: empty },
     userQuestions: {

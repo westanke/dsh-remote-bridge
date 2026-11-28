@@ -13,6 +13,16 @@
 - 未分类系统错误统一脱敏，不把绝对路径或底层数据库错误发给外部客户端。未知异常经 `asApiError`（`src/host/errors.ts`）归一为固定文案的 500 `INTERNAL_ERROR`；cloudflared 下载/解包错误在 `src/host/cloudflared.ts` 的 `sanitizeDownloadError` 先过一遍（完整 URL → 仅保留 host、绝对路径 → 仅保留 basename），`router.ts` 的 `TUNNEL_DOWNLOAD_FAILED` 出口再固定兜底文案并附结构化 `errorKey`，两层脱敏（2.5.2 / SEC-H7）。
 - cloudflared 二进制的查找范围是**固定三条**（`src/host/cloudflared.ts` 的 `findExistingCloudflared`）：`<dataDir>/cloudflared[.exe]` → DSH 生态缓存 `cloudflared-bin/`（`<dataDir>/../cloudflared-bin` 与 `~/.dsh/cloudflared-bin`，文件名必须匹配 `-<platform>-<arch>[.exe]` 后缀）→ `PATH` 上的 `cloudflared[.exe]`；只认普通文件（`isFile`），不接受目录、不做 `glob`、不从环境变量指到任意路径。**可证伪断言**：这三条任一路径命中时，`ensureCloudflared` **不发起任何网络请求、不查远程哈希**（复用即信任），回归 `tests/cloudflared.spec.ts` › `ensureCloudflared reuse`（三个用例：dataDir 已有 / 生态缓存 / `PATH`）。写清楚收益与代价：能改这三处的人本来就能在当前用户下直接执行任意命令，插件因此不多给一分权限；代价是本地那份二进制不再校验来源，发行方要保证的是「下载来的那份」走 TLS + 可选 `CLOUDFLARED_SHA256`（2.18.0 起的三平台下载）。
 - DSH 工作区列表必须同时通过设备 `chat.read` 和 root grant；响应使用 `workspaceId` 与根内相对路径，不返回 DSH 工作区绝对路径。Agent Preset 只暴露选择所需元数据，损坏详情等宿主内部诊断不进入外部响应。
+- **会话置顶的授权边界（2026-11-28 起，`session-pin-v1`）**：`session-pin` / `session-unpin` 在调用内核
+  `workspace/pinSession` / `workspace/unpinSession` 之前必须先过 `requireSession(principal, sessionId)`
+  —— 会话必须在本设备/principal 的可见集合（授权根 + 未归档）内。**可证伪断言**：
+  ① 传一个不在可见集合里的 `sessionId` 时，应答为 `error` 帧 `SESSION_NOT_FOUND`，且**内核调用次数不增加**
+  （不是「内核拒了所以也算安全」——桥自己必须先拒）；
+  ② `workspaces` 应答的 `pinnedSessionIds` 只来自注册表/`workspace/follow` baseline，不回显任何请求参数；
+  ③ 重复置顶/取消是 no-op，返回完整集合（幂等不改变授权结论）。
+  回归钉子：`tests/mobile-gateway-ws.spec.ts` › `pins and unpins a visible session over frames, idempotently`
+  （越权后 `kernelCalls` 仍为 4）与 `tests/chat-adapter.spec.ts` › `projects only authorized DSH workspaces and selectable Agent presets`
+  （`pinSession(principal, 'session-hidden')` 抛 `SESSION_NOT_FOUND` 且内核桩未被调用）。
 - WebSocket 使用 Upgrade Authorization 或 `bearer.<token>` 子协议，不接受会进入代理日志的 query token。每条事件重新读取设备状态，并同时检查实时 root grant 与 `files.read`/`chat.read` scope。连接级闸口（真值在 `src/host/server.ts`）：默认最多 32 条连接（可配置），**鉴权先于计数**——超额连接在通过鉴权后才于 Upgrade 阶段收到 HTTP 429（`Retry-After: 5`），未鉴权请求不消耗名额；单帧上限 1 MiB，超限 close(1009)；30 秒 ping 心跳，连续 2 个周期缺 pong 即 terminate；每连接发送队列 512 帧，背压溢出时优先丢可重建的 `chat.message.delta` 并补发 `connection.resyncRequired` 通知客户端改走 REST 补历史，状态帧也塞不进时 close(1013,'Backpressure')。
 - Provider 列表只返回凭据的 `configured/source/writable` 元数据，绝不读取或回传 API 密钥。供应商读取和修改分别要求 `settings.read`、`settings.write`；密钥只通过 DSH credential service 写入或清除，审计不记录正文。
 - 供应商 `baseURL`（三个写入口：创建、修改、`discover`）必须过地址策略：协议限 `http`/`https`，私网/回环/链路本地/CGNAT **默认拒绝**，且已有凭据的供应商换 host 必须同时给新 key。理由是内核会带着真实凭据去请求这个地址——实测能直接收到 `Bearer sk-…`（2.6.1 / SEC-H11）。放宽只走部署方配置 `allowPrivateProviderHosts`。详见下节「供应商 `baseURL` 的地址策略」。

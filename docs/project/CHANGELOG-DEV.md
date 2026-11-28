@@ -1,3 +1,43 @@
+## 未发布 · 会话置顶：`session-pin` / `session-unpin` 与 `workspaces.pinnedSessionIds`（2026-11-28）
+
+**为什么**：内核 `workspaceRegistry` 已有注册表级置顶集合（`pinnedSessionIds`，最近置顶在前），
+`workspace/follow` 的 baseline 也带着它，但桥的 `workspaces` 帧与客户端帧都没有暴露 —— 手机端
+看不到置顶、也没法置顶。这次把读面与写面一起补上，全部走 `/ws/mobile`（REST 只减不增）。
+
+**wire 形状**
+
+- `workspaces` 应答：`data` = `{ workspaces, pinnedSessionIds: string[] }`（无置顶为 `[]`）。
+  来源优先 `workspace/follow` 首帧 baseline（真实内核把它标为 required），baseline 没有该字段时
+  回退注册表 getter（老内核/测试替身缺席时也回 `[]`）。
+- 新帧 `session-pin` / `session-unpin`：请求 `{ sessionId }`；成功应答
+  `session-pinned` / `session-unpinned`，`data` = `{ sessionId, pinnedSessionIds }`。
+  内核调用分别为 `workspace/pinSession` / `workspace/unpinSession`（参数 `{request:{sessionId}}`，
+  结果 `{pinnedSessionIds}`）。
+- 授权：调用内核前先过 `requireSession`（会话必须在本设备/principal 可见集合内）；越权 id 回
+  `SESSION_NOT_FOUND`，不触达内核。重复置顶/取消由内核集合语义保证幂等。
+
+**改动**
+
+| 文件 | 改了什么 |
+| --- | --- |
+| `src/host/bridge/host-reads.ts` | 新增 `readPinnedSessionIds`（与 `readArchivedSessionIds` 同构：非数组/缺席 → `[]`） |
+| `src/host/bridge/kernel-contracts.ts` | `WorkspaceControllerLike` 增加 `pinSession`/`unpinSession`；`WorkspaceRegistryLike` 增加可选 `pinnedSessionIds` |
+| `src/host/bridge/kernel-local.ts` | 本地传输表增加 `workspace/pinSession`、`workspace/unpinSession` 两个描述符 |
+| `src/host/bridge/kernel-views.ts` | `listWorkspace` 的 baseline 类型与返回值增加 `pinnedSessionIds`（baseline 优先、注册表兜底） |
+| `src/host/chat-contracts.ts` / `src/host/dsh-0.2-bridge.ts` | `workspace.list` 结果增加 `pinnedSessionIds`；新增 `workspace.pinSession` / `unpinSession` 桥接 |
+| `src/host/chat/sessions.ts` | 新增 `listWorkspaceState`（一次 `workspace.list` 同时给列表与置顶集合）、`pinSession`、`unpinSession`（均先 `requireSession`） |
+| `src/host/ws-basic.ts` | `workspaces` 应答带 `pinnedSessionIds` |
+| `src/host/ws-sessions.ts` | 新增 `session-pin` / `session-unpin` 处理与 `session-pinned` / `session-unpinned` 应答 |
+| `src/host/ws-protocol.ts` / `src/host/capabilities.ts` | 帧词表 + `SessionPinFrame`/`SessionUnpinFrame`；能力位 `session-pin-v1` |
+| `docs/api/asyncapi.yaml` / `docs/project/API.md` | 四个帧名进 enum、请求/应答形状与授权/幂等说明 |
+| `tests/*` | 内核读取兜底、adapter 授权、WS 正常/幂等/越权、能力位依据 |
+
+**兼容性**：老内核没有置顶 getter/端点时，`workspaces` 仍可用且 `pinnedSessionIds` 为 `[]`；
+写请求走正常 error 帧。新客户端用 `session-pin-v1` 探测写面，不需要比较版本号。
+
+**验收**：`pnpm check` 四道门通过（typecheck / vitest / docs:check / tsdown 构建），回归锚见
+`docs/project/SECURITY.md` 的「会话置顶的授权边界」。
+
 ## v2.18.1 · dsh-Go 面板排布与按钮、空根不再拦路（2026-11-28，AtomGit issue #5 #6 #7 #8）
 
 **为什么有这一版**：v2.18.0 发出去之后，手机上暴露了三件事，外加一条只有真机上才撞得到的阻塞：

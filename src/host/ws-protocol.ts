@@ -183,6 +183,8 @@ export type ClientFrameType =
   | 'session-cancel'
   | 'session-archive'
   | 'session-rename'
+  | 'session-pin'
+  | 'session-unpin'
   | 'session-wait'
   | 'session-agent-preset'
   | 'fork'
@@ -309,6 +311,8 @@ export type ServerFrameKind =
   | 'context-usage'
   | 'session-archived'
   | 'session-renamed'
+  | 'session-pinned'
+  | 'session-unpinned'
   | 'session-waited'
   | 'error'
   | 'event'
@@ -484,6 +488,18 @@ export interface SessionCancelFrame extends ClientFrame {
 /** 会话归档客户端帧。 */
 export interface SessionArchiveFrame extends ClientFrame {
   type: 'session-archive'
+  sessionId: string
+}
+
+/** 会话置顶客户端帧：应答 `session-pinned` 带新的置顶集合。 */
+export interface SessionPinFrame extends ClientFrame {
+  type: 'session-pin'
+  sessionId: string
+}
+
+/** 取消会话置顶客户端帧：应答 `session-unpinned` 带新的置顶集合。 */
+export interface SessionUnpinFrame extends ClientFrame {
+  type: 'session-unpin'
   sessionId: string
 }
 

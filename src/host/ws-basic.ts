@@ -72,8 +72,10 @@ export class MobileBasicFrames {
   }
 
   async workspaces(): Promise<void> {
-    const workspaces = await this.chat.listWorkspaces(this.principal)
-    this.send({ kind: 'workspaces', data: { workspaces } })
+    // 工作区与置顶集合来自同一次 `workspace/follow` baseline（见 listWorkspaceState）；
+    // `pinnedSessionIds` 恒为数组（无置顶 / 老内核没有字段时是 `[]`），客户端不必判空。
+    const { workspaces, pinnedSessionIds } = await this.chat.listWorkspaceState(this.principal)
+    this.send({ kind: 'workspaces', data: { workspaces, pinnedSessionIds } })
   }
 
   async sessions(frame: ClientFrame): Promise<void> {

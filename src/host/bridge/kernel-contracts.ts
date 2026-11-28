@@ -232,6 +232,8 @@ export interface WorkspaceControllerLike {
   rename(request: { workspaceId: string; title: string }): Promise<unknown>
   delete(request: { workspaceId: string }): Promise<{ deleted: boolean }>
   archiveSession(request: { sessionId: string }): Promise<{ archivedSessionIds: readonly string[] }>
+  pinSession(request: { sessionId: string }): Promise<{ pinnedSessionIds: readonly string[] }>
+  unpinSession(request: { sessionId: string }): Promise<{ pinnedSessionIds: readonly string[] }>
 }
 
 export interface WorkspaceRegistryLike {
@@ -245,6 +247,14 @@ export interface WorkspaceRegistryLike {
    * 读不到时退化成空集合，只是过滤失效，不该让整条列表读崩掉。
    */
   readonly archivedSessionIds?: readonly string[]
+  /**
+   * 注册表级（registry-global）置顶集合：工作区列表里被置顶的会话 id。
+   *
+   * 与 `archivedSessionIds` 一样由内核 `WorkspaceRegistry` 的 getter 提供
+   * （`pinnedSessionIds`），同样声明成可选：老内核或测试替身可能没有，
+   * 读不到时退化成空集合（即「没有置顶」）。
+   */
+  readonly pinnedSessionIds?: readonly string[]
 }
 
 export interface SettingsControllerLike {

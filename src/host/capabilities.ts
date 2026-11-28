@@ -63,6 +63,10 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   'session-fork-v1', // POST /chat/sessions/{sessionId}/fork
   'session-archive-v1', // POST /chat/sessions/{sessionId}/archive
   'session-archive-list-v1', // GET /chat/sessions?archived=true（列出已归档；恢复不在本桥能力内）
+  // 会话置顶（2026-11-28）：只有帧，没有 REST —— 新能力只进 `/ws/mobile`。依据是
+  // AsyncAPI 的四个帧名（session-pin / session-unpin 及其同名应答 session-pinned /
+  // session-unpinned）；`workspaces` 帧同时开始带 `pinnedSessionIds`。
+  'session-pin-v1', // WS: session-pin / session-unpin / session-pinned / session-unpinned
   'history-v1', // GET/POST /chat/sessions/{sessionId}/messages
   // 子会话（团队成员）历史的**只读**窄口（2026-10-30）。为什么必须是独立一位：
   // 子会话被 `sessions.list` 刻意滤掉，`history-v1` 那条路径对子会话 id 永远 404 ——

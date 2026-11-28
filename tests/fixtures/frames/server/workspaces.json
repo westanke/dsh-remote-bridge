@@ -11,6 +11,7 @@
         "updatedAt": 1
       }
     ],
+    "pinnedSessionIds": [],
     "requestId": "fx-workspaces"
   }
 }
