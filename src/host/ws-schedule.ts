@@ -44,6 +44,29 @@ const SCHEDULE_TYPES = new Set([
 ])
 
 /**
+ * 帧级 scope：读面 `chat.read`，写面 `chat.write`。
+ *
+ * 与 REST 对等面（`routes/chat.ts` 的 `/chat/schedules` 与 `routes/files.ts` 的会话路径）
+ * 同一套判据；缺 scope 在**进入任何业务分支之前**回 `FORBIDDEN_SCOPE`，
+ * 不让「参数不合法」或「内核不可用」先于授权结论暴露。
+ */
+const SCHEDULE_READ_TYPES = new Set([
+  'schedule-catalog',
+  'schedule-list',
+  'schedule-history',
+  'schedule-view',
+])
+
+const SCHEDULE_WRITE_TYPES = new Set([
+  'schedule-create',
+  'schedule-edit',
+  'schedule-update',
+  'schedule-delete',
+  'schedule-run',
+  'schedule-delete-inactive',
+])
+
+/**
  * issue #26 阶段 7 的五个「直通」帧：载荷就是内核 `schedule/*` 的 `request`，
  * 桥不做字段翻译（`schedule-update`/`schedule-delete` 那两条旧帧才有 0.2.1 ↔ 0.2.2 的
  * 形状折算）。响应统一是**同 kind** 帧，`data` 为 `{ok:true, value}` 或
@@ -69,15 +92,24 @@ export class ScheduleHandler {
     const requestId = typeof frame.requestId === 'string' && frame.requestId.trim() !== '' ? frame.requestId : undefined
     const echo = requestId === undefined ? {} : { requestId }
 
+    // 授权先于一切业务分支（含「内核不可用」）：缺 scope 时不暴露参数校验差异与服务可用性。
+    const scope = SCHEDULE_READ_TYPES.has(frame.type) ? 'chat.read'
+      : SCHEDULE_WRITE_TYPES.has(frame.type) ? 'chat.write'
+        : undefined
+    if (scope !== undefined && !principal.scopes.has(scope)) {
+      this.sendFrame({
+        kind: 'error',
+        data: { code: 'FORBIDDEN_SCOPE', message: `${frame.type} needs ${scope} scope.`, statusCode: 403, requestType: frame.type, ...echo },
+      })
+      return true
+    }
+
     if (this.remote === undefined) {
       this.unavailable(frame, echo)
       return true
     }
 
     try {
-      // principal 仅用于授权面（调度属于会话级）；内核 peer 已是 owner，会话归属校验在内核。
-      void principal
-
       // 阶段 7 的五个直通帧：不需要 sessionId（create 自带 target，deleteInactive 是全局清理），
       // 所以放在下面那条「带 sessionId」的判定之前。
       const passthrough = SCHEDULE_PASSTHROUGH.get(frame.type)

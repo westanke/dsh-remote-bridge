@@ -23,6 +23,20 @@
   回归钉子：`tests/mobile-gateway-ws.spec.ts` › `pins and unpins a visible session over frames, idempotently`
   （越权后 `kernelCalls` 仍为 4）与 `tests/chat-adapter.spec.ts` › `projects only authorized DSH workspaces and selectable Agent presets`
   （`pinSession(principal, 'session-hidden')` 抛 `SESSION_NOT_FOUND` 且内核桩未被调用）。
+- **定时任务帧的授权边界（2026-11-28 起）**：`/ws/mobile` 的十种 `schedule-*` 帧按读写分档 ——
+  `schedule-catalog`/`schedule-list`/`schedule-history`/`schedule-view` 要 `chat.read`，
+  `schedule-create`/`schedule-edit`/`schedule-update`/`schedule-delete`/`schedule-run`/`schedule-delete-inactive`
+  要 `chat.write`。**可证伪断言**：① 缺对应 scope 时回 `error` 帧 `FORBIDDEN_SCOPE`
+  （`message` 形如 `schedule-create needs chat.write scope.`，带 `requestId`/`requestType`），
+  且**内核 `schedule` 调用次数不增加** —— 判据在 `src/host/ws-schedule.ts` 的 `handle()` 入口，
+  先于参数校验与 `schedule/unavailable`，否则单 scope 设备能靠错误码探出服务可用性；
+  ② 只有 `chat.read` 的设备 read 四帧成功、写四帧（create/edit/run/delete）全拒；
+  ③ 只有 `chat.write` 的设备 create 成功、catalog/history 拒；
+  ④ 只有 `files.*` 的设备 read/write 两类都拒。回归钉子：`tests/mobile-gateway-ws.spec.ts` ›
+  `lets a chat.read device read catalog/view but refuses every schedule write frame` /
+  `lets a chat.write device create but refuses the schedule read frames` /
+  `refuses both schedule read and write frames for a device without any chat scope`，
+  以及 `tests/ws-schedule-passthrough.spec.ts` 的既有透传用例（双 scope 正常路径）。
 - WebSocket 使用 Upgrade Authorization 或 `bearer.<token>` 子协议，不接受会进入代理日志的 query token。每条事件重新读取设备状态，并同时检查实时 root grant 与 `files.read`/`chat.read` scope。连接级闸口（真值在 `src/host/server.ts`）：默认最多 32 条连接（可配置），**鉴权先于计数**——超额连接在通过鉴权后才于 Upgrade 阶段收到 HTTP 429（`Retry-After: 5`），未鉴权请求不消耗名额；单帧上限 1 MiB，超限 close(1009)；30 秒 ping 心跳，连续 2 个周期缺 pong 即 terminate；每连接发送队列 512 帧，背压溢出时优先丢可重建的 `chat.message.delta` 并补发 `connection.resyncRequired` 通知客户端改走 REST 补历史，状态帧也塞不进时 close(1013,'Backpressure')。
 - Provider 列表只返回凭据的 `configured/source/writable` 元数据，绝不读取或回传 API 密钥。供应商读取和修改分别要求 `settings.read`、`settings.write`；密钥只通过 DSH credential service 写入或清除，审计不记录正文。
 - 供应商 `baseURL`（三个写入口：创建、修改、`discover`）必须过地址策略：协议限 `http`/`https`，私网/回环/链路本地/CGNAT **默认拒绝**，且已有凭据的供应商换 host 必须同时给新 key。理由是内核会带着真实凭据去请求这个地址——实测能直接收到 `Bearer sk-…`（2.6.1 / SEC-H11）。放宽只走部署方配置 `allowPrivateProviderHosts`。详见下节「供应商 `baseURL` 的地址策略」。

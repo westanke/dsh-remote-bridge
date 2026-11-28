@@ -1,3 +1,37 @@
+## 未发布 · 定时任务帧补齐 scope 校验（2026-11-28）
+
+**为什么**：`ScheduleHandler.handle()` 之前只有一句 `void principal`，十种 `schedule-*` 帧完全不校验
+scope —— 与同仓 `ws-jobs.ts` / `ws-files.ts` 的 `FORBIDDEN_SCOPE` 检查、以及 `API.md` 早已写下的
+「定时任务需 `chat.*` scope」不一致。结果是只拿 `files.*` 的设备也能读目录、建/改/删/执行定时任务。
+
+**授权映射（逐帧，进入任何业务分支之前）**
+
+| 帧 | scope |
+| --- | --- |
+| `schedule-catalog` / `schedule-list` / `schedule-history` / `schedule-view` | `chat.read` |
+| `schedule-create` / `schedule-edit` / `schedule-update` / `schedule-delete` / `schedule-run` / `schedule-delete-inactive` | `chat.write` |
+
+缺 scope 回 `error` 帧：`{code:'FORBIDDEN_SCOPE', message:'<frame.type> needs chat.read|chat.write scope.',
+statusCode:403, requestType:frame.type, requestId?}`。**授权先于** `sessionId`/`id`/`expected` 参数校验
+与 `schedule/unavailable`，单 scope 设备拿不到参数或服务可用性的差异信号。
+
+**改动**
+
+| 文件 | 改了什么 |
+| --- | --- |
+| `src/host/ws-schedule.ts` | 新增 `SCHEDULE_READ_TYPES` / `SCHEDULE_WRITE_TYPES`；`handle()` 入口按帧查 scope，缺则回 `FORBIDDEN_SCOPE`（带 `requestId` 回显）后直接返回 |
+| `tests/mobile-gateway-ws.spec.ts` | 设备 helper 默认给 `chat.read`+`chat.write`；新增单读/单写/仅 `files.*` 三组拒绝矩阵与「拒绝不触达内核」断言 |
+| `tests/ws-schedule-passthrough.spec.ts` | 单元用例的管理员 principal 补 `chat.read`+`chat.write`，既有透传路径不回归 |
+| `docs/project/API.md` | 定时任务两段逐帧 scope 与 `FORBIDDEN_SCOPE` 优先级、message 形状 |
+| `docs/project/SECURITY.md` | 新增「定时任务帧的授权边界」可证伪断言与测试认领 |
+
+**兼容性**：只收紧、不放宽。默认 5 项设备权限本就含 `chat.read`+`chat.write`（老设备不受影响）；
+自定义成「只有 `chat.read`」或「只有 `files.*`」的设备，写面/全部定时任务帧会开始收到
+`FORBIDDEN_SCOPE` —— 客户端应据 `hello` 的 scopes 在发帧前禁用入口，或提示重新配对补权限。
+
+**验收**：`pnpm check` 四道门通过（typecheck / vitest / docs:check / tsdown 构建）；回归锚见
+`docs/project/SECURITY.md` 的「定时任务帧的授权边界」。
+
 ## 未发布 · 会话置顶：`session-pin` / `session-unpin` 与 `workspaces.pinnedSessionIds`（2026-11-28）
 
 **为什么**：内核 `workspaceRegistry` 已有注册表级置顶集合（`pinnedSessionIds`，最近置顶在前），

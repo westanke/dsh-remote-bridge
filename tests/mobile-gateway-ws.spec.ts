@@ -1394,8 +1394,10 @@ describe('mobile gateway WebSocket (/ws/mobile) — schedule & speech remote fal
     return { handle, calls }
   }
 
-  async function authed(database: WorkspaceDatabase, rootId: string, url: string) {
-    const pairing = database.createPairing([rootId], ['chat.read'] as never)
+  // 定时任务帧自 v2.18.x 起按读/写分档校验 scope；既有用例都在「两档齐备」的正常路径上，
+  // 单 scope 的拒绝矩阵见下方专门的用例。
+  async function authed(database: WorkspaceDatabase, rootId: string, url: string, scopes: string[] = ['chat.read', 'chat.write']) {
+    const pairing = database.createPairing([rootId], scopes as never)
     const credentials = database.exchangePairing(pairing.code, 'Mobile device')
     const socket = connect(url, {
       protocols: 'dsh-mobile-v1',
@@ -1442,6 +1444,80 @@ describe('mobile gateway WebSocket (/ws/mobile) — schedule & speech remote fal
     await nextKind(frames, 'error')
     const error = frames.find(frame => frame.kind === 'error')?.data as { code?: string }
     expect(error.code).toBe('BAD_REQUEST')
+    socket.close()
+  })
+
+  /** 等 schedule 自回的 error 帧（它不是连接级错误，不能走 awaitNewFrame 的「见 error 即抛」）。 */
+  async function scheduleError(frames: Array<{ kind?: string; data?: unknown }>, requestType: string) {
+    for (let index = 0; index < 100; index += 1) {
+      const hit = frames.find(frame => frame.kind === 'error'
+        && (frame.data as { requestType?: string } | undefined)?.requestType === requestType)
+      if (hit !== undefined) return hit.data as { code?: string; message?: string; requestType?: string; requestId?: string }
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    throw new Error(`Timed out waiting for schedule error requestType=${requestType}`)
+  }
+
+  it('lets a chat.read device read catalog/view but refuses every schedule write frame', async () => {
+    const remote = fakeRemote()
+    const { database, root, url } = await startHarness({ hostRemote: remote.handle })
+    const { socket, frames } = await authed(database, root.id, url, ['chat.read'])
+    socket.send(JSON.stringify({ type: 'schedule-catalog', requestId: 'ro-catalog' }))
+    await nextKind(frames, 'schedule-catalog')
+    socket.send(JSON.stringify({ type: 'schedule-list', requestId: 'ro-list', sessionId: 'sess-1' }))
+    await nextKind(frames, 'schedule-list')
+    socket.send(JSON.stringify({ type: 'schedule-history', requestId: 'ro-history', sessionId: 'sess-1', id: 's1', limit: 10 }))
+    await nextKind(frames, 'schedule-history')
+    socket.send(JSON.stringify({ type: 'schedule-view', requestId: 'ro-view', request: { id: 's1' } }))
+    await nextKind(frames, 'schedule-view')
+
+    for (const [type, extra] of [
+      ['schedule-create', { request: { id: 's1', cron: '0 9 * * *' } }],
+      ['schedule-edit', { request: { id: 's1' } }],
+      ['schedule-run', { request: { id: 's1' } }],
+      ['schedule-delete', { sessionId: 'sess-1', id: 's1' }],
+    ] as const) {
+      const requestId = `ro-${type}`
+      socket.send(JSON.stringify({ type, requestId, ...extra }))
+      const error = await scheduleError(frames, type)
+      expect(error).toMatchObject({ code: 'FORBIDDEN_SCOPE', message: `${type} needs chat.write scope.`, requestType: type, requestId })
+    }
+    socket.close()
+  })
+
+  it('lets a chat.write device create but refuses the schedule read frames', async () => {
+    const remote = fakeRemote()
+    const { database, root, url } = await startHarness({ hostRemote: remote.handle })
+    const { socket, frames } = await authed(database, root.id, url, ['chat.write'])
+    socket.send(JSON.stringify({ type: 'schedule-create', requestId: 'wo-create', request: { id: 's1', cron: '0 9 * * *' } }))
+    await nextKind(frames, 'schedule-create')
+
+    socket.send(JSON.stringify({ type: 'schedule-catalog', requestId: 'wo-catalog' }))
+    expect(await scheduleError(frames, 'schedule-catalog')).toMatchObject({
+      code: 'FORBIDDEN_SCOPE', message: 'schedule-catalog needs chat.read scope.', requestType: 'schedule-catalog', requestId: 'wo-catalog',
+    })
+    socket.send(JSON.stringify({ type: 'schedule-history', requestId: 'wo-history', sessionId: 'sess-1', id: 's1', limit: 10 }))
+    expect(await scheduleError(frames, 'schedule-history')).toMatchObject({
+      code: 'FORBIDDEN_SCOPE', message: 'schedule-history needs chat.read scope.', requestType: 'schedule-history', requestId: 'wo-history',
+    })
+    socket.close()
+  })
+
+  it('refuses both schedule read and write frames for a device without any chat scope', async () => {
+    const remote = fakeRemote()
+    const { database, root, url } = await startHarness({ hostRemote: remote.handle })
+    const { socket, frames } = await authed(database, root.id, url, ['files.read', 'files.write'])
+    socket.send(JSON.stringify({ type: 'schedule-catalog', requestId: 'no-catalog' }))
+    expect(await scheduleError(frames, 'schedule-catalog')).toMatchObject({
+      code: 'FORBIDDEN_SCOPE', message: 'schedule-catalog needs chat.read scope.', requestType: 'schedule-catalog', requestId: 'no-catalog',
+    })
+    socket.send(JSON.stringify({ type: 'schedule-create', requestId: 'no-create', request: { id: 's1', cron: '0 9 * * *' } }))
+    expect(await scheduleError(frames, 'schedule-create')).toMatchObject({
+      code: 'FORBIDDEN_SCOPE', message: 'schedule-create needs chat.write scope.', requestType: 'schedule-create', requestId: 'no-create',
+    })
+    // 被拒的帧不得触达内核（授权先于业务，连服务可用性都不该暴露）。
+    expect(remote.calls).not.toContainEqual({ namespace: 'schedule', method: 'catalog' })
+    expect(remote.calls).not.toContainEqual({ namespace: 'schedule', method: 'create' })
     socket.close()
   })
 

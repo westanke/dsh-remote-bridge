@@ -4,7 +4,7 @@ import type { HostRemoteHandle } from '../src/host/ws-host-services.ts'
 import type { ClientFrame, ServerFrame } from '../src/host/ws-protocol.ts'
 import { ScheduleHandler } from '../src/host/ws-schedule.ts'
 
-const ADMIN = { kind: 'admin', id: 'loopback-admin', scopes: new Set(), rootIds: 'all' } as unknown as Principal
+const ADMIN = { kind: 'admin', id: 'loopback-admin', scopes: new Set(['chat.read', 'chat.write']), rootIds: 'all' } as unknown as Principal
 
 function harness(options: { value?: unknown; reject?: unknown } = {}) {
   const sent: ServerFrame[] = []
