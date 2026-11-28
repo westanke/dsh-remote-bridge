@@ -1,7 +1,7 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
-## 未发布 · 文件写/回收站/工作区管理/子会话历史补齐 WS 帧 + `hello.frames`（2026-11-28）
+## v2.19.0 · 文件写/回收站/工作区管理/子会话历史补齐 WS 帧 + `hello.frames`（2026-11-28）
 
 **为什么**：`/roots*` 的写面、`/trash*`、`PATCH/DELETE /chat/workspaces/{id}` 与
 `GET …/subagents/{id}/messages` 此前只有 REST，客户端要维护两套通道；同时 `hello` 只给能力位，
@@ -55,7 +55,7 @@ state 组码 `SHA256_MISMATCH`（412，`retryable:false`）。
 **验收**：`pnpm check` 四道门通过；回归锚见 `tests/ws-file-frames.spec.ts` 与
 `tests/mobile-frame-contract.spec.ts`。
 
-## 未发布 · 定时任务帧补齐 scope 校验（2026-11-28）
+## v2.19.0 · 定时任务帧补齐 scope 校验（2026-11-28）
 
 **为什么**：`ScheduleHandler.handle()` 之前只有一句 `void principal`，十种 `schedule-*` 帧完全不校验
 scope —— 与同仓 `ws-jobs.ts` / `ws-files.ts` 的 `FORBIDDEN_SCOPE` 检查、以及 `API.md` 早已写下的
@@ -89,7 +89,7 @@ statusCode:403, requestType:frame.type, requestId?}`。**授权先于** `session
 **验收**：`pnpm check` 四道门通过（typecheck / vitest / docs:check / tsdown 构建）；回归锚见
 `docs/project/SECURITY.md` 的「定时任务帧的授权边界」。
 
-## 未发布 · 会话置顶：`session-pin` / `session-unpin` 与 `workspaces.pinnedSessionIds`（2026-11-28）
+## v2.19.0 · 会话置顶：`session-pin` / `session-unpin` 与 `workspaces.pinnedSessionIds`（2026-11-28）
 
 **为什么**：内核 `workspaceRegistry` 已有注册表级置顶集合（`pinnedSessionIds`，最近置顶在前），
 `workspace/follow` 的 baseline 也带着它，但桥的 `workspaces` 帧与客户端帧都没有暴露 —— 手机端
