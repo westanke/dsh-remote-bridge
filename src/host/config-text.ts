@@ -41,7 +41,7 @@ export type EndpointKind = 'LAN' | 'VIRTUAL_NET' | 'WAN' | 'UNKNOWN'
  * 手机得在下班后把所有候选都探一遍才知道该连哪条。
  *
  * 四个取值与客户端的探活逻辑**不冲突**：筛选只减少候选数量，连哪条仍由
- * 客户端探活决定（`dsh-companion` 的 `EndpointSelection.rank`）。
+ * 客户端探活决定（历史 `dsh-companion` 的 `EndpointSelection.rank`；该仓已停止更新）。
  */
 export type CandidateScope = 'lan' | 'wan' | 'tun' | 'all'
 
@@ -232,7 +232,7 @@ export function endpointHost(baseUrl: string): string {
  *
  * 数组顺序只服务**只认一个地址的老客户端**：`dsh-Chat` 的 `decodeDsh1` 取 `endpoints[0].baseUrl`
  * （`app/lib/bridge/hosts.dart`），老装机量在。隧道地址在家在外都通，放第一是唯一不回归的顺序。
- * 真正的「局域网优先」由客户端**探活排序**实现 —— `dsh-companion` 的
+ * 真正的「局域网优先」由客户端**探活排序**实现 —— 历史 `dsh-companion`（已停止更新）的
  * `EndpointSelection.rank` 已是「LAN 延迟 ≤ 最快 ×1.5 即优先，其余按延迟」。
  *
  * 所以：`[0]` 求稳（对老客户端），整表求全（对新客户端）。

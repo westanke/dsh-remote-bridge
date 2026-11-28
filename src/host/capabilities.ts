@@ -25,7 +25,8 @@ import { PLUGIN_VERSION } from '../shared/version.ts'
  * 这份清单同时服务两个目的，**同一项能力位对它们意味着不同的事**：
  *
  * 1. **我方客户端的分支判据** —— 目前只有 3 项：
- *    `approvals-v1` / `questions-v1`（`dsh-companion` 的 `REQUIRED_CAPABILITIES`：
+ *    `approvals-v1` / `questions-v1`（历史 `dsh-companion` 的 `REQUIRED_CAPABILITIES`，
+ *    该仓已停止更新；仅作历史兼容依据：
  *    缺了就明说「插件过旧、卡片不会出现」）与 `session-archive-list-v1`
  *    （决定会话面板是否显示「已归档」入口）。
  * 2. **对外声明** —— 其余所有能力位（数量以本文件数组为准，勿在注释里写数字，

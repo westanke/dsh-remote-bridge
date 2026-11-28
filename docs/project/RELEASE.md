@@ -23,7 +23,7 @@
 7) 全渠道回读（npm 可读、两个下载 URL 都 200、两站 tag 就位）
 ```
 
-**渠道拓扑（2026-10-20 起，与姊妹仓 dsh-companion 对齐）**：
+**渠道拓扑（2026-10-20 起，当时与姊妹仓 dsh-companion 对齐；该仓已停止更新，此处仅记录渠道口径）**：
 
 ```
 gitee    -> Gitee    gitee.com/westanke/dsh-remote-bridge.git        （主站）

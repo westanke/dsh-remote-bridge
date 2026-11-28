@@ -21,7 +21,7 @@ import { FixedWindowLimiter } from './rate-limit.ts'
  * | `ADMIN_LOOPBACK_REQUIRED` | socket 来源或 `Origin` 不是回环 | 只能在本机操作 |
  *
  * `ADMIN_LOOPBACK_REQUIRED` 是**修复前就存在**的码，安卓端已在消费它的文案
- * （`dsh-companion` 全仓 grep 只有这一处错误码引用）。保留它做兜底是刻意的：
+ * （历史 `dsh-companion` 全仓 grep 只有这一处错误码引用；该仓已停止更新）。保留它做兜底是刻意的：
  * 升级内核/插件不该让客户端把「没权限」显示成「未知错误」。
  */
 export type AdminRefusalCode =

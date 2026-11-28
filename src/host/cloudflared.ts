@@ -96,7 +96,7 @@ export interface TunnelActivity {
 /**
  * 隧道阶段文案的 i18n 键 —— **跨端契约，不得随意改名**。
  *
- * 客户端（`dsh-companion` / 桌面面板）按这套键查词典。改名 = UI 直接显示键名。
+ * 客户端（历史 `dsh-companion`，已停止更新 / 桌面面板）按这套键查词典。改名 = UI 直接显示键名。
  */
 export type TunnelStageKey =
   /** 正在定位本机二进制。 */

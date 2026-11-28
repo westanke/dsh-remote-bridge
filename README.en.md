@@ -534,7 +534,7 @@ was not exercised once over IM on real hardware.
 the build pass. This release turns the config text into an **ordered candidate list** (`MOB-016`,
 issue IKX5K7): one `DSH1:` now carries the tunnel, the LAN address and the virtual-network address,
 with the tunnel first (the tunnel works both at home and away, and older clients that only read
-`endpoints[0]` still work); preferring LAN is the client's job — probing and ranking (`dsh-companion`
+`endpoints[0]` still work); preferring LAN is the client's job — probing and ranking (`dsh-Chat`; the historical `dsh-companion` is no longer maintained)
 already does it, and both `dsh-Chat` clients now do too). New `composeCandidates()`; `POST /manage/config/text`
 accepts `includeTunnel: true` (**off by default** — generating text is a read-only action and must
 not silently open a public ingress). The `open_tunnel_config` tool now tells the model to put the

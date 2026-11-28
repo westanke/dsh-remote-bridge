@@ -101,7 +101,7 @@ export interface Config {
    *
    * 同时约束 `/api/v1/events` 与 `/ws/mobile` 两条 upgrade（两个 `WebSocketServer`）。
    * 调大它手机端才能发大图原图、语音 base64 帧才不受 ~785 KB 的隐性卡口 ——
-   * dsh-companion#12 的 P2：客户端已按 700 KiB 压缩兜底，这里给想发更大原图的
+   * 历史 dsh-companion（已停止更新）#12 的 P2：客户端当年已按 700 KiB 压缩兜底，这里给想发更大原图的
    * 部署开口子。默认值刻意不变，现有部署行为零变化。
    */
   maxPayloadBytes?: number

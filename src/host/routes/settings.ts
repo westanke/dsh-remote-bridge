@@ -9,7 +9,7 @@ import { readJson, sendJson, optionalInteger, settingsExpectedRevision, readMetr
 export async function hostServiceProbe(ctx: ApiRouteCtx): Promise<boolean> {
   const { method, pathname, principal, req, res, url, requestId, options, bff } = ctx
   // 为什么要单独一个端点而不是塞进 healthz：healthz 是 App 每次连接都轮询的
-  // （见 companion 的 BridgeCapabilities），往里塞一份注入面报告会让它变大、
+  // （见历史 companion 的 BridgeCapabilities；该仓已停止更新），往里塞一份注入面报告会让它变大、
   // 且把「服务活着吗」和「服务全吗」两个问题混成一个答案。
   //
   // **鉴权（2.5.2 修复）**：它必须与其它 `/api/v1` 端点同级 —— 先 `principal()`，

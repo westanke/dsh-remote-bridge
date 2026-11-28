@@ -343,7 +343,7 @@ const projections = fromSnapshot?.values && typeof fromSnapshot.values === 'obje
    ——按 `AGENTS.md` §3.1「改 wire schema 五处一起」。
 3. 不改内核交互，纯把既有事实对外声明。
 
-**为什么不放 P1**：客户端（dsh-companion）现在不依赖它，不做也不会坏。
+**为什么不放 P1**：历史客户端（dsh-companion，已停止更新）当年不依赖它，不做也不会坏；当前只按 dsh-Chat 的需求排期。
 
 **涉及文件**：`src/host/capabilities.ts`、`docs/api/openapi.yaml`、`kotlin-sdk/src/main/kotlin/.../DshWorkspaceClient.kt`、
 `tests/capabilities.spec.ts`、`docs/project/API.md`。

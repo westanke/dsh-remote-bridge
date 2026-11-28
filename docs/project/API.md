@@ -122,7 +122,7 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 | 位置 | 谁在用 |
 | --- | --- |
 | `endpoints[0]` | **只认一个地址的老客户端**（`dsh-Chat` 的 `decodeDsh1` 取首个）。所以有隧道时它恒为隧道地址 —— 在家在外都通，是唯一不回归的选择 |
-| 整张表 | 会探活的新客户端（`dsh-companion` 的 `EndpointSelection.rank`）：LAN 延迟 ≤ 最快 ×1.5 即优先，其余按延迟 |
+| 整张表 | 会探活的新客户端（历史 `dsh-companion` 的 `EndpointSelection.rank`，该仓已停止更新）：LAN 延迟 ≤ 最快 ×1.5 即优先，其余按延迟 |
 
 所以「局域网优先」是**客户端探活排序**的结果，不是数组顺序：同一份码在家里落到 LAN、出门落到隧道。
 一键开隧道（HTTP 与 IM `/tunnel`）产出的码同样是「隧道 + 本机候选」两条以上，不再只有隧道。

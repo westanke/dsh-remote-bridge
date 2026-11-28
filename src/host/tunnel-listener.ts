@@ -15,7 +15,7 @@
 //   token）⇒ 连接数上限、鉴权口径两端口同一份。
 // - `/api/v1/**`：手机端的 REST 数据面。**必须放行**：手机端用**同一个 baseUrl** 同时承载
 //   REST（base + `/api/v1/...`）与 WS（base + `/ws/mobile`），只放行 `/ws/mobile` 会让
-//   经隧道的 REST 全部失败（App 侧地址模型见 dsh-companion 的 HostStore / ConnectionShare）。
+//   经隧道的 REST 全部失败（App 侧地址模型见历史 dsh-companion 的 HostStore / ConnectionShare；该仓已停止更新）。
 //
 // 本端口不放行什么（**拓扑级隔离**，不依赖任何请求头判据）：
 //

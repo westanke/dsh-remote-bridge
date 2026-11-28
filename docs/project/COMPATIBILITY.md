@@ -31,7 +31,7 @@ dsh-Chat 的协议基线为 bridge ≥ 2.10.0（协议 v3，子协议 `dsh-mobil
 
 一份 `DSH1:` 文本里的 `endpoints` 变成**有序候选列表**（隧道在前 + 本机 LAN / 虚拟网）。
 对老客户端是**加法**：它们读 `endpoints[0]`，而 `[0]` 恒为隧道地址（隧道在家在外都通）；
-不会出现「老客户端拿到一条用不了的 LAN 地址」的情况。会探活的新客户端（`dsh-companion`）
+不会出现「老客户端拿到一条用不了的 LAN 地址」的情况。会探活的新客户端（历史 `dsh-companion`，已停止更新）
 按 `EndpointSelection.rank` 排序：LAN 延迟 ≤ 最快 ×1.5 即优先，其余按延迟。
 
 `dsh-Chat`（Flutter `app/lib/bridge/hosts.dart` 的 `decodeDsh1` 与 ArkTS `ConnectView.ets`）
@@ -48,14 +48,14 @@ dsh-Chat 的协议基线为 bridge ≥ 2.10.0（协议 v3，子协议 `dsh-mobil
 | 项 | 现状 | 最早移除 |
 | --- | --- | --- |
 | REST 已弃用端点（21 个 operation：工作区发现、会话增删改/分叉/归档/等待、消息、审批、提问、命令、模型、Agent Preset、取消） | `openapi.yaml` 已标 `deprecated: true` + `x-dsh-replaced-by` + `x-dsh-removal-not-before`，替代帧见 API.md 表 1 | **3.0.0** |
-| REST 对等面：分块上传 / 定时任务 / 语音（13 条） | 帧是主路径；`dsh-companion` 仍在用 REST 回落，迁完后降级为「已弃用」 | **3.0.0** |
+| REST 对等面：分块上传 / 定时任务 / 语音（13 条） | 帧是主路径；历史 `dsh-companion`（已停止更新）曾用 REST 回落，不再作为迁移阻塞，迁完即降级为「已弃用」 | **3.0.0** |
 | `/api/v1/events`（广播 WS，非 SSE） | 只作 `/ws/mobile` 断线兜底 | 不早于 3.0.0，与 REST 同步评估 |
 | REST 对等面：后台任务（3 条） | `job-list` / `job-output` / `job-kill` 帧已提供（2026-11-27）；REST 保留给已发布客户端，未标 `deprecated` | 不早于 3.0.0，与其它对等面同步评估 |
 | 例外（`/manage/*`、图片与裸路由、roots/trash、附件字节、子会话历史、工作区登记写、设置面） | 没有帧等价物，保留 | 不计划移除 |
 
-**已发布客户端的现状**：`dsh-companion` v2.2.x 以帧为主、REST 仅回落（`DshClientBff.kt` 仍调
-三域对等面）；`dsh-Chat` 已接 `dshrb-v1`。移除任一已弃用端点前，两个仓都必须确认不再调用
-（`AGENTS.md` §3.5 的三条前置）。
+**已发布客户端的现状**：`dsh-Chat` 已接 `dshrb-v1`，是当前唯一在更新的客户端；历史 `dsh-companion`
+（已停止更新）v2.2.x 曾以帧为主、REST 仅回落。移除任一已弃用端点前只需确认 `dsh-Chat` 不再调用；
+历史 `dsh-companion` 安装不再作为阻塞（`AGENTS.md` §3.5）。
 
 当前 npm 上的旧版 DSH 包存在未发布的内部依赖，独立插件开发仓库设置 `auto-install-peers=false`；插件不在运行时导入这些包，而由已启动的 DSH Host 通过 Cordis service 注入 `apiProxy` 和 `webServer`。
 

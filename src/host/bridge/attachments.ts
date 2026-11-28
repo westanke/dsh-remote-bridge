@@ -356,7 +356,7 @@ export async function handoffImagesForTextOnlyModel(
         // - 给模型看：明确要求「先读图再回答」。实测纯文本模型拿到路径后**并不一定会去读** ——
         //   曾经出现过它先去加载界面技能、图放着不看的场面（用户的原话是"你啥都不显示"）。
         //   只递路径是"可以读"，加上这一句才是"被要求读"。
-        // 另外，客户端（dsh-companion）按行首 `🖼️ 图片 ` 与 `[Image: source:` 两个标记整行摘除，
+        // 另外，客户端（dsh-companion，已停止更新；仅为旧安装保留解析兼容）按行首 `🖼️ 图片 ` 与 `[Image: source:` 两个标记整行摘除，
         // **不看括号里的字**，所以改文案不需要手机端跟着出包。
         handoffLine(index, name, relative, locale),
         `[Image: source: ${absolute}]`,

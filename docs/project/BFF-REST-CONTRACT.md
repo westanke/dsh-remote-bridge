@@ -6,9 +6,12 @@
 >
 > 下文「App 只消费 `/api/v1`、不得直连 `/ws/mobile`」是 2026-10 的立场，**已作废**：
 > 现在客户端先帧、后 REST，只有连不上 WS 或对端回 `NOT_IMPLEMENTED` 才回落。
+>
+> **历史客户端说明**：`dsh-companion` 已停止更新（2026-11-28）。下文以它为「App 侧」的
+> 施工说明仅作历史参考；本契约仍作为老协议回落面保留，当前实现以 `dsh-Chat` 的帧路径为主。
 
 > **这份文件的地位**：它是 `/ws/mobile` 网关里三项「手机端独有能力」的 **REST 对等面**，
-> 由 App（`dsh-companion`）与插件两侧**共同实现**。任何一侧要改路径、字段或错误码，
+> 由 App（历史 `dsh-companion`，已停止更新）与插件两侧**共同实现**。任何一侧要改路径、字段或错误码，
 > 必须先改这里，再改两侧代码 —— 它是跨进程契约，不是某一侧的内部设计。
 >
 > 依据：`docs/project/API.md` 的「Android 功能对等矩阵」——**App 只消费 `/api/v1` 下的
@@ -209,7 +212,7 @@ PUT /api/v1/chat/speech/config
   超限 → 413、幂等 PUT、断点续传复用 `uploadId`、`available:false` 形状。
 - `npm run check`（typecheck + test + docs:check + build）必须绿。
 
-**App 侧（`dsh-companion`）**
+**App 侧（历史 `dsh-companion`，已停止更新；仅留作老安装回落参考）**
 - `data/DshClient.kt` 加对应方法（唯一网络边界）；`data/Models.kt` 加可反序列化模型。
 - 每个新端点都要有 fixture 单测，且**缺字段时不崩**（老 bridge 没有这些路由 → 404，
   客户端要退化成「该入口隐藏」，不能整页报错）。

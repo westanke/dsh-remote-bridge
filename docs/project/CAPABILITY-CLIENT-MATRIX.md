@@ -1,10 +1,13 @@
 # 能力位 ↔ 客户端消费矩阵
 
+> **注：`dsh-companion` 已停止更新。** 本文不再把它作为目标客户端，右列仅作历史对照，
+> 不再要求与它同步或验证；新能力只需 `dsh-Chat` 消费即可。
+
 > 生成时间：2026-11-28。桥版本：`2.18.1`（`package.json`）。
 > 「客户端」一列的主证据来自同工作区的 `dsh-Chat`（Flutter `app/`，2026-11-28 快照，含置顶/未读 P0-3）；
-> 副证据来自 `dsh-companion`（Kotlin/Compose，只统计它**按位探测**的那些）。
+> 副证据来自 `dsh-companion`（Kotlin/Compose，**已停止更新，仅历史对照**；只统计它当年**按位探测**的那些）。
 >
-> 两个客户端仓是兄弟目录，本文里的 `dsh-Chat/...`、`dsh-companion/...` 均相对
+> `dsh-Chat` 与历史仓 `dsh-companion`（已停止更新）曾是兄弟目录，本文里的 `dsh-Chat/...`、`dsh-companion/...` 均相对
 > `/media/wangke/OFFICE/workspace/`；不带前缀的路径相对本仓库根。
 >
 > 为什么要有这张表：能力位是「桥做了、客户端不知道要不要用」的**唯一运行时判据**
@@ -41,7 +44,7 @@
 
 图例：`已` = 已消费，`未` = 未消费，`不可` = 不可消费，`部分` = 部分消费。
 
-| # | 能力位 | 行 | 桥侧契约依据（位旁注释） | dsh-Chat | 客户端证据 / 未消费原因 | dsh-companion |
+| # | 能力位 | 行 | 桥侧契约依据（位旁注释） | dsh-Chat | 客户端证据 / 未消费原因 | dsh-companion（已停止更新，仅历史） |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `device-pairing-v1` | 55 | `POST /pairings/exchange`、`GET /devices/self` | **已** | 配对走 WS 子协议 `dsh-pair.<code>`，不走 REST：`dsh-Chat/app/lib/bridge/gateway.dart:248-263`。位本身在 hello 之后才可见，无法用于门控配对流程。 | 未知（未按位探测） |
 | 2 | `file-browse-v1` | 57 | `GET /roots`、`GET /roots/{rootId}/entries`、`GET /roots/{rootId}/content` | **已** | `file-list` 帧：`dsh-Chat/app/lib/bridge/gateway_api.dart:236-250`；REST 根/条目/字节：`dsh-Chat/app/lib/bridge/gateway_rest.dart:218-250`、`:263-316`、`:336-346`。 | 未知 |
@@ -52,7 +55,7 @@
 | 7 | `session-fork-v1` | 63 | `POST /chat/sessions/{sessionId}/fork` | **已** | `fork` 帧 `dsh-Chat/app/lib/bridge/gateway_api.dart:141-150`。 | 未知 |
 | 8 | `session-archive-v1` | 64 | `POST /chat/sessions/{sessionId}/archive` | **已** | `session-archive` 帧 `dsh-Chat/app/lib/bridge/gateway_api.dart:131-139`；批量归档 `dsh-Chat/app/lib/ui/chat_state.dart:396-430`。 | 未知 |
 | 9 | `session-archive-list-v1` | 65 | `GET /chat/sessions?archived=true` | **已** | `sessions(archived: true)` `dsh-Chat/app/lib/ui/chat_state.dart:327-343`。 | **探测**：`dsh-companion/.../data/BridgeCapabilities.kt:84-85` |
-| 10 | `session-pin-v1` | 69 | WS: `session-pin` / `session-unpin` → `session-pinned` / `session-unpinned`；`workspaces` 帧带 `pinnedSessionIds` | **未** | 客户端置顶仍走 kernel-call `workspace/pinSession` / `unpinSession`：`dsh-Chat/app/lib/bridge/gateway_api.dart:75-105`（参数 `{'request':{'sessionId'}}` `:37-39`）。帧是 2026-11-28 才加的，dsh-Chat 尚未迁移；它的 `workspaceListing()` 已在解析 `workspaces` 帧的顶层 `pinnedSessionIds`（`:49-63`），所以只差「把写路径换成 `session-pin`」这一步。 | 未知 |
+| 10 | `session-pin-v1` | 69 | WS: `session-pin` / `session-unpin` → `session-pinned` / `session-unpinned`；`workspaces` 帧带 `pinnedSessionIds` | **已** | 客户端已有能力位时优先发 `session-pin` / `session-unpin` 帧，老桥才回退 kernel-call：`dsh-Chat/app/lib/bridge/gateway_api.dart:75-110`（测试 `test/drawer_org_test.dart`）。 | 未知 |
 | 11 | `history-v1` | 70 | `GET/POST /chat/sessions/{sessionId}/messages` | **已** | `history` 帧 `dsh-Chat/app/lib/bridge/gateway_api.dart:396-433`（`beforeSeq` 翻页、`truncated`/`bytes` 解析）。 | **探测**：`dsh-companion/.../data/ws/WsFrames.kt:334` |
 | 12 | `subagent-history-v1` | 74 | `GET /chat/sessions/{leadSessionId}/subagents/{subagentId}/messages` | **已** | REST：`dsh-Chat/app/lib/bridge/gateway_api.dart:435-457`（帧没有等价物，见 `API.md:1285`）。 | 未知 |
 | 13 | `turn-cancel-v1` | 75 | `POST /chat/runs/{id}/cancel` | **已** | `session-cancel` 帧 `dsh-Chat/app/lib/bridge/gateway_api.dart:485-498`。 | **探测**：`dsh-companion/.../data/ws/WsFrames.kt:334` |
@@ -85,24 +88,25 @@
 | 40 | `chat-schedules-v1` | 121 | `GET /chat/schedules`、`POST /chat/schedules` | **已** | 整个 `dsh-Chat/app/lib/bridge/gateway_schedule.dart`（能力常量 `:19`，入口门控 `dsh-Chat/app/lib/ui/schedule_sheet.dart:27`）。 | **探测**：`dsh-companion/.../data/BridgeCapabilities.kt:114`、`:128` |
 | 41 | `speech-transcription-v1` | 122 | `POST /chat/speech/transcriptions` | **未** | 全仓 `speech` 零命中；语音输入/转写未做。 | **探测**：`dsh-companion/.../data/BridgeCapabilities.kt:115`、`:137` |
 | 42 | `kernel-endpoint-catalog-v1` | 128 | 运行时：`ctx.typert.local.list()` 非空 | **已** | `kernel-endpoints` 帧解析 `dsh-Chat/app/lib/bridge/gateway.dart:410-413`。 | 未知 |
-| 43 | `kernel-call-v1` | 129 | 运行时：目录非空 + 白名单非空 | **已** | `hasCapability('kernel-call-v1')` `dsh-Chat/app/lib/bridge/gateway_kernel.dart:175`；调用面 `:191-232`；落点：置顶 `gateway_api.dart:75-105`、插件 `plugin_center.dart:243-245`。 | **探测**：`dsh-companion/.../data/BridgeCapabilities.kt:116`、`:152` |
+| 43 | `kernel-call-v1` | 129 | 运行时：目录非空 + 白名单非空 | **已** | `hasCapability('kernel-call-v1')` `dsh-Chat/app/lib/bridge/gateway_kernel.dart:175`；调用面 `:191-232`；落点：插件 `plugin_center.dart:243-245`。 | **探测**：`dsh-companion/.../data/BridgeCapabilities.kt:116`、`:152` |
 
 ## 2. 汇总计数
 
 | 分类 | 数量 | 位 |
 | --- | ---: | --- |
-| **已消费** | **32** | 1、2、3（部分）、5、6、7、8、9、11、12、13、14、15、16、17（部分）、18、20、21、22、24、25、26、32、33、34、35、36、37、38、40、42、43 |
-| **未消费** | **9** | 4 `file-trash-v1`、10 `session-pin-v1`、19 `provider-settings-v1`、23 `settings-namespaces-v1`、28 `history-compact-v1`、30 `session-snapshot-v1`、31 `mobile-tasks-v1`、39 `attachment-chunked-upload-v1`、41 `speech-transcription-v1` |
+| **已消费** | **33** | 1、2、3（部分）、5、6、7、8、9、10、11、12、13、14、15、16、17（部分）、18、20、21、22、24、25、26、32、33、34、35、36、37、38、40、42、43 |
+| **未消费** | **8** | 4 `file-trash-v1`、19 `provider-settings-v1`、23 `settings-namespaces-v1`、28 `history-compact-v1`、30 `session-snapshot-v1`、31 `mobile-tasks-v1`、39 `attachment-chunked-upload-v1`、41 `speech-transcription-v1` |
 | **不可消费** | **2** | 27 `history-byte-budget-v1`、29 `interaction-replay-v1` |
 | 合计 | **43** | 与 `src/host/capabilities.ts:55-129` 逐条对齐 |
 
 拆细一点：
 
-- 已消费 32 条里，**部分消费 2 条**（`file-write-v1` 只建目录、`workspace-manage-v1` 只改名）。
-- 已消费 32 条里，**按位门控只有 2 条**（`chat-schedules-v1`、`kernel-call-v1`），其余 30 条是「直接调」。
-- 未消费 9 条里，`session-pin-v1` 是**只是还没迁移**（功能已用 kernel-call 实现），其余 8 条是真缺口。
-- 「桥面已就绪、客户端没接」的 8 条功能级缺口：回收站、置顶帧（已用 kernel-call 顶替）、设置面（providers / namespaces）、历史摘要、会话快照、任务清单、附件分块上传、语音转写（其中设置面 2 条按 `settings.write` scope 设计上就不该给默认设备）。
-- `dsh-companion` 明确按位探测 **11 条**：`approvals-v1`、`questions-v1`、`session-list-v1`、`history-v1`、`turn-cancel-v1`、`session-archive-list-v1`、`job-list-v1`（代表 jobs 三件套）、`attachment-chunked-upload-v1`、`chat-schedules-v1`、`speech-transcription-v1`、`kernel-call-v1`。其余 32 条它可能经 REST 使用但没按位探测，本文记「未知」而不是「未消费」——没探测不等于没用。
+- 已消费 33 条里，**部分消费 2 条**（`file-write-v1` 只建目录、`workspace-manage-v1` 只改名）。
+- 已消费 33 条里，**按位门控 3 条**（`chat-schedules-v1`、`session-pin-v1`、`kernel-call-v1`），其余 30 条是「直接调」。
+- 未消费 8 条都是真缺口。
+- 下文的客户端缺口只针对 `dsh-Chat`；`dsh-companion` 已停止更新，不再计入。
+- 「桥面已就绪、客户端没接」的 8 条功能级缺口：回收站、设置面（providers / namespaces）、历史摘要、会话快照、任务清单、附件分块上传、语音转写（其中设置面 2 条按 `settings.write` scope 设计上就不该给默认设备）。
+- **历史**：`dsh-companion` 已停止更新；它当年明确按位探测 **11 条**：`approvals-v1`、`questions-v1`、`session-list-v1`、`history-v1`、`turn-cancel-v1`、`session-archive-list-v1`、`job-list-v1`（代表 jobs 三件套）、`attachment-chunked-upload-v1`、`chat-schedules-v1`、`speech-transcription-v1`、`kernel-call-v1`。其余 32 条它可能经 REST 使用但没按位探测，本文记「未知」而不是「未消费」——没探测不等于没用。
 
 ## 3. 发现的契约缺口（桥 ↔ 客户端）
 
@@ -136,6 +140,6 @@ grep -rn "hasCapability(" ../dsh-Chat/app/lib
 # 未消费的几条，逐个确认零命中
 cd ../dsh-Chat && grep -rn "trash\|speech\|attachments/uploads\|'tasks'\|session.snapshot\|compact: true" app/lib
 
-# companion 的按位探测
+# companion 的按位探测（历史；该仓已停止更新，仅留作追溯）
 cd ../dsh-companion && grep -rn "\"-v1\"" app/src/main --include=*.kt
 ```

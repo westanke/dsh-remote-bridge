@@ -619,7 +619,8 @@ export class QuestionBridge {
   /**
    * 某会话当前挂起中的提问（供 `GET /questions` 合并）。
    *
-   * `state` 刻意报 `'continued'`：客户端（dsh-companion 的 HarnessViewModel:1314）
+   * `state` 刻意报 `'continued'`：客户端（dsh-companion 的 HarnessViewModel:1314；
+   * 该仓已停止更新，此处仅作历史兼容依据）
    * 只认这一个值（`sets.filter { it.state == QUESTION_STATE_CONTINUED }`），
    * 报 `'open'` 等于这张卡片永远不显示 —— 而它恰恰是**此刻真正阻塞着 agent** 的那条。
    * 「这是插件接管的」由新增的 `viaBridge` 标记表达（客户端 decode 是
