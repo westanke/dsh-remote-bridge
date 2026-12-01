@@ -1,6 +1,32 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## v2.20.0 · 助手消息里的图片 + 会话/模型清单短缓存（2026-12-01）
+
+**为什么**：两件事都源自手机端的实地反馈。① 用户在会话里贴本地路径的图片时，手机端只看到
+空框 —— 内核把助手正文里的图片留成 `[Image: source: /abs/x.png]` 文本，而手机端只认
+`{type: 'image', attachment: {attachmentId}}` 块；内核 0.2.2 起 `readAttachment` 不再校验
+「这个会话引用过这张图」，校验在桥的 `resolveImageRef`（扫内核会话记录），所以桥合成的 ref
+必然 404。② `sessions` 帧每次整份下发（1292 个会话、14 字段、隧道上 300 KB 上下），抽屉连点
+或宿主预热会把同样的字节重发；切模型一次要连取三四次 `models`。
+
+**做法**
+- `src/host/chat/assistant-images.ts`：把助手 `assistant/message` 文本块里的
+  `[Image: source: …]` / `![](…)` 换成图片块，字节按 `path:mtimeMs:size` 登记在桥侧索引
+  （`attachmentId = sha256:<hex>`，16 MiB 上限、256 条上限、按会话归属）；`readAttachment`
+  先查索引，命中直接回，未命中走内核原路（用户上传附件不受影响）。
+- `src/host/chat/session-cache.ts`：`sessions` 3 秒、`models` 10 秒短 TTL 缓存，键含排序后的
+  `rootIds`；建会话/改名/分叉/归档/置顶/切模型显式失效。鉴权路径（`requireSession` 内部）
+  不吃缓存，只有 `sessions` 帧与宿主预热传 `cached: true`。
+- `listSessions` 的 `workspaces.find` 改 `Map` 索引（O(会话×工作区) → O(会话)）。
+
+**wire 影响**：无新增帧、无新增字段。`history` 里的图片块沿用内核本来就给用户消息用的形状；
+`sessions`/`models` 的返回值不变，只是可能短时陈旧（≤3s / ≤10s）。
+
+**测试**：`tests/assistant-images.spec.ts` 5 个用例（占位换块与会话隔离、Markdown 语法、
+非图片保持原文、坏路径、非助手消息）；全量 `npx vitest run` 101 文件 / 1233 用例通过，
+`pnpm run docs:check` 通过。
+
 ## v2.19.0 · 文件写/回收站/工作区管理/子会话历史补齐 WS 帧 + `hello.frames`（2026-11-28）
 
 **为什么**：`/roots*` 的写面、`/trash*`、`PATCH/DELETE /chat/workspaces/{id}` 与

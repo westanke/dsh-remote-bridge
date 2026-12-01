@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="./README.en.md">English</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-v2.19.0-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-v2.20.0-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-586069">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
@@ -533,7 +533,7 @@ v2.5.0 在 DSH **0.2.1-rc.2** 上完成真机验证：14/14 宿主服务全部�
 CI 覆盖 Windows、Ubuntu 和 macOS **各两档内核**（`0.2.2-rc.1` 与 `0.2.2-rc.4`），
 即 `engines.dsh` 声明区间的下界与上界附近各测一次（issue #26 阶段 0.1）。
 
-**当前 HEAD（v2.19.0）的测试集**：99 个测试文件 / **1228 个用例**（`npx vitest list` 统计）。v2.19.0 修手机接入面板的三处体验（二维码挪到最后并排缩小、非会话入口「开启并取码」直接执行、`/remote` 空根不再拦路），v2.18.0 那条线上的 Windows 双栈、cloudflared 三平台、两处地址范围都在（明细见 `docs/project/CHANGELOG-DEV.md`）；默认单帧上限保持 1 MiB 不变。合并前的 `pnpm check` 是完整门禁。
+**当前 HEAD（v2.20.0）的测试集**：101 个测试文件 / **1233 个用例**（`npx vitest list` 统计）。v2.20.0 让手机端看得见「助手消息里附带的图片」（正文里的 `[Image: source: …]` 由桥换成客户端认识的图片块，字节从桥侧索引直接回，不再依赖内核会话记录），并给会话列表与模型清单各加短 TTL 缓存（3 秒 / 10 秒，写操作显式失效）以削减隧道上的重复整包下发；v2.19.0 那条线上的文件写/回收站/工作区管理帧、Windows 双栈、cloudflared 三平台都在（明细见 `docs/project/CHANGELOG-DEV.md`）。合并前的 `pnpm check` 是完整门禁。
 
 **v2.16.0 的验证状态**：95 个测试文件 / **1073 个用例**全绿、`typecheck`/`docs:check`/构建通过。
 这一版把配置码升级成**有序候选列表**（`MOB-016`，issue IKX5K7）：一个 `DSH1:` 同时带隧道、LAN
@@ -645,7 +645,7 @@ DSH **0.2.1-rc.3** 隔离实例上**实跑验过**，不是静态推断：插件
 
 ## 项目信息
 
-- 当前版本：`v2.19.0`
+- 当前版本：`v2.20.0`
 - **v2.9.0 是团队成员（子会话）可读版**：手机端的团队面板此前只能看到成员与子会话的名字，点开读不到
   任何内容 —— 因为 `sessions.list` 会把 `origin === 'subagent'` 的行整批滤掉（桥自己的
   `dsh-0.2-bridge.ts:2327`，注释写明「暴露出来只会得到点开就崩的行」），子会话 id 打 `/messages`

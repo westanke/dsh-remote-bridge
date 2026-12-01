@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="./README.md">中文</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-v2.19.0-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-v2.20.0-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-586069">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
@@ -458,7 +458,7 @@ pnpm pack
 
 v2.5.0 was verified on DSH **0.2.1-rc.2** on real hardware: all 14/14 host services injected, the three jobs endpoints exercised, and the permission catalog returned the kernel's real three presets. **The current development baseline** is upstream `dsh-v0.2.2-rc.4` (commit `3f321d32bfe382212a8ed8785c1d47a5a300aa23`); see `engines.dsh` above for the supported range. CI covers Windows, Ubuntu, and macOS on **two kernel versions each** (`0.2.2-rc.1` and `0.2.2-rc.4`) — the lower bound and the near-upper bound of the range declared in `engines.dsh` (issue #26, phase 0.1).
 
-**Current HEAD (v2.19.0) test set**: 99 test files / **1228 cases** (`npx vitest list`). v2.19.0 fixes three things in the phone access panel (QR codes moved to the end, side by side and smaller; "enable and get code" runs directly from the non-chat entry; `/remote` no longer stops on an empty root list), and keeps everything from the v2.18.0 line (details in `docs/project/CHANGELOG-DEV.md`); the default 1 MiB frame limit is unchanged. Run `pnpm check` before merging for the full gate.
+**Current HEAD (v2.20.0) test set**: 101 test files / **1233 cases** (`npx vitest list`). v2.20.0 makes images attached to assistant messages visible on the phone (the bridge rewrites `[Image: source: …]` markers into the image blocks the client understands and serves the bytes from its own index instead of kernel session records), and adds short TTL caches to the session list and the model list (3s / 10s, explicitly invalidated on writes) to cut repeated full payloads over the tunnel; the file-write / trash / workspace-management frames, the Windows dual-stack and the cloudflared three-platform line from v2.19.0 remain (details in `docs/project/CHANGELOG-DEV.md`). `pnpm check` before merging is the full gate.
 
 **v2.14.0 verification status**: 93 test files / **1021 cases** green; `typecheck`, `docs:check`,
 and the build all pass. This release catches dsh-Chat up on queue management and goal activation
@@ -612,7 +612,7 @@ inside the zero-change set, and 4 slots retained with 0 removed.
 
 ## Project
 
-- Version: `v2.19.0`
+- Version: `v2.20.0`
 - **v2.9.0 makes teammates (sub-sessions) readable**: the phone's team panel could list members and
   sub-sessions but could not open a single one, because `sessions.list` filters out every row with
   `origin === 'subagent'` (the bridge's own `dsh-0.2-bridge.ts:2327`, with a comment explaining that
