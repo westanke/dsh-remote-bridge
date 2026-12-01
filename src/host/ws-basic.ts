@@ -80,7 +80,9 @@ export class MobileBasicFrames {
 
   async sessions(frame: ClientFrame): Promise<void> {
     const archived = (frame as Record<string, unknown>).archived === true
-    const sessions = await this.chat.listSessions(this.principal, { archived })
+    // `cached`：抽屉可以连点、宿主预热也会打这条，3s 内的重复请求直接复用
+    // （1292 个会话整包 300 KB，见 session-cache.ts 的说明）。
+    const sessions = await this.chat.listSessions(this.principal, { archived, cached: true })
     this.send({ kind: 'sessions', data: { sessions } })
   }
 

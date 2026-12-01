@@ -8,8 +8,10 @@
  * `this: ChatAdapterInternals` 参数。改行为改这里，装配在 ../chat-adapter.ts。
  */
 import { FILE_UPLOAD_STREAM_UNSUPPORTED } from '../bridge/file-upload-stream.ts'
+import { lookupSyntheticAttachment } from './assistant-images.ts'
 import { ApiError } from '../errors.ts'
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import type { Principal } from '../../shared/contracts.ts'
 import type { HandoffLocale } from '../dsh-0.2-bridge.ts'
 import { unwrapDsh } from '../chat-contracts.ts'
@@ -177,6 +179,14 @@ export const contentMethods = {
     //（引用校验由桥的 resolveImageRef 完成：只搜这个会话的历史），这层归属闸
     // 恰好把两者圈进同一个 sessionId —— 权限语义与 0.2.1 相当。
     await this.requireSession(principal, sessionId)
+    // 桥合成附件（助手消息里的图，见 `assistant-images.ts`）：这些 ref 不在内核的
+    // 会话 records 里，`resolveImageRef` 扫不到，交给内核只会 404 —— 字节由桥直接回。
+    // 授权仍由上面那条 requireSession 把关（会话归属 + scope），语义与内核那条一致。
+    const synthetic = lookupSyntheticAttachment(sessionId, attachmentId)
+    if (synthetic !== undefined) {
+      const bytes = new Uint8Array(await readFile(synthetic.path))
+      return { bytes, mediaType: synthetic.mediaType }
+    }
     return unwrapDsh(await this.api.sessions.readAttachment({
       rpcId: randomUUID(),
       payload: { sessionId, attachmentId },

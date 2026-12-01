@@ -33,7 +33,7 @@ export class HostHandler {
     try {
       // 附着会话数 = 该设备可见的非归档会话数；默认模型从全局目录取首个组的首个模型（尽力）。
       const [sessions, catalog] = await Promise.all([
-        this.chat.listSessions(principal, { archived: false }).catch(() => []),
+        this.chat.listSessions(principal, { archived: false, cached: true }).catch(() => []),
         this.catalog === undefined ? Promise.resolve(undefined) : this.catalog().catch(() => undefined),
       ])
       const groups = Array.isArray(catalog?.groups) ? catalog.groups : []

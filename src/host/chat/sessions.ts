@@ -8,6 +8,8 @@
  * `this: ChatAdapterInternals` 参数。改行为改这里，装配在 ../chat-adapter.ts。
  */
 import { HISTORY_FORMAT_VERSION } from '../capabilities.ts'
+import { expandAssistantImages } from './assistant-images.ts'
+import { cachedSessions, invalidateSessions } from './session-cache.ts'
 import { ApiError } from '../errors.ts'
 import { applyHistoryBudget, compactHistoryEvents } from '../history-budget.ts'
 import { resolveAuthorizedPath, wireRelative } from '../path-policy.ts'
@@ -19,7 +21,7 @@ import type { ChatAdapterInternals, ChatSessionView, ChatWorkspaceView, CreateSe
 
 /** sessions 家族的公开面（进 `DshChatAdapter` 的合并接口）。 */
 export interface SessionsMethods {
-  listSessions(principal: Principal, options?: { archived?: boolean }): Promise<ChatSessionView[]>
+  listSessions(principal: Principal, options?: { archived?: boolean; cached?: boolean }): Promise<ChatSessionView[]>
   listWorkspaces(principal: Principal): Promise<ChatWorkspaceView[]>
   listWorkspaceState(principal: Principal): Promise<{ workspaces: ChatWorkspaceView[]; pinnedSessionIds: string[] }>
   createWorkspace(principal: Principal, rootId: string, relativePath: string): Promise<ChatWorkspaceView>
@@ -91,46 +93,57 @@ export const sessionsMethods = {
    * （那些包随 DSH 主包安装）。按 `PITFALLS.md` §空结果的来源要验证，
    * 这里只能写「不可证」，不能写「没有」。
    */
-  async listSessions(this: ChatAdapterInternals, principal: Principal, options: { archived?: boolean } = {}): Promise<ChatSessionView[]> {
-    const [sessionsResponse, workspaceResponse] = await Promise.all([
-      this.api.sessions.list({ rpcId: randomUUID(), payload: {} }),
-      this.api.workspace.list({ rpcId: randomUUID(), payload: {} }),
-    ])
-    const value = unwrapDsh(sessionsResponse)
-    const workspaceValue = unwrapDsh(workspaceResponse)
-    const workspaces = this.visibleWorkspaces(principal, workspaceValue.items)
-    const archivedSessionIds = new Set(workspaceValue.archivedSessionIds)
-    const roots = this.authorizedRoots(principal)
-    const visible: ChatSessionView[] = []
-    for (const session of value.items) {
-      // 默认只列未归档；`archived: true` 时**反过来**只列归档的那批。
-      if (archivedSessionIds.has(session.sessionId) !== (options.archived === true)) continue
-      // 先把绝对 cwd 收进局部变量：下面那句 `continue` 并不能让 TS 窄化 `session.cwd`，
-      // 而 `cwdAbsolute` 与 `matchRoot` 用的必须是同一个值。
-      const absoluteCwd = session.cwd
-      if (absoluteCwd === undefined) continue
-      const match = matchRoot(roots, absoluteCwd)
-      if (match === undefined) continue
-      const workspace = workspaces.find(item => item.rootId === match.root.id && item.path === match.relative)
-      const title = sessionTitle(session)
-      visible.push({
-        id: session.sessionId,
-        rootId: match.root.id,
-        cwd: match.relative,
-        // 会话工作目录的绝对路径，给手机端拼 `@绝对路径` 用（见 ChatSessionView 上的说明）。
-        cwdAbsolute: absoluteCwd,
-        updatedAt: session.updatedAt,
-        running: session.running,
-        blank: session.blank,
-        ...(title === undefined ? {} : { title }),
-        ...(workspace === undefined ? {} : { workspaceId: workspace.id, workspaceTitle: workspace.title }),
-        ...(session.agentPreset === undefined ? {} : { agentPreset: session.agentPreset }),
-        ...(session.parentSessionId === undefined ? {} : { parentSessionId: session.parentSessionId }),
-        ...(session.origin === undefined ? {} : { origin: session.origin }),
-        ...(this.hasPendingApproval(session.sessionId) ? { pendingInteraction: 'approval' as const } : {}),
-      })
+  async listSessions(this: ChatAdapterInternals, principal: Principal, options: { archived?: boolean; cached?: boolean } = {}): Promise<ChatSessionView[]> {
+    const compute = async (): Promise<ChatSessionView[]> => {
+      const [sessionsResponse, workspaceResponse] = await Promise.all([
+        this.api.sessions.list({ rpcId: randomUUID(), payload: {} }),
+        this.api.workspace.list({ rpcId: randomUUID(), payload: {} }),
+      ])
+      const value = unwrapDsh(sessionsResponse)
+      const workspaceValue = unwrapDsh(workspaceResponse)
+      const workspaces = this.visibleWorkspaces(principal, workspaceValue.items)
+      // 按 `rootId + 相对路径` 建索引再查：原来每个会话都 `find` 一遍是 O(会话 × 工作区)，
+      // 1292 个会话时白烧十几万次比较（调查报告里的整改项 B）。
+      const workspaceIndex = new Map<string, (typeof workspaces)[number]>()
+      for (const workspace of workspaces) workspaceIndex.set(`${workspace.rootId}\u0000${workspace.path}`, workspace)
+      const archivedSessionIds = new Set(workspaceValue.archivedSessionIds)
+      const roots = this.authorizedRoots(principal)
+      const visible: ChatSessionView[] = []
+      for (const session of value.items) {
+        // 默认只列未归档；`archived: true` 时**反过来**只列归档的那批。
+        if (archivedSessionIds.has(session.sessionId) !== (options.archived === true)) continue
+        // 先把绝对 cwd 收进局部变量：下面那句 `continue` 并不能让 TS 窄化 `session.cwd`，
+        // 而 `cwdAbsolute` 与 `matchRoot` 用的必须是同一个值。
+        const absoluteCwd = session.cwd
+        if (absoluteCwd === undefined) continue
+        const match = matchRoot(roots, absoluteCwd)
+        if (match === undefined) continue
+        const workspace = workspaceIndex.get(`${match.root.id}\u0000${match.relative}`)
+        const title = sessionTitle(session)
+        visible.push({
+          id: session.sessionId,
+          rootId: match.root.id,
+          cwd: match.relative,
+          // 会话工作目录的绝对路径，给手机端拼 `@绝对路径` 用（见 ChatSessionView 上的说明）。
+          cwdAbsolute: absoluteCwd,
+          updatedAt: session.updatedAt,
+          running: session.running,
+          blank: session.blank,
+          ...(title === undefined ? {} : { title }),
+          ...(workspace === undefined ? {} : { workspaceId: workspace.id, workspaceTitle: workspace.title }),
+          ...(session.agentPreset === undefined ? {} : { agentPreset: session.agentPreset }),
+          ...(session.parentSessionId === undefined ? {} : { parentSessionId: session.parentSessionId }),
+          ...(session.origin === undefined ? {} : { origin: session.origin }),
+          ...(this.hasPendingApproval(session.sessionId) ? { pendingInteraction: 'approval' as const } : {}),
+        })
+      }
+      return visible
     }
-    return visible
+    // 只有调用方明确要「可以陈旧一点」时才走缓存（sessions 帧、宿主预热）。
+    // 鉴权路径（requireSession）默认不吃缓存，保持原有可见性语义。
+    return options.cached === true
+      ? cachedSessions(principal, options.archived === true, compute)
+      : compute()
   },
 
   /**
@@ -221,6 +234,7 @@ export const sessionsMethods = {
       ...(options.agentPreset === undefined ? {} : { agentPreset: options.agentPreset }),
     }
     const value = unwrapDsh(await this.api.sessions.create({ rpcId: randomUUID(), payload }))
+    invalidateSessions(principal)
     return { id: value.sessionId, ...(value.agentPreset === undefined ? {} : { agentPreset: value.agentPreset }) }
   },
 
@@ -241,6 +255,7 @@ export const sessionsMethods = {
       ...(options.agentPreset === undefined ? {} : { agentPreset: options.agentPreset }),
     }
     const value = unwrapDsh(await this.api.sessions.create({ rpcId: randomUUID(), payload }))
+    invalidateSessions(principal)
     return { id: value.sessionId, ...(value.agentPreset === undefined ? {} : { agentPreset: value.agentPreset }) }
   },
 
@@ -265,10 +280,13 @@ export const sessionsMethods = {
     // 本轮只声明、不校验 —— 强制校验会打断已发布客户端的 beforeSeq 分页
     // （它们不认识这个字段，也就谈不上带对版本）。详见 capabilities.ts 的说明。
     const budgeted = applyHistoryBudget(raw)
-    if (options.compact !== true) return { ...budgeted, historyFormatVersion: HISTORY_FORMAT_VERSION }
+    // 助手消息里的图片标记 → 客户端认识的 {type:'image'} 块（assistant-images.ts）。
+    // 放在预算之后：预算按原始字节裁，裁完再换成块，避免图片块的 JSON 体积参与裁剪。
+    const events = await expandAssistantImages(sessionId, budgeted.events)
+    if (options.compact !== true) return { ...budgeted, events, historyFormatVersion: HISTORY_FORMAT_VERSION }
     // 请求式摘要（history-compact-v1，issue #IKXGYV）：先按预算兜底，再做有界摘要。
     // 摘要必然改形状，所以靠 `compact: true` 标记让客户端知道「这批不是全文缓存」。
-    const compacted = compactHistoryEvents(budgeted.events)
+    const compacted = compactHistoryEvents(events)
     return {
       ...budgeted,
       events: compacted.events,
@@ -393,10 +411,12 @@ export const sessionsMethods = {
     await this.requireSession(principal, sessionId)
     const normalized = title.trim()
     if (normalized === '') throw new ApiError(400, 'SESSION_TITLE_INVALID', 'The session title cannot be empty.')
-    return unwrapDsh(await this.api.sessions.rename({
+    const renamed = unwrapDsh(await this.api.sessions.rename({
       rpcId: randomUUID(),
       payload: { sessionId, title: normalized },
     }))
+    invalidateSessions(principal)
+    return renamed
   },
 
   async forkSession(this: ChatAdapterInternals, principal: Principal, sessionId: string, atSeq?: number): Promise<string> {
@@ -408,15 +428,18 @@ export const sessionsMethods = {
     if (!await this.isSessionAuthorized(principal, value.sessionId)) {
       throw new ApiError(403, 'SESSION_FORK_OUTSIDE_ROOT', 'The forked session is outside the authorized roots.')
     }
+    invalidateSessions(principal)
     return value.sessionId
   },
 
   async archiveSession(this: ChatAdapterInternals, principal: Principal, sessionId: string): Promise<string[]> {
     await this.requireSession(principal, sessionId)
-    return unwrapDsh(await this.api.workspace.archiveSession({
+    const archived = unwrapDsh(await this.api.workspace.archiveSession({
       rpcId: randomUUID(),
       payload: { sessionId },
     })).archivedSessionIds
+    invalidateSessions(principal)
+    return archived
   },
 
   /**
@@ -429,18 +452,22 @@ export const sessionsMethods = {
    */
   async pinSession(this: ChatAdapterInternals, principal: Principal, sessionId: string): Promise<string[]> {
     await this.requireSession(principal, sessionId)
-    return unwrapDsh(await this.api.workspace.pinSession({
+    const pinned = unwrapDsh(await this.api.workspace.pinSession({
       rpcId: randomUUID(),
       payload: { sessionId },
     })).pinnedSessionIds
+    invalidateSessions(principal)
+    return pinned
   },
 
   async unpinSession(this: ChatAdapterInternals, principal: Principal, sessionId: string): Promise<string[]> {
     await this.requireSession(principal, sessionId)
-    return unwrapDsh(await this.api.workspace.unpinSession({
+    const pinned = unwrapDsh(await this.api.workspace.unpinSession({
       rpcId: randomUUID(),
       payload: { sessionId },
     })).pinnedSessionIds
+    invalidateSessions(principal)
+    return pinned
   },
 
   /**

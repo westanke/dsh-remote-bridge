@@ -7,6 +7,7 @@
  * `this: ChatAdapterInternals` 参数。改行为改这里，装配在 ../chat-adapter.ts。
  */
 import { normalizePermissionCatalog } from '../dsh-0.2-bridge.ts'
+import { cachedModels, invalidateModels } from './session-cache.ts'
 import { ApiError } from '../errors.ts'
 import { randomUUID } from 'node:crypto'
 import type { Principal } from '../../shared/contracts.ts'
@@ -74,7 +75,10 @@ export const modelsCommandsMethods = {
 
   async models(this: ChatAdapterInternals, principal: Principal, sessionId: string): Promise<SessionModelsView> {
     await this.requireSession(principal, sessionId)
-    return unwrapDsh(await this.api.sessions.models({ rpcId: randomUUID(), payload: { sessionId } }))
+    // 切模型这一个动作里，手机端会连着调这条三四次（打开面板、确认、回读标签）。
+    // `requireSession` 已有 2s 可见性缓存，这里再给清单本身 10s 缓存（整改项 E）。
+    return cachedModels(principal, sessionId, async () =>
+      unwrapDsh(await this.api.sessions.models({ rpcId: randomUUID(), payload: { sessionId } })))
   },
 
   async selectModel(
@@ -93,7 +97,9 @@ export const modelsCommandsMethods = {
       model: selection.model,
       ...(selection.reasoningEffort === undefined ? {} : { reasoningEffort: selection.reasoningEffort }),
     }
-    return unwrapDsh(await this.api.sessions.selectModel({ rpcId: randomUUID(), payload })).selected
+    const selected = unwrapDsh(await this.api.sessions.selectModel({ rpcId: randomUUID(), payload })).selected
+    invalidateModels(principal, sessionId)
+    return selected
   },
 
   async listCommands(this: ChatAdapterInternals, principal: Principal, sessionId: string): Promise<CommandDescriptorView[]> {
