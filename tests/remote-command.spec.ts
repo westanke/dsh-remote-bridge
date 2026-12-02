@@ -24,6 +24,38 @@ import type { CandidateScope } from '../src/host/config-text.ts'
 import { DEFAULT_DEVICE_SCOPES } from '../src/shared/contracts.ts'
 import type { RemoteOperationView, RouterOptions } from '../src/host/router.ts'
 
+/**
+ * 钉死「这台机器有哪些网卡」，让用例不再取决于跑它的机器。
+ *
+ * 为什么必须钉：走「已经开着」分支时地址是 `candidateUrlsFor` 现算的，而
+ * `candidateUrlsFor` 会枚举**本机真实网卡**（`config-text.ts` 的 `detectEndpoints`），
+ * 再用 `allowsAddress` 按监听地址过滤 —— 监听地址写死 `192.168.1.126` 时，
+ * 只有恰好有这张网卡的机器才留得下候选。本机有（eno1），GitHub runner 没有
+ * （runner 的网卡是 `10.x`），于是 `requireUrls` 抛
+ * 「按「全部地址」筛完没有可用地址」—— 这条用例自 2026-11-28 起在 CI 上一直是红的，
+ * 本地却是绿的（见 `docs/project/PITFALLS.md` §测试依赖真实网卡地址）。
+ *
+ * 这里给一台假机器（只有一张 `192.168.1.126`）：绑定语义照旧要验，但与宿主无关。
+ */
+const fakeNetworkInterfaces = vi.hoisted(() => {
+  const eth0: import('node:os').NetworkInterfaceInfo[] = [
+    {
+      address: '192.168.1.126',
+      netmask: '255.255.255.0',
+      mac: '00:11:22:33:44:55',
+      internal: false,
+      cidr: '192.168.1.126/24',
+      family: 'IPv4',
+    },
+  ]
+  return { eth0 }
+})
+
+vi.mock('node:os', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:os')>()
+  return { ...actual, networkInterfaces: () => fakeNetworkInterfaces }
+})
+
 const CODE = '12345-67890'
 
 function result(overrides: Partial<RemoteCommandResult> = {}): RemoteCommandResult {

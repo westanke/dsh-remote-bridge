@@ -376,6 +376,7 @@ minor、`openapi.yaml` 里 `deprecated` 已存在至少一个 minor、`dsh-Chat`
 - `协议里的 row 不保证横排`
 - `command 效果在非会话入口不执行`
 - `内置根的登记只在 apply 期间读得到注册表`
+- `测试依赖真实网卡地址`
 
 > 新坑位：名字加进上面清单 + 原文写进 `PITFALLS.md` 并补 `### 同名` 锚点。
 
