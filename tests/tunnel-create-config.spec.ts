@@ -13,6 +13,7 @@ import { FileService } from '../src/host/file-service.ts'
 import { ApiRouter } from '../src/host/router.ts'
 import { RemoteApiServer } from '../src/host/server.ts'
 import type { TunnelActivity, TunnelPublicState } from '../src/host/cloudflared.ts'
+import { cloudflaredBinaryName } from '../src/host/cloudflared.ts'
 import { TestCleanup } from './test-cleanup.ts'
 
 /**
@@ -97,7 +98,9 @@ async function startHarness(
   const binDir = path.join(base, 'bin')
   await mkdir(binDir, { recursive: true })
   // 占位「已下载」二进制：ensureCloudflared 命中 isFile 复用分支，不触发任何网络。
-  await writeFile(path.join(binDir, 'cloudflared'), '#!/bin/sh\nexit 0\n')
+  // 文件名必须跟生产口径走（`cloudflaredBinaryName()`：Windows 是 `cloudflared.exe`），
+  // 否则 Windows 上占位不被识别 → 真去下载 → 502 TUNNEL_DOWNLOAD_FAILED。
+  await writeFile(path.join(binDir, cloudflaredBinaryName()), '#!/bin/sh\nexit 0\n')
 
   const stateDir = path.join(base, 'state')
   const database = cleanup.db(new WorkspaceDatabase(stateDir))

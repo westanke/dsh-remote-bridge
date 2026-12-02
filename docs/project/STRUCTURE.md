@@ -185,6 +185,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | 文件与路径 | `file-service`、`path-policy`、`root-resolver`、`builtin-root`、`builtin-root-real`、`builtin-coexist` |
 | 图片交接 | `image-handoff`、`client-handoff` |
 | 事件与预算 | `history-budget`、`interaction-replay`、`session-snapshot`、`deliverables`、`wire-json` |
+| 帧形状与契约对拍 | `frame-fixtures`（三端对拍 golden fixtures：词表机检 + 活体集比对；路径与行尾两处平台口径见 `PITFALLS.md` §CI 矩阵上的跨平台路径规范化假失败） |
 | 运维脚本与配置 | `config-text`、`listener-config`、`plugin-inventory`、`cloudflared`、`host-service-probe`、`app-qr`、`i18n`、`styles` |
 | 发版与推送链路 | `release-tag-push`（跑真的 `scripts/push-all.sh`，远端用本地 bare 仓库冒充；钉住「tag 推送是发版脚本的义务」这条，issue #25） |
 | 数据迁移演练 | `migration-drill`、`purge-drill` |

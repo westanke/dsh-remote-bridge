@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { existsSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { writeFromDeb } from '../src/host/cloudflared.ts'
+import { cloudflaredBinaryName, writeFromDeb } from '../src/host/cloudflared.ts'
 
 /**
  * writeFromDeb 并发安全（#11）。
@@ -76,13 +76,18 @@ async function scratch(): Promise<string> {
 
 afterEach(async () => {
   while (gate.pending() > 0) gate.release()
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })))
+  // maxRetries：Windows 上解包还在收尾时文件仍被占用，直接 rm 会报
+  // ENOTEMPTY: directory not empty（这是环境竞态，不是功能问题）。
+  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })))
 })
 
 describe('writeFromDeb 并发安全（#11）', () => {
   it('concurrent calls with the same pid do not delete each other\'s deb (regression: 读取归档失败)', async () => {
     const dataDir = await scratch()
     const deb = Buffer.from('fake deb bytes; unpacking is mocked')
+    // 落盘名跟着生产口径走：Windows 是 `cloudflared.exe`（`cloudflaredBinaryName()`），
+    // 写死 'cloudflared' 会让 Windows 上的断言必红。
+    const binaryName = cloudflaredBinaryName()
 
     // A 先进解包（被 gate 挂住），B 随后也进解包 —— 锁死真实事故的交错。
     const a = writeFromDeb(dataDir, deb, 'http://host:test/mini.deb')
@@ -94,26 +99,27 @@ describe('writeFromDeb 并发安全（#11）', () => {
     // 旧实现下 A 的 deb 与 B 同名，早被 B 的 writeFile 覆盖、finally rm 删走。
     gate.release() // B
     const bOut = await b
-    expect(bOut).toBe(path.join(dataDir, 'cloudflared'))
+    expect(bOut).toBe(path.join(dataDir, binaryName))
     gate.release() // A
     const aOut = await a
-    expect(aOut).toBe(path.join(dataDir, 'cloudflared'))
+    expect(aOut).toBe(path.join(dataDir, binaryName))
 
-    const bin = await readFile(path.join(dataDir, 'cloudflared'), 'utf8')
+    const bin = await readFile(path.join(dataDir, binaryName), 'utf8')
     expect(bin).toContain('fake-cloudflared')
     // 无临时文件残留。
     const names = await readdir(dataDir)
-    expect(names).toEqual(['cloudflared'])
+    expect(names).toEqual([binaryName])
   })
 
   it('serial call still works (smoke: mock unpacks and binary lands)', async () => {
     const dataDir = await scratch()
     const deb = Buffer.from('fake deb bytes; unpacking is mocked')
+    const binaryName = cloudflaredBinaryName()
     const p = writeFromDeb(dataDir, deb, 'http://host:test/mini.deb')
     await vi.waitFor(() => expect(gate.pending()).toBe(1))
     gate.release()
-    await expect(p).resolves.toBe(path.join(dataDir, 'cloudflared'))
-    const bin = await readFile(path.join(dataDir, 'cloudflared'), 'utf8')
+    await expect(p).resolves.toBe(path.join(dataDir, binaryName))
+    const bin = await readFile(path.join(dataDir, binaryName), 'utf8')
     expect(bin).toContain('fake-cloudflared')
   })
 })

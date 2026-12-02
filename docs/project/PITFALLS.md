@@ -707,8 +707,9 @@ TMPDIR="$LINK_PARENT/link" npm run test -- tests/mobile-gateway-ws.spec.ts
 activeProject = await realpath(project)   // 而不是 activeProject = project
 ```
 
-对齐既有约定：`tests/chat-adapter.spec.ts` 与 `tests/http-api.spec.ts` 早已在夹具里 realpath，
-`mobile-gateway-ws.spec.ts` 是漏做的那一个。
+对齐既有约定：`tests/chat-adapter.spec.ts` 与 `tests/http-api.spec.ts` 早已在夹具里 realpath。
+漏做的有两个：`mobile-gateway-ws.spec.ts`（会话列表那批）与 `tests/frame-fixtures.spec.ts`
+（活体集比对，2026-12-02 补上）。
 
 **铁律**：
 - 夹具的路径口径必须与产品代码的规范化口径**一致** —— 产品那边 `canonicalRoot` 已经 realpath 了，
@@ -719,7 +720,8 @@ activeProject = await realpath(project)   // 而不是 activeProject = project
 
 **回归**：`tests/mobile-gateway-ws.spec.ts`（62 用例，覆盖会话列表 / fork / question-cancel /
 approval replay / subscribe / 各类 options / host snapshot / agent-team / subagents /
-todos / goal / session-stats / 分块上传 / file-resolve）。
+todos / goal / session-stats / 分块上传 / file-resolve）；`tests/frame-fixtures.spec.ts`
+（活体集比对着色 workspaces 一条，路径口径同上）。
 
 **CI 矩阵**（`.github/workflows/ci.yml`）：`os: [ubuntu-latest, windows-latest, macos-latest]`
 × `node: [22.19.0, 24]` —— 所以 macos 与 windows 的 core 与 profile-install 都会跑到，
@@ -1802,3 +1804,81 @@ App 里看得到候选、连哪条都超时。
 
 **回归锚**：`tests/remote-command.spec.ts` › `via 参数进审计：面板点出来的动作能认得出（issue #7）`
 （该 spec 已 mock `node:os`；改动假网卡地址即可让断言按预期失败）。
+
+---
+
+### 测试占位文件名必须跟生产口径走
+
+**症状**：CI 上 `core (windows-latest, …)` 与 `profile-install (windows-latest, …)` 稳定红，
+ubuntu / macOS 全绿（本机 Linux 也全绿）。两类断言：
+
+```text
+expected 'C:\...\dsh-cloudflared-race-71aRom\cloudflared' to be 'C:\...\dsh-cloudflared-race-71aRom\cloudflared.exe'
+AssertionError: expected 502 to be 201
+ApiError: Failed to download or unpack cloudflared. Check the network and retry, or set CLOUDFLARED_MIRROR.
+```
+
+**根因**：生产侧落盘名是**按平台算**的 —— `cloudflaredBinaryName()`
+（`src/host/cloudflared.ts:203-206`）在 win32 上返回 `cloudflared.exe`，其余平台是裸
+`cloudflared`。而两处测试把名字**写死**了：
+
+- `tests/cloudflared-deb-race.spec.ts` 的 mock 解包产物写死 `path.join(binDir, 'cloudflared')`，
+  断言也写死同一个字面量 —— 期望值与实际值只差一个 `.exe`，永远不可能相等。
+- `tests/tunnel-create-config.spec.ts` 的占位二进制写死 `path.join(binDir, 'cloudflared')`，
+  而生产 `ensureCloudflared()` → `findExistingCloudflared()` 只查
+  `path.join(dataDir, cloudflaredBinaryName())` —— Windows 上占位文件**不被识别**，
+  于是真去下载 cloudflared，下载在 Windows 上必然失败（`dpkg-deb` 只在 Linux 有，
+  tar 兜底又只给 Linux 候选）→ 502 `TUNNEL_DOWNLOAD_FAILED` → 10 条用例连坐。
+
+**现在怎么办**：测试里凡是造「生产会去认的文件名」，一律**调生产那个函数**取名，不要重写一遍：
+
+```ts
+import { cloudflaredBinaryName } from '../src/host/cloudflared.ts'
+const binaryName = cloudflaredBinaryName()
+await writeFile(path.join(binDir, binaryName), '#!/bin/sh\nexit 0\n')
+```
+
+落盘名、断言期望值、目录清单断言三处都用同一个 `binaryName`。别用「Linux 上的名字」
+推 Windows 上的名字 —— 平台差异是这类文件名的常态。
+
+**回归锚**：`tests/cloudflared-deb-race.spec.ts` › `解包出来的二进制落盘名与平台一致`；
+`tests/tunnel-create-config.spec.ts` › `POST /manage/cloudflare/create`（占位二进制被生产认出来，
+不再走下载路径）。
+
+---
+
+### 源码文本机检不能依赖 LF 行尾
+
+**症状**：CI 上 `core (windows-latest, …)` 红，ubuntu / macOS 全绿（本机 Linux 也全绿）。
+失败断言是机检自己抛的：
+
+```text
+AssertionError: ws-protocol.ts 里找不到 ServerFrameKind: expected null not to be null
+```
+
+**根因**：机检要读**源码文本**再按正则抠出类型定义，正则里写着 `\n\n`：
+
+```ts
+new RegExp(`export type ${typeName} =([\\s\\S]*?)\\n\\n`)
+```
+
+Windows 上 git 按 `core.autocrlf` 检出成 **CRLF**，源码里没有 `\n\n`（只有 `\r\n\r\n`），
+正则匹配不上 → 机检报「找不到这个类型」。**仓库 `.gitattributes` 只写了 `* text=auto`**，
+没有对 `.ts` 强制 LF，所以行尾归一没人负责 —— 读源码文本的测试必须自己兜。
+
+注意区分两种读法：`indexOf('export type X =')` + `slice` 的写法**不依赖行尾**
+（`tests/mobile-frame-contract.spec.ts` 就是这么写的，所以它在 Windows 上一直是绿的），
+只有把 `\n\n` 当分隔符的写法才会踩这条。
+
+**现在怎么办**：读源码文本后**先归一行尾**再上正则：
+
+```ts
+const protocol = readFileSync(new URL('../src/host/ws-protocol.ts', import.meta.url), 'utf8')
+  .replace(/\r\n/g, '\n')
+```
+
+别指望 checkout 配置（`.gitattributes` / `core.autocrlf`）替你解决 —— 那是仓库级决定，
+改它会影响所有人的检出行为；测试自己归一才是局部、可控的做法。
+
+**回归锚**：`tests/frame-fixtures.spec.ts` › `服务端帧类型词表与 AsyncAPI 对得上`
+（把 `src/host/ws-protocol.ts` 整文件转成 CRLF 后该用例仍应通过）。

@@ -15,7 +15,7 @@
  * 重新生成活体 fixture：`UPDATE_FRAME_FIXTURES=1 node node_modules/vitest/vitest.mjs run tests/frame-fixtures.spec.ts`
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { mkdir, mkdtemp } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -115,9 +115,19 @@ async function startHarness(): Promise<{ database: WorkspaceDatabase; rootId: st
   const base = cleanup.dir(await mkdtemp(path.join(os.tmpdir(), 'daw-fixtures-')))
   const project = path.join(base, 'project')
   await mkdir(project)
-  activeProject = project
+  // **必须用 realpath 后的路径**：生产侧 `database.addRoot` 走 `canonicalRoot()`
+  // （`src/host/path-policy.ts`）存的是 realpath 解析后的路径，而假内核报的
+  // `workspace.path` / `session.cwd` 是这里自己拼的原始路径。两者一旦不是同一个
+  // 字面量，`matchRoot`（`src/host/chat-contracts.ts`）的 `path.relative` 就落空，
+  // 工作区被过滤成空数组 —— 活体集比对报「帧形状漂移：workspaces」。
+  //
+  // macOS 必炸：`os.tmpdir()` 落在 `/var/folders/…`，而 `/var` 是指向 `/private/var`
+  // 的符号链接 → realpath 后前缀变了。Windows 同理（8.3 短路径 `RUNNER~1`）。
+  // 本机 `/tmp` 是真目录，所以只有 macOS / Windows 的 CI 红。
+  const canonicalProject = await realpath(project)
+  activeProject = canonicalProject
   const database = cleanup.db(new WorkspaceDatabase(path.join(base, 'state')))
-  const root = await database.addRoot(project, 'Project')
+  const root = await database.addRoot(canonicalProject, 'Project')
   const events = new WorkspaceEventBus()
   const auth = new AuthService(database)
   const files = new FileService(database, event => events.emit(event))
@@ -198,7 +208,11 @@ const LIVE_SERVER_KINDS: ReadonlyArray<{ kind: string; send: Record<string, unkn
 
 describe('golden fixtures：三端对拍基线（issue #IKXGYU）', () => {
   it('ServerFrameKind / ClientFrameType 词表与 asyncapi enum 一致（防漂移机检）', () => {
+    // **先统一行尾再解析**：Windows checkout 成 CRLF，而下面的正则靠 `\n\n` 断块，
+    // CRLF 下匹配不到 → 报「ws-protocol.ts 里找不到 ServerFrameKind」。
+    // （仓库 `.gitattributes` 只有 `* text=auto`，没对 `.ts` 强制 LF。）
     const protocol = readFileSync(new URL('../src/host/ws-protocol.ts', import.meta.url), 'utf8')
+      .replace(/\r\n/g, '\n')
     const extract = (typeName: string): string[] => {
       const block = protocol.match(new RegExp(`export type ${typeName} =([\\s\\S]*?)\\n\\n`))
       expect(block, `ws-protocol.ts 里找不到 ${typeName}`).not.toBeNull()
