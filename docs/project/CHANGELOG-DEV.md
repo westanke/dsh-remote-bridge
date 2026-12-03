@@ -29,6 +29,19 @@
 **测试**：`tests/ws-image-transfer.spec.ts`（11 例：零膨胀、会话归属不可绕过、scope 门、
 SHA-256 校验、offset 连续、跨连接不可接手、显式回落、非法媒体类型/size、下载二进制副本与 offset）。
 
+### 文档 · 客户端接入缺口清单（2026-12-03）
+
+新增 `docs/project/CLIENT-GAP-INVENTORY.md`：把「桥已提供、dsh-Chat 未消费」的帧与能力位
+逐条对齐（118 个客户端帧 / 128 个服务端 kind / 54 个能力位），并给接入顺序。
+
+- 真缺口 6 项（桥主动推送、客户端无处理分支：`approval-resolved` / `goal-updated` /
+  `turn-outline-updated` / `subscribed` / `file-upload-chunk-accepted` / `file-download-chunk`）；
+- 白捡能力位 22 项（帧客户端已在发，只是没做 `hasCapability` 判断）；
+- 整组空白 6 组（设备工具 / 插件管理 / 工作区变更 / 图片二进制 / 定时任务 / 语音）；
+- 客户端缺的三样基础设施：二进制 WS 帧、`X-DSH-Channel` 头、`dshrb-v1` 子协议。
+
+口径可复算（附录 C 给了命令）；鸿蒙侧无客户端源码，已注明。
+
 ## 未发布 · 消息流的二进制分帧与压缩阈值下调（2026-12-03）
 
 - **消息增量走二进制（帧类型 3）**：载荷自包含（`sessionId\0kind\0index\0turn\0step\0正文`），
