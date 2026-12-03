@@ -801,6 +801,7 @@ DSH 的 `assistant/chunk` 不直接泄漏为私有 wire。插件将文本和思�
 - `chat.tool.call`：`{callId, name, arguments, turn, step}` —— 工具开始执行（参数已定稿）。按 `callId` 去重，同 id 的后到帧覆盖 preparing/running 态。
 - `chat.tool.result`：`{turn, step, message, error?}` —— `message` 是持久化工具消息（`role:'tool'`、`toolCallId`、`isError`、`content[{type,text}]`）；`error.code` 是内核侧失败分类（`TOOL_OUTCOME_UNKNOWN` / `TOOL_NOT_STARTED` / `ASK_CANCELLED` 等，**不是桥的枚举**，客户端按已知值出「失败/已取消」态、未知值降级为失败）。exit code 不是协议字段：官方客户端从结果文本尾部的 `[exit code: N]` / `[killed by signal: X]` 标记解析。
 - `chat.message.delta` 的 `kind` 扩展：`tool-call`（参数流式生成中，官方 preparing 态，`callId`/`name`/`argumentsDelta` 宽容透传）与 `tool-call-end`（block-end 参数定稿边界）。**老客户端必须忽略未知 kind**，不得当文本渲染。
+- `chat.message.delta` 的 `binaryCopied` 标记（2026-12-03）：文本增量会**同时**走二进制块（`binary-framing-v1`，`BINARY_KIND_DELTA`）与文本事件两条路。凡已发过二进制副本的那条文本事件，`data` 里多一个 `binaryCopied: true`。客户端见到它就**丢弃这一份**（正文已经在二进制块里），否则同一段正文会渲染两遍（真机实测 `ok` → `okok`）。不认这个字段的老客户端照旧按 `text` 渲染，行为不变；只收文本的客户端也可以完全忽略二进制块。
 
 ### 哪条 `chat.message.committed` 才是「回答写完了」（`hasReplyContent`）
 

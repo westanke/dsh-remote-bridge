@@ -163,10 +163,18 @@ export class MobileEventBridge<TConn> {
           const latest = this.filters.get(conn)
           if (latest !== undefined && !latest(event)) return
           // 消息增量（2026-12-03）：走二进制帧时**同时**投递裸字节块；
-          // 文本事件照旧投递 —— 客户端按需取其一，两条路径不互相依赖。
+          // 文本事件照旧投递 —— 两条路径互不依赖，老客户端只认文本也能收到。
+          //
+          // 但两条都投递会让「两条都接」的客户端把同一段正文渲染两遍
+          // （2026-12-03 真机实测：`ok` 显示成 `okok`）。所以在已发二进制副本的
+          // 那条文本事件上打 `data.binaryCopied: true`：客户端见到它就可以
+          // **确定性丢弃**这一份，不必再靠「见过二进制增量」的启发式去猜。
+          // 字段是纯增量，不认它的老客户端照旧处理 text/其它字段，行为不变。
           const binary = this.binaryPayload(event)
           if (binary !== undefined && this.deliverBinary !== undefined) {
             this.deliverBinary(conn, binary)
+            this.deliver(conn, { ...event, data: { ...(event.data ?? {}), binaryCopied: true } })
+            return
           }
           this.deliver(conn, event)
         })

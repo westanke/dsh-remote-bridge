@@ -39,6 +39,42 @@ describe('消息增量的二进制投递', () => {
     expect(delta?.index).toBe(2)
   })
 
+  it('已发二进制副本的文本事件带 binaryCopied 标记（客户端可确定性丢弃）', async () => {
+    const bus = new WorkspaceEventBus()
+    const events: Array<{ type: string; data: Record<string, unknown> }> = []
+    const bins: Buffer[] = []
+    const b = new MobileEventBridge<number>(bus, async () => true, (_c, e) => {
+      events.push({ type: e.type, data: e.data as Record<string, unknown> })
+    }, (_c, p) => { bins.push(p) })
+    b.attach(1, principal)
+    bus.emit({
+      id: 'e6', type: 'chat.message.delta', time: 1,
+      data: { sessionId: 'sess-1', kind: 'text', text: 'ok', index: 0, turn: 1, step: 1 },
+    })
+    await new Promise(r => setTimeout(r, 5))
+    expect(bins.length).toBe(1)
+    expect(events.length).toBe(1)
+    expect(events[0]?.data['binaryCopied']).toBe(true)
+    // 正文本身照旧在事件里（老客户端不认标记也能正常渲染）
+    expect(events[0]?.data['text']).toBe('ok')
+  })
+
+  it('reasoning 增量没有二进制副本，因此不带 binaryCopied 标记', async () => {
+    const bus = new WorkspaceEventBus()
+    const events: Array<Record<string, unknown>> = []
+    const b = new MobileEventBridge<number>(bus, async () => true, (_c, e) => {
+      events.push(e.data as Record<string, unknown>)
+    }, () => {})
+    b.attach(1, principal)
+    bus.emit({
+      id: 'e7', type: 'chat.message.delta', time: 1,
+      data: { sessionId: 'sess-1', kind: 'reasoning', text: 'x', index: 0, turn: 1, step: 1 },
+    })
+    await new Promise(r => setTimeout(r, 5))
+    expect(events.length).toBe(1)
+    expect(events[0]?.['binaryCopied']).toBeUndefined()
+  })
+
   it('非增量事件不产生二进制块（审批卡片、投影快照不该走二进制）', async () => {
     const bus = new WorkspaceEventBus()
     const bins: Buffer[] = []
