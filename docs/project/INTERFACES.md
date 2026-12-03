@@ -795,6 +795,10 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export function encodeBinaryChunk` | `src/host/binary-framing.ts` | function（二进制块编码） |
 | `export function decodeBinaryChunk` | `src/host/binary-framing.ts` | function（二进制块解码 + 坏头拒绝） |
 | `export class BinarySequence` | `src/host/binary-framing.ts` | class（每连接单调序号发号器） |
+| `export const BINARY_KIND_DELTA` | `src/host/binary-framing.ts` | const（帧类型 3：消息增量） |
+| `export interface DeltaMeta` | `src/host/binary-framing.ts` | interface（会话标识 / 增量种类 / 序号 / 轮次 / 步） |
+| `export function encodeBinaryDelta` | `src/host/binary-framing.ts` | function（消息增量的二进制块编码） |
+| `export function decodeBinaryDelta` | `src/host/binary-framing.ts` | function（消息增量的二进制块解码） |
 | `export class MobileEventBridge` | `src/host/ws-event-bridge.ts` | class（attach/detach/setFilter/clearFilter，连接级订阅白名单） |
 | `export function makeEventAuthorizer` | `src/host/ws-event-bridge.ts` | function |
 | `export function makeSessionFilter` | `src/host/ws-event-bridge.ts` | function（subscribe 会话白名单谓词） |

@@ -2,12 +2,15 @@ import { createHash, randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
   BINARY_HEADER_BYTES,
+  BINARY_KIND_DELTA,
   BINARY_KIND_DOWNLOAD,
   BINARY_KIND_UPLOAD,
   BINARY_MAGIC,
   BinarySequence,
   decodeBinaryChunk,
+  decodeBinaryDelta,
   encodeBinaryChunk,
+  encodeBinaryDelta,
   newBinaryTransferId,
 } from '../src/host/binary-framing.ts'
 
@@ -158,5 +161,67 @@ describe('二进制分帧：与文本路径互不干扰', () => {
   it('二进制 id 与 transfer id 同一形状（都是 UUID 字符串）', () => {
     expect(randomUUID()).toHaveLength(36)
     expect(newBinaryTransferId()).toHaveLength(36)
+  })
+})
+
+/**
+ * 消息增量的二进制块（2026-12-03）。
+ *
+ * 这是「消息流也能走二进制」的落点：一条块 = 一条完整增量，
+ * 客户端不用再解一遍 JSON 才能拼出一条消息。
+ */
+describe('消息增量的二进制块', () => {
+  const meta = { sessionId: 'sess-1', kind: 'text', index: 3, turn: 12, step: 34 }
+
+  it('编码后再解码，元信息与正文完全一致', () => {
+    const raw = encodeBinaryDelta(meta, '答'.repeat(20), { sequence: 7 })
+    const decoded = decodeBinaryChunk(raw)
+    expect(decoded.ok).toBe(true)
+    if (!decoded.ok) return
+    expect(decoded.chunk.header.kind).toBe(BINARY_KIND_DELTA)
+    expect(decoded.chunk.header.sequence).toBe(7)
+    const delta = decodeBinaryDelta(decoded.chunk.payload)
+    expect(delta).not.toBeNull()
+    expect(delta?.sessionId).toBe('sess-1')
+    expect(delta?.index).toBe(3)
+    expect(delta?.turn).toBe(12)
+    expect(delta?.step).toBe(34)
+    expect(delta?.text).toBe('答'.repeat(20))
+  })
+
+  it('会话标识不是 UUID 也能装下（帧头 id 是 UUID，放不下就放载荷里）', () => {
+    const raw = encodeBinaryDelta({ ...meta, sessionId: 'weird-session-id-中文' }, 'x', { sequence: 1 })
+    const decoded = decodeBinaryChunk(raw)
+    expect(decoded.ok).toBe(true)
+    if (!decoded.ok) return
+    expect(decodeBinaryDelta(decoded.chunk.payload)?.sessionId).toBe('weird-session-id-中文')
+  })
+
+  it('正文含 NUL 也能往返（NUL 只作分隔符，出现在正文里也不丢）', () => {
+    const raw = encodeBinaryDelta(meta, 'a b', { sequence: 1 })
+    const decoded = decodeBinaryChunk(raw)
+    expect(decoded.ok).toBe(true)
+    if (!decoded.ok) return
+    expect(decodeBinaryDelta(decoded.chunk.payload)?.text).toBe('a b')
+  })
+
+  it('字段不足的载荷解不出（坏载荷一律当坏帧）', () => {
+    expect(decodeBinaryDelta(Buffer.from('a b', 'utf8'))).toBeNull()
+    expect(decodeBinaryDelta(Buffer.from('a b c', 'utf8'))).toBeNull()
+  })
+
+  it('二进制块比同内容的 JSON 文本帧小（这是做这件事的全部理由）', () => {
+    const text = '答'.repeat(200)
+    const raw = encodeBinaryDelta(meta, text, { sequence: 1 })
+    const json = JSON.stringify({
+      kind: 'event',
+      data: {
+        id: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
+        type: 'chat.message.delta',
+        time: 1767234567890,
+        data: { sessionId: 'sess-1', kind: 'text', text, index: 3, turn: 12, step: 34 },
+      },
+    })
+    expect(raw.length).toBeLessThan(Buffer.byteLength(json, 'utf8'))
   })
 })

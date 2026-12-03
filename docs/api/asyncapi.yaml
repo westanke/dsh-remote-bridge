@@ -142,7 +142,7 @@ channels:
       | --- | --- | --- |
       | 0 | 4 | magic `DSHB` |
       | 4 | 1 | version (`1`) |
-      | 5 | 1 | kind (`1` = upload chunk, `2` = download chunk) |
+      | 5 | 1 | kind (`1` = upload chunk, `2` = download chunk, `3` = message delta) |
       | 6 | 1 | flags (`0`) |
       | 7 | 1 | reserved (`0`) |
       | 8 | 8 | sequence (big-endian, per connection, strictly increasing) |
@@ -160,6 +160,27 @@ channels:
       transfer state, one SHA-256 check and one offset rule, so a client may mix
       them within a single transfer.
 
+      **Message deltas travel in binary frames too (kind `3`, 2026-12-03).** The
+      payload is self-contained:
+
+      ```
+      sessionId \0 kind \0 index \0 turn \0 step \0 text
+      ```
+
+      Five NUL-separated fields followed by the raw text; the text is taken by
+      length, so a NUL inside the text is harmless. One binary frame carries one
+      complete `chat.message.delta` — it is not a fragment of the text frame.
+
+      - Only `kind === 'text'` deltas are converted; `reasoning` and `tool-call`
+        deltas are not (different visibility rules, negligible size win).
+      - **Both paths are sent in parallel**: the text frame stays authoritative
+        for clients that ignore binary frames; the binary frame is a copy whose
+        loss does not affect correctness.
+      - The session id does **not** live in the 16-byte header `id` (that field
+        is a UUID for file transfers); it is the first payload field.
+      - Binary deltas bypass the 512-deep backpressure queue (they are droppable
+        copies, not the authoritative channel).
+      
       ## Kernel-call plane (sub-protocol `dshrb-v1` only)
 
       Four frames belong to the new generic kernel-call plane added in issue #26

@@ -82,7 +82,22 @@ export const PROTOCOL_AUTH_PREFIX = 'dsh-auth.'
  * 只在**客户端主动提出**时才生效（RFC 7692 的协商），不支持压缩的老客户端行为完全不变。
  */
 export const WS_PERMESSAGE_DEFLATE = {
-  threshold: 1024,
+  /**
+   * 压缩阈值（字节）：2026-12-03 从 1024 降到 256。
+   *
+   * 为什么降：消息流的一帧增量只有**几百字节**（实测 40 字正文约 167 B 固定开销），
+   * 原来的 1024 阈值等于**每帧都不压** —— 压缩这条最大的流量路径根本没生效。
+   * 256 能覆盖绝大多数增量帧，单帧 deflate 约 1.5–2×。
+   *
+   * 为什么不是 0（全都压）：握手/ack 那种几十字节的小帧压了反而更慢
+   * （要付 deflate 的启动成本），256 是个保守的分界。
+   *
+   * 注意：这**不替代**二进制帧 —— deflate 有两个天花板：
+   * ①`noContextTakeover` 让每帧独立压，拿不到跨帧字典（一段回复里的重复词压不下去）；
+   * ②压缩比再高也改变不了「每帧都要带 JSON 固定开销」这件事。
+   * 二进制帧（binary-framing-v1）解决的是后者，deflate 解决的是前者，两条并存。
+   */
+  threshold: 256,
   serverNoContextTakeover: true,
   clientNoContextTakeover: true,
 } as const

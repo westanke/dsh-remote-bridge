@@ -449,6 +449,11 @@ export class MobileGatewayWsHandler {
         // tool/code-dispatch 三类事件注入持久附件引用，字节走既有 attachment 帧。
         this.sendFrame(conn, { kind: 'event', data: applyToolImages(event) })
       },
+      // 消息增量的二进制副本（2026-12-03）：文本事件照旧发，二进制帧并行发。
+      // 客户端按能力位 binary-framing-v1 决定收不收 —— 两条路径互不依赖。
+      (conn, payload) => {
+        this.sendDeltaBinaryFrame(conn, payload)
+      },
     )
     // 语音处理器在构造期就存在：缺内核服务时也能回结构化 unavailable，服务后到时再 setRemote。
     // audioLimit 按真实帧上限算（issue #10）：SpeechHandler 自带的 64 MiB 默认值
@@ -1207,6 +1212,22 @@ export class MobileGatewayWsHandler {
    * requestId，交给 {@link withRequestIdEcho} 决定要不要塞进 `data`。处理器无需再各自
    * 复制一遍（已手写回显的处理器不受影响 —— 注入规则是「`data` 里已有就不覆盖」）。
    */
+  /**
+   * 发一条二进制帧（2026-12-03）。
+   *
+   * 二进制帧**不进反压队列**：它是消息增量的副本，丢了下一帧就补上；
+   * 文本帧才是客户端状态的权威。直接 `send`（ws 自己按 socket 缓冲），
+   * 不占文本队列的 512 深度。
+   */
+  private sendDeltaBinaryFrame(webSocket: WebSocket, payload: Buffer): void {
+    if (webSocket.readyState !== WebSocket.OPEN) return
+    try {
+      webSocket.send(payload, { binary: true })
+    } catch {
+      // 发送失败不重试：下一帧增量会补上这一段（客户端按 index 拼）。
+    }
+  }
+
   private sendFrame(webSocket: WebSocket, frame: ServerFrame): void {
     const state = this.stateOf(webSocket)
     // error 帧出口统一注入 `retryable`（issue #IKXGYS）：发送点只管给 code，语义查表

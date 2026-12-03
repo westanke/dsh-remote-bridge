@@ -10,7 +10,7 @@
  * ```
  *  0..4   magic      'DSHB'
  *  4      version    1
- *  5      kind       1=上传块 2=下载块
+ *  5      kind       1=上传块 2=下载块 3=消息增量
  *  6      flags      bit0=eof
  *  7      reserved   0
  *  8..16  sequence   每连接单调递增，从 1 开始
@@ -46,6 +46,14 @@ export const BINARY_VERSION = 1
 /** 帧类型。 */
 export const BINARY_KIND_UPLOAD = 1
 export const BINARY_KIND_DOWNLOAD = 2
+/**
+ * 消息增量块（2026-12-03）。
+ *
+ * 载荷是 UTF-8 文本，元信息（会话、轮次、步、块序号、增量类别）走**文本元数据帧**
+ * `chat.message.delta`——与文件路径同一套做法：校验值与老客户端一个口径，
+ * 客户端只换字节的取法。二进制块靠 payload 里的第一行前缀与元数据帧对齐。
+ */
+export const BINARY_KIND_DELTA = 3
 
 /** flags 位。 */
 const BINARY_FLAG_EOF = 0x01
@@ -77,9 +85,92 @@ export interface BinaryChunkHeader {
   offset: number
 }
 
+/**
+ * 消息增量的元信息（与 `chat.message.delta` 的 data 同名字段）。
+ *
+ * 二进制块不带这些字段本身 —— 它们在文本元数据帧里。二进制块只承载**正文字节**，
+ * 客户端按 (sessionId, index) 与元数据帧配对。
+ */
+export interface DeltaMeta {
+  sessionId: string
+  index: number
+  turn: number
+  step: number
+  kind: string
+}
+
 export interface BinaryChunk {
   header: BinaryChunkHeader
   payload: Buffer
+}
+
+/** 消息增量块的载荷前缀分隔符（NUL）。 */
+const DELTA_SEPARATOR = '\u0000'
+
+/**
+ * 编码一个消息增量块（2026-12-03）。
+ *
+ * 载荷布局：`utf8(sessionId) NUL utf8(kind) NUL utf8(index) NUL utf8(turn) NUL utf8(step) NUL utf8(正文)`。
+ *
+ * 为什么这些字段放载荷而不是帧头：帧头的 id 字段是 16 字节原始 UUID，
+ * 而会话标识不保证是 UUID（测试里就是 `sess-1` 这类）。硬塞进帧头要么截断、
+ * 要么把帧头撑成变长 —— 变长帧头会让解码器多一处分支，而载荷前缀任何标识都能装。
+ * 代价是每帧多约 50 字节，仍然远小于 JSON 的固定开销（实测 167 B）。
+ *
+ * **自包含**：一条二进制块就是一条完整的增量，不依赖配套的文本帧 ——
+ * 否则客户端得同时解两种表示才能拼出一条消息，那是把复杂度翻倍。
+ */
+export function encodeBinaryDelta(
+  meta: DeltaMeta,
+  text: string,
+  options: { sequence: number },
+): Buffer {
+  const body = Buffer.from(text, 'utf8')
+  const parts = [meta.sessionId, meta.kind, String(meta.index), String(meta.turn), String(meta.step)]
+  const prefix = Buffer.from(parts.join('\u0000'), 'utf8')
+  const payload = Buffer.concat([prefix, Buffer.from([0]), body])
+  const header = Buffer.alloc(BINARY_HEADER_BYTES)
+  header.write(BINARY_MAGIC, 0, 'ascii')
+  header.writeUInt8(BINARY_VERSION, 4)
+  header.writeUInt8(BINARY_KIND_DELTA, 5)
+  header.writeUInt8(0, 6)
+  header.writeUInt8(0, 7)
+  header.writeBigUInt64BE(BigInt(options.sequence), 8)
+  header.writeUInt32BE(0, 16)
+  header.writeUInt32BE(0, 20)
+  header.writeUInt32BE(payload.length, 24)
+  // size 必须是**载荷**长度（解码器按 帧长 === 头长 + size 校验）。
+  header.writeUInt32BE(payload.length, 28)
+  return Buffer.concat([header, payload])
+}
+
+/**
+ * 解出消息增量块的元信息与正文。
+ *
+ * 载荷里字段数不足（没有 5 个 NUL 分隔的字段）→ 载荷格式不对，
+ * 返回 null 让调用方按坏帧处理。
+ */
+export function decodeBinaryDelta(payload: Buffer): (DeltaMeta & { text: string }) | null {
+  const fields: string[] = []
+  let start = 0
+  let bodyAt = -1
+  for (;;) {
+    const at = payload.indexOf(0, start)
+    if (at < 0) return null
+    fields.push(payload.subarray(start, at).toString('utf8'))
+    start = at + 1
+    if (fields.length === 5) {
+      bodyAt = start
+      break
+    }
+  }
+  if (bodyAt < 0) return null
+  const text = payload.subarray(bodyAt).toString('utf8')
+  const index = Number(fields[2])
+  const turn = Number(fields[3])
+  const step = Number(fields[4])
+  if (!Number.isSafeInteger(index) || !Number.isSafeInteger(turn) || !Number.isSafeInteger(step)) return null
+  return { sessionId: fields[0] ?? '', kind: fields[1] ?? 'text', index, turn, step, text }
 }
 
 /** UUID 字符串（36 字符）→ 16 字节原始 id。 */

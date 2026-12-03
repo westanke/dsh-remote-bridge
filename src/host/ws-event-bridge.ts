@@ -18,6 +18,7 @@ import type { WorkspaceEvent } from '../shared/contracts.ts'
 import type { WorkspaceEventBus } from './event-bus.ts'
 import type { DshChatAdapter } from './chat-adapter.ts'
 import { channelAcceptsEvent, type MobileChannel } from './mobile-channel.ts'
+import { BinarySequence, encodeBinaryDelta } from './binary-framing.ts'
 
 /** 判断一条事件是否允许推给某个主体。 */
 export type EventAuthorizer = (principal: Principal, event: WorkspaceEvent) => Promise<boolean>
@@ -73,12 +74,24 @@ export class MobileEventBridge<TConn> {
   private readonly filters = new Map<TConn, EventFilter>()
   /** 每条连接声明的通道（分信道）：事件按通道分流，见 mobile-channel.ts。 */
   private readonly channels = new Map<TConn, MobileChannel>()
+  /** 二进制增量的序号发号器（进程级单调，客户端用它对序）。 */
+  private readonly binarySequence = new BinarySequence()
+
+  /**
+   * 二进制投递回调（2026-12-03）。
+   *
+   * 消息增量走二进制帧时用它投递裸字节；文本事件照旧走 `deliver`。
+   * 两条路径同时存在：**老客户端只收文本**，新客户端可以两种都收。
+   */
+  private readonly deliverBinary: ((conn: TConn, payload: Buffer) => void) | undefined
 
   constructor(
     bus: WorkspaceEventBus,
     private readonly authorize: EventAuthorizer,
     private readonly deliver: (conn: TConn, event: WorkspaceEvent) => void,
+    binaryDeliver?: (conn: TConn, payload: Buffer) => void,
   ) {
+    this.deliverBinary = binaryDeliver
     this.unsubscribe = bus.subscribe(event => { this.fanOut(event) })
   }
 
@@ -105,6 +118,35 @@ export class MobileEventBridge<TConn> {
     this.channels.delete(conn)
   }
 
+  /**
+   * 把一条事件转成二进制增量块（2026-12-03）。
+   *
+   * 只处理 `chat.message.delta`：它是消息流里唯一的高频帧，也是 JSON 固定开销
+   * 占比最高的那种（实测膨胀 2.4–8×）。其余事件（审批卡片、会话快照、投影）
+   * 频率低、字段多，二进制化不划算。
+   *
+   * 只转 `kind==='text'`：reasoning 与 tool-call 的增量带额外字段（callId/name/
+   * argumentsDelta），客户端要按不同语义处理，收益小而错配风险大。
+   */
+  private binaryPayload(event: WorkspaceEvent): Buffer | undefined {
+    if (this.deliverBinary === undefined) return undefined
+    if (event.type !== 'chat.message.delta') return undefined
+    const data = event.data ?? {}
+    if (data.kind !== 'text') return undefined
+    const sessionId = typeof data.sessionId === 'string' ? data.sessionId : undefined
+    if (sessionId === undefined) return undefined
+    const text = typeof data.text === 'string' ? data.text : undefined
+    if (text === undefined) return undefined
+    const index = typeof data.index === 'number' ? data.index : 0
+    const turn = typeof data.turn === 'number' ? data.turn : 0
+    const step = typeof data.step === 'number' ? data.step : 0
+    return encodeBinaryDelta(
+      { sessionId, kind: 'text', index, turn, step },
+      text,
+      { sequence: this.binarySequence.take() },
+    )
+  }
+
   private fanOut(event: WorkspaceEvent): void {
     for (const [conn, principal] of this.conns) {
       // 分信道：事件按类型分流 —— 会话流事件只发 conversation/legacy，
@@ -120,6 +162,12 @@ export class MobileEventBridge<TConn> {
           // 授权期间连接可能被 unsubscribe：再查一次最新过滤谓词。
           const latest = this.filters.get(conn)
           if (latest !== undefined && !latest(event)) return
+          // 消息增量（2026-12-03）：走二进制帧时**同时**投递裸字节块；
+          // 文本事件照旧投递 —— 客户端按需取其一，两条路径不互相依赖。
+          const binary = this.binaryPayload(event)
+          if (binary !== undefined && this.deliverBinary !== undefined) {
+            this.deliverBinary(conn, binary)
+          }
           this.deliver(conn, event)
         })
         .catch(() => {
