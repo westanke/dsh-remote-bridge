@@ -456,6 +456,8 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     cloudflaredBinDir: path.join(dataDir, 'cloudflared-bin'),
     // 空根时现场补一次工作区根（issue #8）：启动那次可能还没工作区可登记。
     ensureWorkspaceRoot: () => registerBuiltinWorkspaceRoot(ctx, database, workspaceRoots),
+    // 设备工具权限改动后：取消该设备在途的调用并给手机推一帧权限同步（issue IL00L0）。
+    onDeviceToolPermissionsChanged: (deviceId) => { deviceTools?.changed(deviceId) },
     maxUploadBytes,
     imageFallbackDir: imageHandoffDir,
     ...(hostRemote.services === undefined ? {} : { hostRemote: hostRemote.services }),

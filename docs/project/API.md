@@ -220,6 +220,27 @@ REST 调用全部失败。管理面则靠**端口分离**做拓扑级隔离 —�
 客户端在拼 `wss://` connection 时由客户端侧完成升级。Quick Tunnel 地址**临时且会漂移**，
 重建即换新 —— 客户端应用最新的 `url`，不要缓存。
 
+## 设备工具权限（回环管理面）
+
+设备工具（`phone_*`）的**模块级授权**落在 `device_tool_permissions` 表：7 个模块
+（`calendar` / `reminders` / `location` / `photos` / `music` / `health` / `alarms`）各一个布尔。
+
+手机端只能**请求**授权（`device-tools-register` 帧带 `permissionChanges` 补丁），真正
+「谁被允许读哪些手机数据」的裁决权在桌面端 —— 没有这个端点，授权就只能靠手机自己说，
+用户在电脑上没有任何办法收回。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/manage/devices/{deviceId}/permissions` | 请求体 `{ "permissions": { "<模块>": true\|false } }`，**只接受这一个键**；值为「模块 → 布尔」的**补丁**（未列出的模块保持原值）。模块名必须是已知的 7 个之一，未知模块回 `400 BAD_REQUEST`；设备不存在回 `404 NOT_FOUND`。响应 `200 { permissions }`（合并后的完整映射）。**改动立即生效**：在途调用被取消、手机收到一帧 `device-tools-permissions` 权限同步 |
+
+```sh
+curl -X POST http://127.0.0.1:3090/manage/devices/DEVICE_ID/permissions \
+  -H 'Content-Type: application/json' \
+  -d '{"permissions":{"photos":false,"health":true}}'
+```
+
+审计：每次改动写一条 `device.tool-permissions`（含 `deviceId` 与补丁内容），**不落令牌**。
+
 ## 管理文件
 
 > WS 客户端优先用帧：浏览/写/改名/删除/回收站分别是 `file-list`、`file-write`、`file-rename`、
@@ -898,6 +919,7 @@ assistant 消息，只有最后那条含正文。桥此前只送了 `role`，客
 | `schedule-management-v2` | `schedule-list`（宿主级分页）/ `schedule-edit` / `schedule-delete-inactive` | 与 `chat-schedules-v1` 同一条 schedule Remote：**位照发**，缺服务时回 `schedule/unavailable` |
 | `plugin-management-v1` | `plugin-catalog` / `plugin-inspect` / `plugin-install` / `plugin-install-status` / `plugin-install-cancel` / `plugin-remove` / `plugin-update` / `plugin-versions` / `plugin-registries` / `plugin-settings` / `plugin-settings-mutate` / `plugin-bundle-set-enabled` / `plugin-entry-set-enabled` / `plugin-version-exemptions` / `plugin-version-exemption-set` | **固定发位** —— 全部经 `kernel-allowlist.ts` 落到内核 `pluginManager/*`；端点不在内核目录时回结构化错误帧 |
 | `plugin-updates-v1` | `plugin-update-state`（进度推送）/ `plugin-update-result`（两层结果） | **固定发位**；进度只发给发起方 —— 别的连接收不到 |
+| `turn-outline-v1` | `turn-outline-updated` | **位照发** —— 宿主是否加载 `session-turn-outline` 单元由部署决定，客户端靠**有没有收到帧**判断有无内容，不靠能力位 |
 | `speech-input-v1` | 八个语音帧（`speech-catalog` … `speech-cancel`） | 与 `speech-transcription-v1`（REST 对等面）并存：**位照发**，内核没装语音包时 `speech-catalog` 回 `available:false` |
 
 **2026-11-28 新增的位**（会话置顶；只有帧，没有 REST —— 新能力只进 `/ws/mobile`）：
@@ -1091,7 +1113,7 @@ v2.8 新增，**现在是桥的第一协议面**：新能力只在这里落帧�
 | `plugin-detail` | 读某个插件包的详情（issue #26 阶段 7） | `{name, language?, options?}`；响应为同 kind 帧，`data` 为 `{ok:true, value}` 或 `{ok:false, error:{code,message}}`（+ `requestId` 回显）；需 `settings.*` scope |
 | `plugin-install-status` | 查一次安装的进度（`installId` 是 `plugin-install` 返回值里的 id，issue #26 阶段 7） | `{installId}`；响应为同 kind 帧，`data` 为 `{ok:true, value}` 或 `{ok:false, error:{code,message}}`（+ `requestId` 回显）；需 `settings.*` scope |
 | `plugin-remove` | 卸载已安装的插件包（issue #26 阶段 7） | `{name}`；响应为同 kind 帧，`data` 为 `{ok:true, value}` 或 `{ok:false, error:{code,message}}`（+ `requestId` 回显）；需 `settings.*` scope |
-| `plugin-update` | 更新已安装的插件包（可指定版本，issue #26 阶段 7） | `{name, version?, options?}`； **应答 kind 是 `plugin-update-result`**（不是同名）；帧的 `requestId` 会透传给内核 `updateBundle` 的 `options.requestId`，这样内核的 `plugin-manager/update-state` 事件才对得上号 —— 进度帧 `plugin-update-state {requestId, step}` **只发给发起这次更新的那条连接**，`step` ∈ `checking`/`removing`/`installing`/`restoring`；响应为同 kind 帧，`data` 为 `{ok:true, value}` 或 `{ok:false, error:{code,message}}`（+ `requestId` 回显）；需 `settings.*` scope |
+| `plugin-update` | 更新已安装的插件包（可指定版本，issue #26 阶段 7） | `{name, version?, options?}`； **应答 kind 是 `plugin-update-result`**（不是同名）；帧的 `requestId` 会透传给内核 `updateBundle` 的 `options.requestId`，这样内核的 `plugin-manager/update-state` 事件才对得上号 —— 进度帧 `plugin-update-state {requestId, step}` **只发给发起这次更新的那条连接**，`step` ∈ `checking`/`removing`/`installing`/`restoring`；响应为同 kind 帧，`data` 为 `{ok:true, value}` 或 `{ok:false, error:{code,message}}`（+ `requestId` 回显）；需 `settings.*` scope。**两层结果与断线核实语义见下方「插件更新的两层结果与断线核实」** |
 | `plugin-versions` | 列某个插件包已发布的版本（issue #26 阶段 7） | `{name, options?}`；响应为同 kind 帧，`data` 为 `{ok:true, value}` 或 `{ok:false, error:{code,message}}`（+ `requestId` 回显）；需 `settings.*` scope |
 | `plugin-registries` | 列已配置的插件源（issue #26 阶段 7） | `{}`（无参）；响应为同 kind 帧，`data` 为 `{ok:true, value}` 或 `{ok:false, error:{code,message}}`（+ `requestId` 回显）；需 `settings.*` scope |
 | `plugin-install-cancel` | 取消一次插件安装（能力位 `plugin-management-v1`） | `{installId}`；落点 `pluginManager/cancelInstall`（内核 `requestId` 即手机的 `installId`）；回包带 `{status:'cancelled'\|'too-late'\|'not-running'}`；缺 `installId` 回 `BAD_REQUEST`；需 `settings.write` |
@@ -1099,6 +1121,31 @@ v2.8 新增，**现在是桥的第一协议面**：新能力只在这里落帧�
 | `plugin-entry-set-enabled` | 开关一个插件条目（能力位 `plugin-management-v1`） | `{id, enabled}`（`enabled` 必须是布尔）；落点 `pluginManager/setPluginEnabled`；需 `settings.write` |
 | `plugin-settings-mutate` | 改插件设置命名空间（能力位 `plugin-management-v1`） | `{ns, expectedRevision, ops[]}`；`expectedRevision` 是**必填的非负安全整数**（CAS，缺省即拒）；`ops` 为 1–100 个 `{op:'set'\|'unset', path:[…], value?}`；落点是桥既有的命名空间写入路径（不另写一份校验）；缺命名空间写入服务回 `PLUGIN_SETTINGS_UNAVAILABLE`；需 `settings.write` |
 | `plugin-version-exemptions` | 列版本豁免（能力位 `plugin-management-v1`） | 无参；落点 `pluginManager/listVersionExemptions`；需 `settings.read` |
+
+### 插件更新的两层结果与断线核实
+
+`plugin-update` 的结果是**两层**的，别只读外层：
+
+- **外层** `PluginUpdateResult`：`{from, to, step}`，`step` ∈ `check` / `remove` / `install`；
+  另有可选的 `restore: ChangeResult` —— 只在**目标安装失败或被取消、而旧版本已经被移除**时出现，
+  表示「回滚旧版本」的结果。
+- **内层** `ChangeResult`：`{changed, application, stage, target, …}`，
+  `application` ∈ `applied` / `restart-required` / `overridden` / `failed` / `cancelled`。
+  `restart-required` 要提示用户重启 DSH 再重新查目录。
+
+`restore.application === 'failed'` 时 UI 必须**显式**显示「恢复失败」，并给出刷新、
+诊断信息与 Host 日志入口 —— 这不是「更新失败」的一种普通形态，它是**旧版本也没了**。
+
+**断线核实（客户端纪律，服务端没有专门帧）**：
+
+1. 连接中断后**重新请求 `plugin-catalog`**，以目录里的实际版本与错误状态核实结果。
+2. `plugin-install-status` 查的是**安装子任务**，**不代表整个更新与恢复过程完成**。
+3. 客户端必须保留「**结果待核实**」状态：断线**既不能**直接标成成功，**也不能**直接标成失败。
+4. **不要自动再发一次更新** —— 更新可能是幂等的，也可能不是，重发等于赌。
+5. 进度帧的 `restoring` 只表示**开始**恢复，最终以 `restore` 结果或重连后的实际目录为准。
+
+第 3、4 条是**客户端的义务**而不是桥的义务：桥这边已经把该发的都发了（两层结果 +
+进度 + 目录可重查），「断线后怎么办」是 App 侧的状态机。
 | `plugin-version-exemption-set` | 设一条版本豁免（能力位 `plugin-management-v1`） | `{packageVersion, runtimeVersion, enabled, acceptRisk?}`（`enabled` 必须是布尔）；落点 `pluginManager/setVersionExemption`；需 `settings.write` |
 | `schedule-create` | 创建定时任务（`request` 原样透传内核 `schedule/create`，issue #26 阶段 7） | `{request}`；响应为同 kind 帧，`data` 为 `{ok:true, value}` 或 `{ok:false, error:{code,message}}`（+ `requestId` 回显）；需 `chat.write` scope |
 | `schedule-edit` | 编辑定时任务（`request` 原样透传内核 `schedule/edit`，issue #26 阶段 7） | `{request}`；响应为同 kind 帧，`data` 为 `{ok:true, value}` 或 `{ok:false, error:{code,message}}`（+ `requestId` 回显）；需 `chat.write` scope |
@@ -1159,6 +1206,7 @@ v2.8 新增，**现在是桥的第一协议面**：新能力只在这里落帧�
 | `goals-get` | 目标 activation 应答：`{sessionId, goal: GoalView\|null, activation:'armed'\|'disarmed'}`（`goal` 为内核视图，自带 activation；无目标时 `null` + `disarmed`） |
 | `queue-item-updated` | **主动推送**（整份快照，不带 `requestId`）：`{sessionId, queue}`。时机：一轮 turn 的开始/结束/失败、消息提交、`agent/inbox/spliced`、本地 `queue-update` 成功、以及新订阅时补一次首屏。未订阅的会话不推；内容与上次相同不重复推 |
 | `goal-updated` | **主动推送**（整份快照，不带 `requestId`）：`{sessionId, goal, activation, clearedAt?}`。时机：`goal/*` 事件（含 `goal/change`、`goal/activation-changed`）、`goal-*` 写成功、新订阅补首屏。`goal-clear` 之后内核日志追上前读到旧快照时，桥用墓碑（同 id 且 revision ≤ 墓碑）把它压成 `goal:null` 并带 `clearedAt`，客户端不会闪回 |
+| `turn-outline-updated` | **主动推送**（整份快照，不带 `requestId`）：`{sessionId, asOfSeq, turnOutline}`。`turnOutline` 是**整份替换值**（不是增量、不能 append），每项 `{turn, seq, prompt, response}`；`seq` 指向 `turn/start`。时机：与 `queue-item-updated`/`goal-updated` 同一套事件源。**宿主没加载 `session-turn-outline` 单元时不下发**（投影里没有这个键 = 客户端不要清空正文）—— 能力位 `turn-outline-v1` 照发，实际有无内容由数据决定 |
 | `session-stats` / `context-usage` | 会话统计与上下文占用投影响应 |
 | `question-response` | HITL 提问回执（`{action, accepted}`）；**主动推送走 `event` 帧**（`chat.userQuestions/*` 载荷），不是专用 kind |
 | `questions` | 待处理提问清单应答（只读，2026-11-27）：`{sessionId, items: UserQuestionView[]}`，与 REST 同形。应答帧照常回显 `data.requestId`；不发主动推送（变化仍走 `event` 帧） |

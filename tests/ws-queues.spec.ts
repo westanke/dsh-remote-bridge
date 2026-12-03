@@ -18,7 +18,7 @@ import type { Principal } from '../src/shared/contracts.ts'
 
 const principal = { kind: 'device', id: 'dev-1', scopes: new Set(['chat.read']), rootIds: new Set(['root-1']) } as unknown as Principal
 
-function chatStub(projections: { inbox?: unknown }): DshChatAdapter {
+function chatStub(projections: { inbox?: unknown; turnOutline?: unknown }): DshChatAdapter {
   return {
     sessionProjections: async () => ({ asOfSeq: 3, values: projections }),
     isSessionAuthorized: async () => true,
@@ -73,6 +73,92 @@ describe('queueEntriesFromInbox', () => {
     expect(queueEntriesFromInbox(undefined)).toEqual([])
     expect(queueEntriesFromInbox({})).toEqual([])
     expect(queueEntriesFromInbox([])).toEqual([])
+  })
+})
+
+describe('SessionPushes · 轮次大纲', () => {
+  // 大纲读的是 session/projections 的 `values.turnOutline`（内核 turnOutline 投影单元）。
+  // 宿主没挂那个单元时键不在 —— 此时**不推**（推空数组会被客户端当成「没有轮次」）。
+  const OUTLINE = [
+    { turn: 1, seq: 10, prompt: '第一问', response: '第一答' },
+    { turn: 2, seq: 30, prompt: '第二问', response: '' },
+  ]
+
+  it('pushes the whole outline once and skips an unchanged second read', async () => {
+    const frames: ServerFrame[] = []
+    const target = targetStub(frames)
+    const pushes = new SessionPushes({
+      chat: chatStub({ turnOutline: OUTLINE }),
+      hostRemote: () => undefined,
+      targets: () => [target],
+      debounceMs: 1,
+    })
+    pushes.noteOutline('sess-1')
+    await sleep(20)
+    expect(frames).toHaveLength(1)
+    expect(frames[0]).toMatchObject({
+      kind: 'turn-outline-updated',
+      data: { sessionId: 'sess-1', asOfSeq: 3, turnOutline: OUTLINE },
+    })
+
+    pushes.noteOutline('sess-1')
+    await sleep(20)
+    expect(frames).toHaveLength(1)
+    pushes.dispose()
+  })
+
+  it('does not push when the host has no turnOutline projection key', async () => {
+    const frames: ServerFrame[] = []
+    const pushes = new SessionPushes({
+      chat: chatStub({}),
+      hostRemote: () => undefined,
+      targets: () => [targetStub(frames)],
+      debounceMs: 1,
+    })
+    pushes.noteOutline('sess-1')
+    await sleep(20)
+    expect(frames).toHaveLength(0)
+    pushes.dispose()
+  })
+
+  it('drops malformed entries instead of pushing broken turn/seq', async () => {
+    const frames: ServerFrame[] = []
+    const pushes = new SessionPushes({
+      chat: chatStub({
+        turnOutline: [
+          { turn: 1, seq: 10, prompt: '好的一条', response: '答' },
+          { turn: 'x', seq: 20, prompt: '坏的', response: '' },
+          { turn: 3, seq: null, prompt: '也坏', response: '' },
+          null,
+        ],
+      }),
+      hostRemote: () => undefined,
+      targets: () => [targetStub(frames)],
+      debounceMs: 1,
+    })
+    pushes.noteOutline('sess-1')
+    await sleep(20)
+    expect(frames).toHaveLength(1)
+    expect((frames[0]?.data as { turnOutline: unknown[] }).turnOutline).toEqual([
+      { turn: 1, seq: 10, prompt: '好的一条', response: '答' },
+    ])
+    pushes.dispose()
+  })
+
+  it('fills missing prompt/response with empty strings', async () => {
+    const frames: ServerFrame[] = []
+    const pushes = new SessionPushes({
+      chat: chatStub({ turnOutline: [{ turn: 1, seq: 10 }] }),
+      hostRemote: () => undefined,
+      targets: () => [targetStub(frames)],
+      debounceMs: 1,
+    })
+    pushes.noteOutline('sess-1')
+    await sleep(20)
+    expect((frames[0]?.data as { turnOutline: unknown[] }).turnOutline).toEqual([
+      { turn: 1, seq: 10, prompt: '', response: '' },
+    ])
+    pushes.dispose()
   })
 })
 

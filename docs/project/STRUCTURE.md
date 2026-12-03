@@ -389,6 +389,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/chat/message-text.ts` | file | 消息正文的文本与引用部分序列化（issue IL00L0）：排队编辑的 text/textParts 互斥校验、quote 段的 `> ` Markdown 化与反向解析，供 ws-queues.ts 与 phone-tools.ts 共用 |
 | `src/host/phone-request-sources.ts` | file | 消息来源绑定（issue IL00L0）：记录「哪个会话的消息来自哪台设备」，供 phone_* 工具在省略 deviceId 时隐式绑定；刻意不用 globalThis 槽位（宿主可能装多份桥） |
 | `src/host/ws-plugin-settings.ts` | file | 移动端网关 WS 插件设置命名空间写入域（issue IL00L0，能力位 plugin-management-v1）：plugin-settings-mutate 帧复用桥既有的命名空间写入路径（白名单 → ops 校验 → CAS → 审计只记路径），不另写一套判据 |
+| `src/host/tailscale-addresses.ts` | file | Tailscale 地址探测（对齐网关 `lib/tailscale-addresses.mjs`）：IPv4 的 100.64/10 与 IPv6 的 `fd7a:115c:a1e0:` 段判据、只认 Tailscale 接口、按监听地址生成 ws:// URL；供 `/manage/status` 的 `tailscale` 字段使用 |
 | `src/host/ws-schedule.ts` | file | 移动端网关 WS 定时任务域（schedule-*，代理内核 schedule Remote，缺失回 unavailable）；阶段 7 起含五个直通帧（schedule-create/edit/view/run/delete-inactive，`{request}` 原样进内核，同 kind 回 `{ok,value\|error}`） |
 | `src/host/ws-sessions.ts` | file | 移动端网关 WS 会话生命周期域（session-create/cancel/archive/rename/pin/unpin、fork、session-wait、workspace-create/update/delete，/ws/mobile） |
 | `src/host/ws-speech.ts` | file | 移动端网关 WS 官方语音域（speech-*，纯代理内核 speech Remote，4MiB/4并发/180s，缺失回 unavailable） |

@@ -1,6 +1,38 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · 轮次大纲推送、设备工具权限管理面与 Tailscale 地址探测（2026-12-03）
+
+**为什么**：对标 `dsh-plugin-mobile-gateway`（v0.12.2）后有三处「网关有、桥没有」但**代价可控**：
+① `turn-outline-updated`（轮次大纲）；② 设备工具模块级授权的**桌面端裁决入口**
+（网关的 `/mgw/devices/<id>/permissions`）；③ Tailscale 地址/接口探测
+（网关 `/mgw/status` 的 `tailscale` 字段）。
+
+**刻意没做的**（并写进报告）：`projection-baseline` 全量基线帧需要新增**常驻流通道**
+（内核 `session/control` 流），桥当前只有一次性 RPC，推送架构是「按会话重读整份快照」，
+贸然加增量帧会与既有纪律冲突 —— 这是新子系统，不是加一帧。
+
+**做法**
+- **轮次大纲**：`turn-outline-updated` 主动推送帧（`{sessionId, outline}`）+ 能力位
+  `turn-outline-v1`。沿用桥既有的推送纪律（整份快照、80ms 去抖、按连接去重签名），
+  **不**引入增量语义。宿主没加载 `session-turn-outline` 单元时**不下发** ——
+  键不存在不等于「没有轮次」，让客户端把空数组当成「清空正文」是更糟的失败。
+- **设备工具权限管理面**：`POST /manage/devices/{deviceId}/permissions`（回环管理面）。
+  手机端只能*请求*授权，裁决权必须在桌面端 —— 缺这个端点，用户在电脑上没法收回授权。
+  语义对齐网关：body 只接受 `{permissions:{模块:布尔}}` 一个键、未知模块 400、
+  设备不存在 404、补丁语义（未列出的模块保持原值）、改动即时生效（取消在途调用 +
+  给手机推权限同步帧）、落一条 `device.tool-permissions` 审计（不落令牌）。
+- **Tailscale 探测**：`src/host/tailscale-addresses.ts` + `/manage/status` 的 `tailscale`
+  字段（`{addresses, interfaces, urls}`）。判据与网关逐条对齐（IPv4 的 100.64/10、
+  IPv6 的 `fd7a:115c:a1e0:` 段、只认 Tailscale 接口、按监听地址生成 `ws://` URL）。
+  **只报告事实**：接口地址存在 ≠ 已登录 tailnet ≠ 手机能连。
+
+**文档**：插件更新的两层结果与「断线核实」纪律写进 `API.md`（客户端义务，不是桥的义务：
+断线后重查 `plugin-catalog`、保留「结果待核实」状态、**不要自动重发更新**）。
+
+**测试**：`tests/tailscale-addresses.spec.ts`（5）、`tests/device-tool-permissions.spec.ts`（5）、
+`tests/ws-queues.spec.ts` 新增轮次大纲用例。
+
 ## 未发布 · 复刻移动网关独有能力：设备工具 / 工作区变更投影 / 工具结果图片（2026-12-03）
 
 **为什么**：与 `dsh-plugin-mobile-gateway`（v0.12.2）逐项对标后，网关侧有 3 组能力桥没有：

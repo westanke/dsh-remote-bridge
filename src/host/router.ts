@@ -87,6 +87,13 @@ export interface RouterOptions {
    */
   imageFallbackDir?: string
   /**
+   * 设备工具权限被改后通知桥侧的设备工具 broker（issue IL00L0）。
+   *
+   * 可选：不注入则权限改动只落库，不取消在途调用、不给手机推权限同步帧。
+   * 生产路径由 `index.ts` 注入 —— 它持有 broker 的引用。
+   */
+  onDeviceToolPermissionsChanged?: (deviceId: string) => void
+  /**
    * 宿主服务注入面探针报告（见 `host-service-probe.ts`）。
    *
    * 可选：不注入则该端点返回 404，测试因此不必每条都补一个字段。

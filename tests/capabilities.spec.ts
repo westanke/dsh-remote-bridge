@@ -155,6 +155,8 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   'schedule-management-v2': {
     asyncapi: ['schedule-list', 'schedule-edit', 'schedule-delete-inactive'],
   },
+  // 轮次大纲（issue IL00L0）：一帧。
+  'turn-outline-v1': { asyncapi: ['turn-outline-updated'] },
   // 语音输入面（issue IL00L0）：八个帧名。
   'speech-input-v1': {
     asyncapi: [

@@ -39,7 +39,7 @@ export const API_ROUTE_BLOCKS: readonly ApiRouteBlock[] = [
 export const MANAGE_ROUTE_BLOCKS: readonly ManageRouteBlock[] = [
   { name: 'manageStatus', routes: ['/manage/status'], handler: manageStatus },
   { name: 'manageRoots', routes: ['/manage/roots'], handler: manageRoots },
-  { name: 'manageDevicesAndAccess', routes: ['/manage/devices', '/manage/devices/prune', '/manage/pairings', '/manage/config/text', '/manage/remote/enable', '/manage/remote/disable', '/manage/remote/listener', '/manage/audit'], handler: manageDevicesAndAccess },
+  { name: 'manageDevicesAndAccess', routes: ['/manage/devices', '/manage/devices/prune', '/manage/pairings', '/manage/config/text', '/manage/remote/enable', '/manage/remote/disable', '/manage/remote/listener', '/manage/audit', '/manage/devices/{deviceId}/permissions'], handler: manageDevicesAndAccess },
   { name: 'manageFiles', routes: ['/manage/image'], handler: manageFiles },
   { name: 'manageCloudflare', routes: ['/manage/cloudflare/status', '/manage/cloudflare/activity', '/manage/cloudflare/create', '/manage/cloudflare/stop'], handler: manageCloudflare },
 ]

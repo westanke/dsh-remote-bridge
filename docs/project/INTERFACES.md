@@ -721,6 +721,9 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export function messageTextParts` | `src/host/chat/message-text.ts` | function（规范化文本 → MessageTextPart[] \| undefined，反向解析保留代码围栏） |
 | `export class PhoneRequestSources` | `src/host/phone-request-sources.ts` | class（capture/originOf/has/clear：会话 → 来源设备） |
 | `export class PluginSettingsHandler` | `src/host/ws-plugin-settings.ts` | class（plugin-settings-mutate 帧：白名单 → ops 校验 → CAS → 审计只记路径） |
+| `export function isTailscaleIp` | `src/host/tailscale-addresses.ts` | function（IPv4 的 100.64/10 与 IPv6 的 `fd7a:115c:a1e0:` 段判据） |
+| `export function tailscaleAddresses` | `src/host/tailscale-addresses.ts` | function（只认 Tailscale 接口 → {addresses（IPv4 在前）, interfaces}） |
+| `export function tailscaleUrls` | `src/host/tailscale-addresses.ts` | function（按监听地址生成 ws:// URL；未监听或地址族不匹配则空） |
 | `export class QueueHandler` | `src/host/ws-queues.ts` | class（session-queues 读 inbox 投影，queue-update 代理内核 session/updateQueue） |
 | `export function queueEntriesFromInbox` | `src/host/ws-queues.ts` | function（inbox 投影值 → QueueEntry[]，坏项丢弃） |
 | `export interface QueueEntry` | `src/host/ws-queues.ts` | interface（inboxId/requestId/slot/mode/text/resendable/sourceKind） |

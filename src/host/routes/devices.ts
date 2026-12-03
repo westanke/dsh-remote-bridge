@@ -3,6 +3,9 @@ import { candidateUrlsFor } from '../config-text.ts'
 import { ApiError } from '../errors.ts'
 import { buildConfigText, ensureTunnelUrl } from './cloudflare.ts'
 import { readJson, sendJson, validateScopes, validateStringArray, optionalInteger, decodePathSegment, readCandidateScopeField, audit, type ApiRouteCtx, type RouteCtx } from './shared.ts'
+import { MODULES as DEVICE_TOOL_MODULES } from '../device-tool-validation.ts'
+import { tailscaleAddresses, tailscaleUrls } from '../tailscale-addresses.ts'
+import { WS_PATH } from '../ws-protocol.ts'
 
 // deviceSelf：/api/v1/devices/self（原 router.ts dispatch 块，issue #3 纯搬移）
 export async function deviceSelf(ctx: ApiRouteCtx): Promise<boolean> {
@@ -39,10 +42,19 @@ export async function manageStatus(ctx: RouteCtx): Promise<boolean> {
   const { method, pathname, req, res, url, requestId, options } = ctx
   if (method === 'GET' && pathname === '/manage/status') {
     const operationId = url.searchParams.get('operationId') ?? undefined
+    const status = options.remote.status(operationId)
     sendJson(res, 200, {
-      ...options.remote.status(operationId),
+      ...status,
       roots: options.database.listRoots(),
       devices: options.database.listDevices(),
+      // Tailscale 身份（对齐网关 `/mgw/status` 的 `tailscale` 字段）。
+      //
+      // 候选地址表早就把 100.64/10 归成「虚拟网」，但那只回答「哪些地址可能能连」；
+      // 这里回答的是另一件事：**这台机器在 tailnet 里吗、走哪个接口**。
+      //
+      // 口径上只报告事实：接口地址存在 ≠ 已登录 tailnet ≠ 手机能连。
+      // 真正的可用性由客户端探活决定（与候选表的既有口径一致）。
+      tailscale: tailscaleStatus(status),
     })
     return true
   }
@@ -70,6 +82,50 @@ export async function manageDevicesAndAccess(ctx: RouteCtx): Promise<boolean> {
     // 每次认证都会刷新 last_seen_at，因此在 N>=1 天的口径下天然不会被误删。
     const pruned = options.database.pruneInactiveDevices(raw, { requestId })
     sendJson(res, 200, { pruned })
+    return true
+  }
+
+  // 设备工具权限（issue IL00L0）：网关的 `/mgw/devices/<id>/permissions` 对应面。
+  //
+  // 为什么要有这个端点：设备工具的**模块级授权**（日历/提醒/位置/相册/音乐/健康/闹钟）
+  // 落库在 `device_tool_permissions` 表，手机端只能**请求**授权（permissionChanges 补丁），
+  // 真正「谁被允许读哪些手机数据」的裁决权在桌面端。缺了这个端点，授权只能靠手机自己说，
+  // 用户在电脑上没有任何办法收回 —— 这是权限模型里最不能缺的一环。
+  //
+  // 语义对齐网关：body 只能有 `permissions` 一个键，值是「模块 → 布尔」的补丁；
+  // 设备不存在 → 404；改完立刻生效（在途调用按网关语义取消）。
+  if (method === 'POST' && /^\/manage\/devices\/[^/]+\/permissions$/.test(pathname)) {
+    const deviceId = decodePathSegment(pathname.split('/')[3] as string)
+    const body = await readJson(req, 16_384) as Record<string, unknown>
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      throw new ApiError(400, 'BAD_REQUEST', 'permissions object required.')
+    }
+    const keys = Object.keys(body)
+    if (keys.length !== 1 || keys[0] !== 'permissions') {
+      throw new ApiError(400, 'BAD_REQUEST', 'permissions object required.')
+    }
+    const patch = body['permissions']
+    if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
+      throw new ApiError(400, 'BAD_REQUEST', 'permissions must be an object of module flags.')
+    }
+    // 模块名必须是我们认识的 7 个 —— 写进去一个不认识的键，等于往库里塞垃圾，
+    // 而垃圾键以后会被客户端当成「有个模块没授权」显示出来。
+    for (const key of Object.keys(patch as Record<string, unknown>)) {
+      if (!(DEVICE_TOOL_MODULES as readonly string[]).includes(key)) {
+        throw new ApiError(400, 'BAD_REQUEST', `unknown device tool module: ${key}`)
+      }
+    }
+    if (options.database.getActiveDevice(deviceId) === undefined) {
+      throw new ApiError(404, 'NOT_FOUND', 'device not found.')
+    }
+    const permissions = options.database.setToolPermissions(
+      deviceId,
+      patch as Record<string, boolean>,
+      { requestId },
+    )
+    // 权限变了：桥侧的设备工具 broker 要取消该设备在途的调用并给手机推一帧权限同步。
+    options.onDeviceToolPermissionsChanged?.(deviceId)
+    sendJson(res, 200, { permissions })
     return true
   }
 
@@ -197,4 +253,29 @@ export async function manageDevicesAndAccess(ctx: RouteCtx): Promise<boolean> {
     return true
   }
   return false
+}
+
+/**
+ * Tailscale 状态（`/manage/status` 的 `tailscale` 字段）。
+ *
+ * 只看**本机**的网络命名空间，不推断手机的地址。远程访问没开时不监听对外地址，
+ * 这时给 URL 列表没有意义 —— 客户端会拿着一串连不上的地址去探活。
+ */
+function tailscaleStatus(status: { remoteEnabled: boolean; host: string; port: number }): {
+  addresses: string[]
+  interfaces: string[]
+  urls: string[]
+} {
+  const detected = tailscaleAddresses()
+  return {
+    addresses: detected.addresses,
+    interfaces: detected.interfaces,
+    urls: tailscaleUrls({
+      listening: status.remoteEnabled,
+      host: status.host,
+      port: status.port,
+      wsPath: WS_PATH,
+      addresses: detected.addresses,
+    }),
+  }
 }

@@ -968,7 +968,7 @@ components:
         (`question-requested`, `approval-requested`, `approval-resolved`,
         `question-resolved`), the speech pushes (`speech-state`,
         `speech-transcript`, `speech-preparing`), the state pushes
-        (`goal-updated`, `queue-item-updated`) and the chunked-transfer pushes
+        (`goal-updated`, `queue-item-updated`, `turn-outline-updated`) and the chunked-transfer pushes
         (`file-download-chunk`, `file-upload-chunk-accepted`). They may arrive at
         any time. The exclusion set lives in `REQUEST_ID_ECHO_EXCLUDED_KINDS`
         (`src/host/ws-protocol.ts`) — see "requestId correlation" on the `mobile`
@@ -1086,6 +1086,10 @@ components:
             - queue-item-updated
             - goals-get
             - goal-updated
+            # 轮次大纲快照（issue IL00L0）：{sessionId, asOfSeq, turnOutline}，
+            # turnOutline 是整份替换值（每项 {turn, seq, prompt, response}），客户端整体替换。
+            # 宿主没挂 turnOutline 投影单元时这一帧不会出现（不是空数组）。
+            - turn-outline-updated
             # HITL
             - question-response
             # 待处理提问清单应答（2026-11-27）：{sessionId, items}，items 与 REST 同形。

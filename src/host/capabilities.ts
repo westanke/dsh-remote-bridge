@@ -157,6 +157,15 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // 桥此前的 speech-transcription-v1 说的是 REST 那条转写端点。两条并存：
   // 前者是 WS 帧面，后者是 REST 对等面。
   'speech-input-v1', // WS: speech-catalog / speech-subscribe / speech-unsubscribe / speech-configure / speech-prepare / speech-cancel-preparation / speech-transcribe / speech-cancel
+  // —— 轮次大纲（issue IL00L0）——
+  // 帧 turn-outline-updated：整份大纲数组（turn/seq/prompt/response），
+  // 客户端整体替换。读的是 session/projections 的 `values.turnOutline`。
+  //
+  // 为什么位固定声明而不探测：投影单元 `turnOutline` 由宿主 profile 决定
+  // （官方 Web profile 组合了 @deepseek-ai/dsh-session-turn-outline，自定义 profile
+  // 可能没有）。位说的是「桥这一面支持发这个帧」，不是「这台机器一定有大纲数据」——
+  // 宿主没挂单元时投影里没有这个键，桥就不推；这与内核端点缺席的处理一致。
+  'turn-outline-v1', // WS: turn-outline-updated（依赖投影里的 values.turnOutline 键，缺则不推）
 ]
 
 /**

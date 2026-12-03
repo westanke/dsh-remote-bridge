@@ -87,6 +87,8 @@ export class SessionPushes {
   private readonly debounceMs: number
   private readonly queueTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly goalTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  /** 轮次大纲的去抖定时器（与队列/目标同构）。 */
+  private readonly outlineTimers = new Map<string, ReturnType<typeof setTimeout>>()
   /**
    * 每个连接上次收到的载荷签名：`WeakMap<连接, Map<sessionId, 签名>>`。
    *
@@ -95,6 +97,8 @@ export class SessionPushes {
    */
   private readonly queueSignatures = new WeakMap<PushTarget, Map<string, string>>()
   private readonly goalSignatures = new WeakMap<PushTarget, Map<string, string>>()
+  /** 轮次大纲的去重签名（每连接一份；新连接必须首推一次）。 */
+  private readonly outlineSignatures = new WeakMap<PushTarget, Map<string, string>>()
   /** 本进程内最近一次清除的墓碑（按会话）。 */
   private readonly tombstones = new Map<string, GoalTombstone>()
   private disposed = false
@@ -112,6 +116,9 @@ export class SessionPushes {
 
     if (QUEUE_EVENT_TYPES.has(event.type)) {
       this.noteQueue(sessionId)
+      // 轮次大纲在同一批事件里变化：一轮的 prompt/response 落定都发生在
+      // turn/start|end 与 message.committed 上，与队列共用同一批触发点。
+      this.noteOutline(sessionId)
       return
     }
     if (event.type !== 'chat.session.event') return
@@ -136,6 +143,18 @@ export class SessionPushes {
   }
 
   /**
+   * 轮次大纲变了。
+   *
+   * 大纲是**整份数组**（`turn/seq/prompt/response` 逐轮），客户端整体替换 ——
+   * 与网关的 `turn-outline-updated` 同语义。宿主没挂 `turnOutline` 投影单元时，
+   * 投影里没有这个键，此时**不推**（推一个空数组会被客户端当成「这个会话没有轮次」，
+   * 把已有的正文清掉）。
+   */
+  noteOutline(sessionId: string): void {
+    this.schedule('outline', sessionId)
+  }
+
+  /**
    * 记录一次刚完成的 `goal-clear`。
    *
    * 清除是**撤掉一个东西**，所以跟随流里「清除前的快照」会晚一步到达：如果这时正好
@@ -153,6 +172,7 @@ export class SessionPushes {
     for (const sessionId of sessionIds) {
       this.schedule('queue', sessionId)
       this.schedule('goal', sessionId)
+      this.schedule('outline', sessionId)
     }
   }
 
@@ -161,14 +181,20 @@ export class SessionPushes {
     this.disposed = true
     for (const timer of this.queueTimers.values()) clearTimeout(timer)
     for (const timer of this.goalTimers.values()) clearTimeout(timer)
+    for (const timer of this.outlineTimers.values()) clearTimeout(timer)
     this.queueTimers.clear()
     this.goalTimers.clear()
+    this.outlineTimers.clear()
   }
 
-  private schedule(kind: 'queue' | 'goal', sessionId: string): void {
+  private schedule(kind: 'queue' | 'goal' | 'outline', sessionId: string): void {
     if (this.disposed) return
-    const timers = kind === 'queue' ? this.queueTimers : this.goalTimers
-    const flush = kind === 'queue' ? () => this.flushQueue(sessionId) : () => this.flushGoal(sessionId)
+    const timers = kind === 'queue' ? this.queueTimers : kind === 'goal' ? this.goalTimers : this.outlineTimers
+    const flush = kind === 'queue'
+      ? () => this.flushQueue(sessionId)
+      : kind === 'goal'
+        ? () => this.flushGoal(sessionId)
+        : () => this.flushOutline(sessionId)
     if (timers.has(sessionId)) return
     const timer = setTimeout(() => {
       timers.delete(sessionId)
@@ -249,6 +275,42 @@ export class SessionPushes {
   }
 
   /**
+   * 轮次大纲：读投影 → 归一 → 整份推给订阅连接。
+   *
+   * **为什么宿主没挂投影单元时不推**：投影里没有 `turnOutline` 键时，
+   * 网关的语义是「这个会话没有大纲数据」，而我们推空数组会被客户端当成
+   * 「这个会话一轮都没有」——客户端会据此清掉正文。宁可不推：
+   * 没有这一帧，客户端保留它自己已有的内容。
+   */
+  private async flushOutline(sessionId: string): Promise<void> {
+    try {
+      const candidates = this.interested(sessionId)
+      if (candidates.length === 0) return
+      const allowed = await this.authorized(candidates, sessionId)
+      if (allowed.length === 0) return
+      const first = allowed[0]
+      if (first === undefined) return
+      const baseline = await this.options.chat.sessionProjections(first.principal, sessionId)
+      const outline = outlineOf(baseline.values['turnOutline'])
+      // 投影里没有这个键 = 宿主没挂 turnOutline 单元（或该会话还没数据）。
+      // 两种情况都不推：推空数组会被客户端当成「这个会话没有轮次」。
+      if (outline === undefined) return
+      if (this.disposed) return
+      const signature = JSON.stringify(outline)
+      for (const target of allowed) {
+        if (this.signature(this.outlineSignatures, target, sessionId) === signature) continue
+        this.remember(this.outlineSignatures, target, sessionId, signature)
+        target.send({
+          kind: 'turn-outline-updated',
+          data: { sessionId, asOfSeq: baseline.asOfSeq, turnOutline: outline },
+        })
+      }
+    } catch {
+      // 读不到就这一轮不推：下一次事件或客户端重读 projections 会补上。
+    }
+  }
+
+  /**
    * 归一 `goals/get` 的返回值，并叠加墓碑过滤。
    *
    * 内核 `GoalView` 自带 `activation`，这里原样透传（`goal` 是内核结构的 JSON），
@@ -315,4 +377,47 @@ function isClearedView(view: unknown, tombstone: GoalTombstone): boolean {
 
 function queueOf(inbox: unknown): QueueEntry[] {
   return queueEntriesFromInbox(inbox)
+}
+
+/**
+ * 一条轮次大纲条目（与内核 `TurnOutlineEntry` 同形）。
+ *
+ * 只取**有意义的字段**：turn/seq 必须是整数，prompt/response 必须是字符串。
+ * 内核的投影是 `readonly TurnOutlineEntry[]`，但那是「内核的类型声明」——
+ * 跨进程读到的仍是 JSON，字段缺失或类型不对时**整条丢弃**而不是把坏值推给客户端
+ * （客户端会照着 turn/seq 排序，坏值会让刻度导航错乱）。
+ */
+export interface TurnOutlineEntry {
+  turn: number
+  seq: number
+  prompt: string
+  response: string
+}
+
+/**
+ * 从投影值里取轮次大纲。
+ *
+ * 返回 `undefined` 表示「**没有这份数据**」（键不在、不是数组、读失败）——
+ * 调用方据此**不推**，而不是推一个空数组。
+ */
+function outlineOf(value: unknown): TurnOutlineEntry[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const entries: TurnOutlineEntry[] = []
+  for (const raw of value) {
+    if (raw === null || typeof raw !== 'object') continue
+    const record = raw as Record<string, unknown>
+    const turn = record['turn']
+    const seq = record['seq']
+    const prompt = record['prompt']
+    const response = record['response']
+    if (typeof turn !== 'number' || !Number.isSafeInteger(turn)) continue
+    if (typeof seq !== 'number' || !Number.isSafeInteger(seq)) continue
+    entries.push({
+      turn,
+      seq,
+      prompt: typeof prompt === 'string' ? prompt : '',
+      response: typeof response === 'string' ? response : '',
+    })
+  }
+  return entries
 }

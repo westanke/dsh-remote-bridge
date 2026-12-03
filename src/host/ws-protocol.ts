@@ -447,6 +447,9 @@ export type ServerFrameKind =
   | 'queue-item-updated'
   | 'goals-get'
   | 'goal-updated'
+  // 轮次大纲快照（2026-12-03，issue IL00L0）：整份数组，客户端整体替换。
+  // 与队列/目标推送同构 —— 丢得起（重读 projections 即可补齐）。
+  | 'turn-outline-updated'
   | 'question-response'
   // 待处理提问清单应答：`{sessionId, items}`，与 REST 同形（2026-11-27）。
   | 'questions'
@@ -1038,6 +1041,8 @@ const REQUEST_ID_ECHO_EXCLUDED: readonly ServerFrameKind[] = [
   // 客户端会把推送误当成某个未决请求的结果。
   'queue-item-updated',
   'goal-updated',
+  // 轮次大纲快照：主动推送，不回答任何一次请求（与队列/目标同理）。
+  'turn-outline-updated',
 ]
 
 /**
@@ -1080,6 +1085,8 @@ const REBUILDABLE_SERVER_KINDS: ReadonlySet<string> = new Set<ServerFrameKind>([
   // 必须从这里删掉，否则反压时会静默丢一次变更（issue IKX1ZM）。
   'queue-item-updated',
   'goal-updated',
+  // 轮次大纲也是**整份快照**（不是增量），丢了重读一次 projections 即可补齐。
+  'turn-outline-updated',
 ])
 
 /** 该服务端帧是否属于「丢了可以重拉补齐」的类型（反压溢出时优先丢它）。 */
