@@ -1,5 +1,5 @@
 /**
- * 消息正文序列化（对齐 dsh-plugin-mobile-gateway v0.12.2 的 `lib/message-text.mjs`）。
+ * 消息正文序列化（移动端协议 v0.12.2）。
  *
  * 手机端发消息时，正文有两种表达：
  * - `text`：一整段纯文本；
@@ -18,7 +18,7 @@ export interface MessageTextPart {
   text: string
 }
 
-/** `textParts` 的部件数上限（与网关一致）。 */
+/** `textParts` 的部件数上限（与协议一致）。 */
 const MAX_TEXT_PARTS = 100
 
 /**

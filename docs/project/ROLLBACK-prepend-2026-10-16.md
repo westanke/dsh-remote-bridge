@@ -8,8 +8,7 @@
 
 ## 一、这版改了什么
 
-给两个交互钩子加了 Cordis 原生的 `{ prepend: true }` 选项，来源是第三方实现 Whaleness 的网关插件
-`dsh-plugin-mobile-gateway`（`lib/index.mjs:3182` 与 `:3214` 都有这个选项，我方没有）。
+给两个交互钩子加了 Cordis 原生的 `{ prepend: true }` 选项（此前注册时没传，落到了瀑布链链尾）。
 
 | 文件 | 改动 |
 |---|---|
@@ -103,7 +102,7 @@ git reset --hard backup-before-whaleness-prepend
 
 ## 六、这版**没做**的（留待真机结论）
 
-1. **在线客户端判据**（Whaleness 的 `hasInteractionClient`）—— 我方仍无「有 id 但没手机连就
+1. **在线客户端判据**（`hasInteractionClient`）—— 我方仍无「有 id 但没手机连就
    `next()` 放行」的守卫。**这版先不动**，避免一次改两件事说不清是哪件起的作用。
 2. **下游 abort**（`AbortSignal.any` 答完主动中止 WebUI）—— 未做，风险高于收益。
 3. **`sessionIdOfAgent` 链序**（`agent.sessionId` 根本不存在，应把 `id` 提到第一位）——

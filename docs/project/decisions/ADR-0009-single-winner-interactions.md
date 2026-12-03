@@ -11,7 +11,7 @@
 
 ## 背景
 
-对标报告 §4.3 记录了竞品的 `rpcId` 单胜方规则（`PROTOCOL.md:195` 原文）：
+协议 §4.3 规定了 `rpcId` 单胜方规则（`PROTOCOL.md:195` 原文）：
 
 > 同一请求遵循「任意端先完成、所有端同步收起」的单胜方规则……
 
@@ -19,11 +19,11 @@
 
 ## 逐条核账
 
-| # | 竞品的做法 | 我方现状 | 可证性 |
+| # | 协议要求 | 我方现状 | 可证性 |
 |---|---|---|---|
 | ① | 注册时**立刻调 `pending.next()`**：WebUI 与手机**同时**拿到卡片 | **刻意不调**：`ApprovalBridge` 的钩子 `prepend` 到 waterfall 链首，自己接管到手机作答为止；只有 `outcome === 'delegate'` 时才 `next()` 交给下游 | **可证**（waterfall 语义已在源码 `@patch` 注释里引用了 cordis `events.ts:225-228`），但它**改的是产品行为** |
 | ② | 完成时用**身份比对**判胜方（`map.get(rpcId) !== pending` ⇒ 不是胜方） | **已有**：`ApprovalBridge.respond` 用 `this.pending.get(rpcId)` 取条目，取不到即 `{accepted:false, reason:'not-pending'}`；`chat-adapter.decideApproval` 同样以 `pendingApprovals` 的存在性判胜 | 可证 ✓ |
-| ③ | 手机赢时 **abort 下游信号**，让所有 WebUI 收起弹窗 | **没有**。竞品能做到，是因为它把 `downstreamAbort.signal` 并进了**自己适配层**里的宿主 `request.signal`，再靠宿主的 fan-out 把 abort 送到每个 WebUI 投递 | **本仓不可证**：`req.signal` 在我方内核版本上**是否可写**、内核/WebUI **是否认这个 abort 来收卡片**，两者从本仓库都查不到（`node_modules` 下没有内核包） |
+| ③ | 手机赢时 **abort 下游信号**，让所有 WebUI 收起弹窗 | **没有**。要实现它，需要把 `downstreamAbort.signal` 并进适配层里的宿主 `request.signal`，再靠宿主的 fan-out 把 abort 送到每个 WebUI 投递 | **本仓不可证**：`req.signal` 在我方内核版本上**是否可写**、内核/WebUI **是否认这个 abort 来收卡片**，两者从本仓库都查不到（`node_modules` 下没有内核包） |
 | ④ | 迟到响应统一视为 `not-pending` | **已有**：`respond` 返回 `not-pending`；REST 层抛 409 `APPROVAL_NOT_PENDING`；**并有测试钉住**（`tests/dsh-0.2-bridge.spec.ts:232`、`tests/chat-adapter.spec.ts:403`） | 可证 ✓ |
 
 ## 现状的真实后果（串行接管模式）
@@ -33,7 +33,7 @@
 1. **坐在电脑前的人看不到这张卡** —— 他明明就在键盘前，却只能掏手机点。内核在等，而他在等一个不会出现的弹窗。
 2. 手机不在手边 / 断线 ⇒ **没人能答**，内核一直阻塞（是否超时不可证）。
 
-竞品的并行模式没有这两个问题，代价是**两端可能同时弹卡** —— 那就必须有 ③ 才能把落败那端收起来。
+并行模式没有这两个问题，代价是**两端可能同时弹卡** —— 那就必须有 ③ 才能把落败那端收起来。
 
 ## 选项
 
@@ -43,7 +43,7 @@
 - **缺点**：上面那两条真实后果。
 - 可能的补强：手机侧超时提示。但我方**没有证据**说内核会给这个请求超时（`req.signal` 何时 abort 不可证），所以这条也只是待确认项，不该先做。
 
-### 选项 B：改为并行（照竞品）
+### 选项 B：改为并行
 
 需要：① 注册时立刻 `next()` 且**不 await**（拿住下游 Promise）；② 与手机作答 `race`；③ 手机赢时让 WebUI 收起。
 

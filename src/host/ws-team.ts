@@ -4,7 +4,7 @@
  * 帧：`agent-team` / `subagents`（只读投影）与 `subagent-history`（子会话历史分页，
  * 2026-11-28 补；帧版 `GET /chat/sessions/{leadSessionId}/subagents/{subagentId}/messages`）。
  *
- * 对齐 mobile-gateway v0.11.1 的 `agent-team` / `subagents`：
+ * `agent-team` / `subagents`（移动端协议 v0.11.1）：
  * 两者都**只读会话投影基线**（内核 `sessionController.projections`），不直接调团队服务：
  * - `agent-team` 读 `values.agentTeam`（{members:[], tasks:[]}）。
  * - `subagents` 读 `values.subagentCatalog`（数组）。

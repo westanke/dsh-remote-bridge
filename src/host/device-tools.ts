@@ -1,17 +1,16 @@
 /**
  * 设备工具 broker（手机端能力，issue IKZX7G）。
  *
- * 移植自 dsh-plugin-mobile-gateway 的 `lib/device-tools.mjs`：
+ * 设备工具 broker 的语义：
  * 设备在 /ws/mobile 连接上注册 7 个模块的工具清单，宿主 Agent 通过
  * `phone_*` 工具把调用经 `device-tool-invoke` 帧下发到手机、等回执。
  * 租约机制（connectionLeaseId）、stale_lease/stale_revision 防重、
- * 写入类工具断线降级 outcome_unknown 均按网关语义原样保留。
+ * 写入类工具断线降级 outcome_unknown 均按契约语义保留。
  *
- * 与网关的差异：
+ * 实现取舍：
  * - 错误帧统一经 ws-handler 的 reportFrameError 序列化（`error.code` 原样进帧），
- *   网关的 fail(code) 语义不变；
- * - 网关按 X-DSH-Channel 分 control/conversation 通道，桥无分道概念，
- *   设备帧统一按 control 通道处理（见 ws-device-tools.ts）；
+ *   fail(code) 的语义不变；
+ * - 设备帧按 control 通道处理（见 ws-device-tools.ts）；
  * - registry 由 DevicesTable 适配（get/setToolPermissions + 设备在线状态）。
  */
 

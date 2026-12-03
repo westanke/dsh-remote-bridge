@@ -2,9 +2,8 @@
  * mobile WS `error` 帧的错误码语义表（issue #IKXGYS，2026-11-23 起）。
  *
  * 为什么集中成表而不是散在各发送点：`code` 此前是自由字符串，客户端无从区分
- * 「这个错可以重试」与「死了别再试」。参考 ds-harness-remote 的做法
- * （packages/protocol/src/index.ts 的 errorCodes 分组 + 每码 `retryable` 位），
- * 把桥实际会出现在 error 帧里的码分成六组，每组给一个明确的 `retryable` 判定。
+ * 「这个错可以重试」与「死了别再试」。`code` 按语义分成六组，每组给一个明确的
+ * `retryable` 判定，覆盖桥实际会出现在 error 帧里的全部码。
  *
  * `transport` 组专指连接/传输层限制：`FRAME_TOO_LARGE` 是连接级错误（超限帧
  * 未解码，回显不了原帧的 `requestId`），客户端按连接级错误处理。

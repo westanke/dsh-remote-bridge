@@ -184,8 +184,8 @@ export class DevicesTable {
   /**
    * 读取设备工具（手机端能力）的模块权限。
    *
-   * 数据源是 `device_tool_permissions` 表（移植自 dsh-plugin-mobile-gateway 的
-   * device-tools 注册机制，issue IKZX7G）：7 个模块的布尔映射，
+   * 数据源是 `device_tool_permissions` 表（设备工具注册机制，issue IKZX7G）：
+   * 7 个模块的布尔映射，
    * 无行时返回空映射（等价「全部未授权」）。设备撤销时级联清理。
    */
   getToolPermissions(deviceId: string): Record<string, boolean> {

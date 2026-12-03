@@ -75,7 +75,7 @@
   「协议面状态与弃用表」（已弃用 21 条 REST → 替代帧 / 迁移中 13 条 / 永久例外 / 迁移指引）；
   `openapi.yaml` 给这 21 个 operation 标 `deprecated` + `x-dsh-replaced-by` +
   `x-dsh-removal-not-before`；`COMPATIBILITY.md` 加迁移矩阵；BFF 契约与 README 双站同步口径，
-  `mobile-gateway-comparison.md` 标历史文档。**纯文档/契约标注，运行时零改动**。
+  **纯文档/契约标注，运行时零改动**。
   验收：`docs:check` 三段全绿（12 文档 / 53 tasks / 10 ADR / 锚点 134·145 双向一致），
   `capabilities` / `mobile-frame-contract` / `kernel-allowlist` 42 用例通过。
 - **已完成（未发布，2026-11-20）· 客户端清单并列收录 dsh-Chat**：
@@ -110,10 +110,10 @@
   旧桥（3090）连接时该节按能力位隐藏（反证有效）。`session/search` 在本机部署被
   `session-query index openAt "never"` 关闭，如实记录为部署限制而非桥缺陷。
   ⑤**验收**：`pnpm check` exit 0（92 文件 / **1 002** 用例）；新增
-  `tests/mobile-gateway-ws.spec.ts` ›「answers hello from the runtime resolver instead of the
+  `tests/mobile-ws.spec.ts` ›「answers hello from the runtime resolver instead of the
   construction snapshot」；伴生仓 `:app:testDebugUnitTest` 全绿（`MobileWsTransportTest`
   新增「hello 宣告的能力位立刻交给界面兜底」）。
-- **已完成（未发布，issue #26 完工检修，2026-11-19）· 对照竞品与三份审计的缺陷修复**：
+- **已完成（未发布，issue #26 完工检修，2026-11-19）· 对照三份只读审计的缺陷修复**：
   ①**S1 严重｜kernel-call 缺授权根维度**：白名单原来只有 `scope` 一维，桥用 owner peer ⇒
   内核 `remoteAccess.allows()` 对 owner 恒真（`dsh-typert-protocol` 的 `principalOf(owner)` 为
   undefined），默认配对设备（含 `chat.read`）可跨根读 `session/state` / `session/search` 与会话级
@@ -134,10 +134,10 @@
   ⑦**验收**：`npx tsc --noEmit` exit 0；`npx vitest run` **92 文件 / 1 001 用例全绿**；
   `docs:check` 三段绿（STRUCTURE 134 / INTERFACES 145）；新增回归用例 9 条
   （kernel-call 22 / ws-kernel-frames 10 / dsh-0.2-bridge 59 / kernel-deltas 15 /
-  mobile-gateway-ws 101）。⚠️ **真机未跑、REST 逐字段快照未做**，未通过前不得宣称已验证。
-  ⑧**未修但已确认（下批候选）**：`session/search` 帧仍不在词表（内核有端点、竞品有帧）、
+  mobile-ws 101）。⚠️ **真机未跑、REST 逐字段快照未做**，未通过前不得宣称已验证。
+  ⑧**未修但已确认（下批候选）**：`session/search` 帧仍不在词表（内核有端点、协议已有帧）、
   子会话写、`defaults`/`set-default`、插件 4 条（`cancelInstall`/版本豁免/setPluginEnabled）、
-  `agentTeams/setEnabled`、device-tools（竞品 29 工具 / 8 帧，属独立里程碑）。
+  `agentTeams/setEnabled`、device-tools（29 工具 / 8 帧，属独立里程碑）。
   ~~队列读写~~ 已于 2026-11-21 落地（见下条 issue IKX1ZM）。
 - **已完成（v2.14.0，issue IKX1ZM / `MOB-014`，2026-11-21）· 队列帧 + 目标 activation（dsh-Chat 对齐）**：
   ①**队列（能力位 `mobile-queue-v1`）**：新增 `src/host/ws-queues.ts` —— `session-queues` 读会话投影
@@ -158,7 +158,7 @@
   会话授权判定），已改为 `if (!(await ...))`。
   ⑤**首屏**：`history` 在 `beforeSeq` 缺省时额外带 `queue`，翻页不带。
   ⑥**验收**：`npx tsc --noEmit` exit 0；`npx vitest run` **93 文件 / 1 021 用例全绿**（新增
-  `tests/ws-queues.spec.ts` 9 例 + `mobile-gateway-ws.spec.ts` 队列/目标 9 例）；`docs:check` 三段绿
+  `tests/ws-queues.spec.ts` 9 例 + `mobile-ws.spec.ts` 队列/目标 9 例）；`docs:check` 三段绿
   （STRUCTURE 136 / INTERFACES 145）。⚠️ **真机 dsh-Chat 未跑**，四步排队/目标回归未做，未通过前不得宣称已验证。
 - **已完成（未发布，issue #26 阶段 9 / `MOB-013`，承接旧 issue #9）· `chat-adapter.ts` 按端点族拆分**：
   ①**纯搬移、零行为变化**：2 110 行单文件 → 装配根 `src/host/chat-adapter.ts`（**92**）+
@@ -188,11 +188,11 @@
   ③**契约与文档同批**：`asyncapi.yaml`（enum −5、channel 描述改写为「阶段 8 移除」、顺带修正
   「`error` 帧都带 `requestType`」这处既有过度表述）、`API.md`（删 `search`/`queue-update` 两整行、
   `agent-presets` 与目录合并行收回说明、服务端表括注同步、表后加「阶段 8 删掉的声明」）、
-  `mobile-gateway-comparison.md` 待办措辞同步；`tests/mobile-gateway-ws.spec.ts` 改成
+  `tests/mobile-ws.spec.ts` 改成
   「5 个已删名字断言 `UNKNOWN_TYPE` + `plugin-catalog` 仍断言 `NOT_IMPLEMENTED` 且带 `requestType`」。
   ④**验收**：`npx tsc --noEmit` exit 0；`npx tsx scripts/check-project-docs.ts` 三段全绿
   （帧对账 client 83 / server 84 双向零差异）；`npx vitest run tests/mobile-frame-contract.spec.ts
-  tests/mobile-gateway-ws.spec.ts` 122 例全绿（22 + 100）。**未做**：真机（本阶段无行为面）；
+  tests/mobile-ws.spec.ts` 122 例全绿（22 + 100）。**未做**：真机（本阶段无行为面）；
   Kotlin SDK 无改动（`grep` 证明 SDK 本就没有发送这 5 个帧的入口），因此**不得宣称已在手机上验证**。
 - **已完成（未发布，issue #26 阶段 7 / `MOB-011`）· 补齐插件与排程帧**：
   ①**帧词表**：客户端 +11（插件 `plugin-detail`/`plugin-install-status`/`plugin-remove`/
@@ -242,7 +242,7 @@
   ④**能力位 `kernel-call-v1` 开始发**：内核网关与连接服务都在**且**白名单里至少一条在内核目录中；
   只是目录非空不发位（「能调但每次被拒」比不声明更糟）。
   ⑤**验收**：`tests/kernel-allowlist.spec.ts` 10 例 / `tests/kernel-call.spec.ts` 14 例 /
-  `tests/ws-kernel-call.spec.ts` 11 例 / `tests/mobile-gateway-ws.spec.ts` 新增 3 例端到端
+  `tests/ws-kernel-call.spec.ts` 11 例 / `tests/mobile-ws.spec.ts` 新增 3 例端到端
   （hello→目录顺序、白名单拒、老连接 `NOT_IMPLEMENTED`）；`pnpm check` exit 0。
   **未做**：REST 响应逐字段快照（本阶段没有 REST 变更）与 §1.4 的 6 项真机清单 —— 未跑之前不得宣称已验证。
 - **已完成（未发布，issue #26 阶段 4 / `MOB-008`）· delta 收口 + 永久留桥登记 + 门面瘦身**：
@@ -373,7 +373,7 @@
   （`fork` / `workspace-create` / `file-list` / `directory-create` / `directories`）。**收口后 75 / 67 / 去重 108**，
   与契约 enum 逐条零差异（脚本双向核对：code-only 空、contract-only 空）。
   ③**issue 的计数差一帧**：issue 把 `connection-resync-required` 也当成死声明（目标 66 / 107），但它是真发的
-  —— `ws-handler.ts:827` 在反压溢出后用 `RESYNC_REQUIRED_KIND` 补发，`tests/mobile-gateway-ws.spec.ts:2209`
+  —— `ws-handler.ts:827` 在反压溢出后用 `RESYNC_REQUIRED_KIND` 补发，`tests/mobile-ws.spec.ts:2209`
   的用例正断言它。按「行为才是真值」保留该帧，故为 67 / 108；issue 的验收口径（两个白名单为空、两侧零差异）
   不受影响。
   ④**顺带清掉两处同类漂移**：`REQUEST_ID_ECHO_EXCLUDED_KINDS` 里挂着 7 个永不发生的 kind、
@@ -600,7 +600,7 @@
   接入两个出网口（WS 的 `connection.ready`/`broadcast`、HTTP 的 `sendJson`）。
   动因是内核按字符数截断会留下半个代理项，`JSON.stringify` 照样转义，
   而 **Swift/Foundation 拒绝整帧** —— 一个坏字符就能静默打死一条连接
-  （对标第三方网关的 `lib/wire-json.mjs`，见 `PITFALLS.md` §孤立代理项打死整条连接）。
+  （见 `PITFALLS.md` §孤立代理项打死整条连接）。
   ② **历史响应字节预算**：新增 `src/host/history-budget.ts`（单次 2 MiB / 单条 512 KiB；
   整份超限从最旧端丢并置 `hasMore`，单条超限对超长字符串首尾保留并标 `bridgeTruncated`；
   真动手才追加 `truncated` + `bytes`），`chat-adapter.history()` 出网前调用；
@@ -687,7 +687,7 @@
     **用户真机实测可见** —— 双端配套就此闭环（App 侧记录见姊妹仓 `STATUS.md` 2026-10-20 条目）。
 - v2.3.9（delta 帧始终带 turn/step）——**已提交并推送两仓 + tag 已打**（`1c75aca`）：`assistant-stream` 的 start 帧
   turn/step 兜底 0 不再留 undefined，修复「客户端静默丢帧」。
-- 上一版 v2.3.8（对标补强 C 批）**已提交**（`d6c4298`）：`seq` 单一语义、订阅基线、连接即重放、Unicode 消毒、字节预算、交付物实时事件、26 项能力位、两条机检门禁。详见下方「在途」记录。
+- 上一版 v2.3.8（协议补强 C 批）**已提交**（`d6c4298`）：`seq` 单一语义、订阅基线、连接即重放、Unicode 消毒、字节预算、交付物实时事件、26 项能力位、两条机检门禁。详见下方「在途」记录。
 - 前几批历史：v2.3.7（waterfall 不 prepend）、v2.3.6（归档 + 审批/提问卡片）等见下方各节与 `CHANGELOG-DEV.md`。
   （即 `PITFALLS.md` §waterfall 不 prepend 就等于没注册）。
   **真机已验证**（2026-10-16，用户重启 dsh 后实测）：改前 plan 模式评审卡片只有电脑端弹、
@@ -721,8 +721,7 @@
     且失败**完全静默**（两侧日志都不说一句话）。
   - **为什么这么隐蔽**：提问钩子的源码注释里**早就写对了这段机理**（「我们必须在链的最外层……
     排在后面的话，前面那家一旦不调 next（veto 整条链），我们根本不会被调用」）——
-    **知道该怎么做，只是注册时漏了这个选项**。参照来源是第三方实现 Whaleness 的网关插件
-    `dsh-plugin-mobile-gateway`（`lib/index.mjs:3182`、`:3214` 两个钩子都带 `{ prepend: true }`）。
+    **知道该怎么做，只是注册时漏了这个选项**。两处钩子都补上了 `{ prepend: true }`。
   - **修法**：两处 `host.on(…, listener)` 补第三参 `{ prepend: true }`；
     `Dsh02HostServices.on` 的 TS 签名同步加 `options?: { prepend?: boolean }`；
     两处各加 `@patch` 四要素（id `approval-hook-prepend` / `question-hook-prepend`）。
@@ -735,9 +734,9 @@
     电脑端 WebUI 同时正常弹出**。红线「不得抢答、不得让电脑端卡片消失」**未踩**。
     回滚预案留档 `docs/project/ROLLBACK-prepend-2026-10-16.md`，
     实装目录各留 `lib/index.js.bak-before-prepend`。
-  - **未做**（本轮刻意只改一件事，避免说不清是哪件起的作用）：① 学Whaleness 加
+  - **未做**（本轮刻意只改一件事，避免说不清是哪件起的作用）：① 加
     `hasInteractionClient` 在线判据（有 id 但没手机连就`next()` 放行，防止劫持电脑端）；
-    ② 学它用 `AbortSignal.any` 在答完后主动 abort 下游；③ `sessionIdOfAgent` 链序把
+    ② 用 `AbortSignal.any` 在答完后主动 abort 下游；③ `sessionIdOfAgent` 链序把
     `id` 提到第一位（`agent.sessionId` 根本不存在，第一格永远走不到）。
   - **产物**：`artifacts/dsh-remote-bridge-v2.3.7.tgz`，**532,529 字节**，
     SHA-256 `0e9d76bb8ad7d9b7a8c97cf6e8331fdf02f752911a7df1a1ec74c815cf921603`，

@@ -1,7 +1,7 @@
 /**
  * 官方语音输入 WS 处理器（/ws/mobile）——纯代理内核 `speech` Remote，不持有识别模型。
  *
- * 对齐 mobile-gateway v0.11.1（其 lib/speech-input.mjs 的代理语义）：
+ * 代理语义（移动端协议 v0.11.1）：
  * - `speech-catalog`：取目录；内核无该服务时回 available:false + speech/unavailable。
  * - `speech-subscribe` / `speech-unsubscribe`：跟随就绪状态流 `speech.follow`，推 `speech-state`。
  * - `speech-configure`：设置 providerId/language。
@@ -9,7 +9,7 @@
  * - `speech-transcribe`：16k PCM16 WAV 的 Base64，每连接最多 1 个活动转写、全局最多 4 个。
  * - `speech-cancel`：取消本连接的活动转写。
  *
- * 限制与超时照搬官方网关：音频 ≤4 MiB（按 WS 帧预算换算）、转写超时 180s、
+ * 限制与超时：音频 ≤4 MiB（按 WS 帧预算换算）、转写超时 180s、
  * 每连接最多 8 个挂起操作。连接关闭时中止该连接全部任务。
  */
 import type { Principal } from '../shared/contracts.ts'
@@ -24,12 +24,12 @@ interface SpeechFailure extends Error {
 /**
  * 音频上限（**REST 对等面同一常量**，见 `bff-speech.ts`）。
  *
- * 4 MiB 是官方网关的口径：16 kHz PCM16 单声道约 2 分钟，够一句口述指令而不至于
+ * 4 MiB 是协议口径：16 kHz PCM16 单声道约 2 分钟，够一句口述指令而不至于
  * 让一帧 WS 消息撑爆 64 MiB 预算。REST 的 `POST /chat/speech/transcriptions`
  * 复用同一个值，两边不一致会让「App 能传的语音」随通道变化 —— 那是 bug，不是特性。
  */
 export const MAX_AUDIO_BYTES = 4 * 1024 * 1024
-/** 转写超时：官方网关口径 180s（REST 共用）。 */
+/** 转写超时：180s（REST 共用）。 */
 export const TRANSCRIPTION_TIMEOUT_MS = 180_000
 const GLOBAL_MAX_TRANSCRIPTIONS = 4
 const MAX_OPERATIONS_PER_CLIENT = 8
@@ -71,7 +71,7 @@ export interface SpeechCatalogRecord {
 /**
  * 归一内核 speech catalog。
  *
- * 判据与官方网关一致：`providers` 必须是数组、`selection` 必须已定义、
+ * 判据：`providers` 必须是数组、`selection` 必须已定义、
  * `maxAudioBytes`/`maxDurationSeconds` 必须是合理的数字。任何一条不满足都说明
  * 内核回的**不是**目录快照 —— 与其往下传一个形状不明的对象，不如明确失败。
  * 失败用 `speech/invalid-response`（与 WS 帧同一个码）。

@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: DeepSeek Harness Mobile Events
-  version: 2.20.0
+  version: 2.21.0
   description: |
     Live file and authorized DSH chat events. Reconnect clients must refresh
     REST state; unbounded replay is not provided.
@@ -979,7 +979,7 @@ components:
             - schedule-view
             - schedule-run
             - schedule-delete-inactive
-            # 工作区变更投影（2026-12-03，issue IKZX7G）：复刻移动网关。
+            # 工作区变更投影（2026-12-03，issue IKZX7G）。
             # summary 返回会话轮次改动摘要，diff 取指定文件的行级差异。
             - workspace-changes-summary
             - workspace-changes-diff
@@ -1013,9 +1013,9 @@ components:
             - plugin-update
             - plugin-versions
             - plugin-registries
-            # 插件管理补齐（issue IL00L0）：按网关 v0.12.2 的 plugin-management-v1 /
+            # 插件管理补齐（issue IL00L0）：plugin-management-v1 /
             # plugin-updates-v1 补齐缺帧。既有 `plugin-settings` 保持原义（启用/停用
-            # bundle），故启用类另起与网关同名的 `plugin-bundle-set-enabled`。
+            # bundle），故启用类另起同名帧 `plugin-bundle-set-enabled`。
             - plugin-install-cancel
             - plugin-bundle-set-enabled
             - plugin-entry-set-enabled
@@ -1228,7 +1228,7 @@ components:
             - plugin-registries
             - plugin-settings
             # 插件管理补齐的应答（issue IL00L0）：与请求同名，
-            # 外加三帧另有 kind（网关口径）与更新进度推送帧。
+            # 外加三帧另有 kind 与更新进度推送帧。
             - plugin-install-cancel
             - plugin-bundle-set-enabled
             - plugin-entry-set-enabled

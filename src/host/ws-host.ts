@@ -1,7 +1,7 @@
 /**
  * 主机信息快照 WS 处理器（/ws/mobile）。
  *
- * 对齐 mobile-gateway v0.11.1 的 `host` 帧：返回 bridge 版本、宿主主目录、附着会话数、
+ * `host` 帧（移动端协议 v0.11.1）：返回 bridge 版本、宿主主目录、附着会话数、
  * 默认模型精简版。上游还有 dshVersion/historyFormatVersion/canOpenPath 三个内核字段，
  * 本桥没有对应内核 RPC，按可用信息尽力给出（canOpenPath 恒 false，不暴露宿主绝对工作目录）。
  *

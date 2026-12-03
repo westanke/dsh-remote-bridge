@@ -1,7 +1,7 @@
 /**
  * 定时任务 WS 处理器（/ws/mobile）——代理内核 `schedule` Remote（DSH 0.2.2 记录面）。
  *
- * 对齐 mobile-gateway v0.11.1：
+ * 移动端协议 v0.11.1：
  * - `schedule-catalog`（无会话）：全局定时任务目录 {items:[]}。
  * - `schedule-list`（带 sessionId）：该会话的定时任务。
  * - `schedule-history`（带 sessionId，limit 1..100，before?）：历史触发记录。

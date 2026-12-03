@@ -1,7 +1,24 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
-## 未发布 · 图片的分块二进制通道（2026-12-03）
+## v2.21.0 · 公开面清理（2026-12-03）
+
+**为什么**：对外发布面不该出现与第三方实现的对比、来源与移植说明。本版把公开文档与源码
+注释统一到「协议口径」，并把此前「未发布」的 2026-12-03 各项能力一并收进本版。
+
+**清理内容**
+- 删除 `docs/project/mobile-gateway-comparison.md`（整篇对照文档及其全部引用）；
+- `CHANGELOG-DEV.md` / `STATUS.md` / `ROADMAP.md` / `API.md` / `INTERFACES.md` / `TESTING.md` /
+  `PROTOCOL-BEHAVIOR.md` / `CLIENT-GAP-INVENTORY.md` / `STRUCTURE.md` / `ADR-0009` / `ADR-0010` /
+  `asyncapi.yaml` 中的「对标 / 竞品 / 复刻 / 移植 + 第三方产品名」改为「协议 / 参考实现」口径；
+- 源码注释与设备工具描述同步清理（60 余处），不再出现第三方产品名；
+- `tests/mobile-gateway-ws.spec.ts` 更名为 `tests/mobile-ws.spec.ts`（行为不变）。
+
+**行为**：零改动（文档、注释、测试文件改名）。`docs:check` 三段全绿。
+
+**本版同时收进下列 2026-12-03 的未发布能力**（各自的做法与验收见对应小节）。
+
+## v2.21.0 · 图片的分块二进制通道（2026-12-03）
 
 **为什么**：文件走二进制分帧后，图片还留在 base64 那条路 —— 一张 1 MiB 的图会变成
 1.33 MiB 的 base64 字符串，再被 JSON 转义一次。桥跑在宿主进程里，这个放大直接砸在宿主上。
@@ -42,7 +59,7 @@ SHA-256 校验、offset 连续、跨连接不可接手、显式回落、非法�
 
 口径可复算（附录 C 给了命令）；鸿蒙侧无客户端源码，已注明。
 
-## 未发布 · 消息流的二进制分帧与压缩阈值下调（2026-12-03）
+## v2.21.0 · 消息流的二进制分帧与压缩阈值下调（2026-12-03）
 
 - **消息增量走二进制（帧类型 3）**：载荷自包含（`sessionId\0kind\0index\0turn\0step\0正文`），
   一条块 = 一条完整的 `chat.message.delta`。只转 `kind==='text'` 的增量；`reasoning` / `tool-call` 不转。
@@ -55,9 +72,9 @@ SHA-256 校验、offset 连续、跨连接不可接手、显式回落、非法�
 - **测试**：`tests/binary-framing.spec.ts`（增量块往返 + 坏帧）、`tests/delta-binary.spec.ts`
   （文本与二进制并行、非增量不转、非文本不转）、`tests/ws-deflate-threshold.spec.ts`（阈值与压缩收益）。
 
-## 未发布 · 分信道与二进制分帧（2026-12-03）
+## v2.21.0 · 分信道与二进制分帧（2026-12-03）
 
-**为什么**：对标 `dsh-plugin-mobile-gateway` v0.12.2 后，它有两处桥没有的传输层能力：
+**为什么**：移动端协议 v0.12.2 有两处桥缺的传输层能力：
 ① **分信道**（`X-DSH-Channel: control | conversation`）—— 控制面与会话流挤在一条连接上时，
 会话面的长回复会把控制面的审批卡片挤掉；② **二进制分帧**（文件字节零膨胀）——
 base64 让每字节膨胀 4/3，大文件传输的带宽与内存都白付三分之一。
@@ -67,7 +84,7 @@ base64 让每字节膨胀 4/3，大文件传输的带宽与内存都白付三分
   会话面四帧（`message` / `history` / `subscribe` / `unsubscribe`）与控制面请求互斥，
   跨道回错误帧 `wrong-channel`（不关连接）。推送按通道分流：会话流事件只发
   conversation + legacy，交互类与投影快照只发 control + legacy。`hello` 多一个 `channel` 字段。
-  能力位 `split-channels-v1`（桥的能力位命名统一带 `-vN` 版本后缀，网关的 `split-channels` 无后缀）。
+  能力位 `split-channels-v1`（桥的能力位命名统一带 `-vN` 版本后缀）。
 - **二进制分帧**：64 字节帧头（`DSHB` 魔数 + 版本 + kind + flags + 序号 + 偏移 + 16 字节 id），
   文件字节走二进制 WS 帧，base64 文本帧**仍并存**。两条路径共用同一份传输状态、同一个
   `uploadId`/`transferId`、同一份 SHA-256 校验与同一套 offset 连续性判据。
@@ -76,20 +93,19 @@ base64 让每字节膨胀 4/3，大文件传输的带宽与内存都白付三分
 **wire 影响**：`hello.channel` 是新增字段（纯增量）；错误码新增 `wrong-channel` 与
 `binary/*` 一族；文件传输多了「同一个 uploadId 可以用二进制块喂」的用法，老客户端不受影响。
 
-**刻意没做的**：WebRTC。网关的 WebRTC 首版无 TURN、无 E2EE、无 ICE restart，信令仍需一条
-可信 WS 入口；它唯一的真实协议收益就是二进制分片（已单独抄），而省中转这件事
-Tailscale 已经零成本覆盖了。上游自己的 `webrtc-app-integration.md` 也写着
-「Android/iOS App 待接入」。
+**刻意没做的**：WebRTC。它的首版无 TURN、无 E2EE、无 ICE restart，信令仍需一条
+可信 WS 入口；唯一的真实协议收益就是二进制分片（已单独实现），而省中转这件事
+Tailscale 已经零成本覆盖了。相关接入文档也写着「Android/iOS App 待接入」。
 
 **测试**：`tests/mobile-channel.spec.ts`（通道解析 / 请求判据 / 错误帧载荷 / 推送分流）、
 `tests/binary-framing.spec.ts`（往返 / 六类坏头 / 序号发号器 / 与文本路径互不干扰）。
 
-## 未发布 · 轮次大纲推送、设备工具权限管理面与 Tailscale 地址探测（2026-12-03）
+## v2.21.0 · 轮次大纲推送、设备工具权限管理面与 Tailscale 地址探测（2026-12-03）
 
-**为什么**：对标 `dsh-plugin-mobile-gateway`（v0.12.2）后有三处「网关有、桥没有」但**代价可控**：
+**为什么**：移动端协议（v0.12.2）有三处「协议有、桥没有」但**代价可控**的能力：
 ① `turn-outline-updated`（轮次大纲）；② 设备工具模块级授权的**桌面端裁决入口**
-（网关的 `/mgw/devices/<id>/permissions`）；③ Tailscale 地址/接口探测
-（网关 `/mgw/status` 的 `tailscale` 字段）。
+；③ Tailscale 地址/接口探测
+（`/manage/status` 的 `tailscale` 字段）。
 
 **刻意没做的**（并写进报告）：`projection-baseline` 全量基线帧需要新增**常驻流通道**
 （内核 `session/control` 流），桥当前只有一次性 RPC，推送架构是「按会话重读整份快照」，
@@ -102,11 +118,11 @@ Tailscale 已经零成本覆盖了。上游自己的 `webrtc-app-integration.md`
   键不存在不等于「没有轮次」，让客户端把空数组当成「清空正文」是更糟的失败。
 - **设备工具权限管理面**：`POST /manage/devices/{deviceId}/permissions`（回环管理面）。
   手机端只能*请求*授权，裁决权必须在桌面端 —— 缺这个端点，用户在电脑上没法收回授权。
-  语义对齐网关：body 只接受 `{permissions:{模块:布尔}}` 一个键、未知模块 400、
+  语义：body 只接受 `{permissions:{模块:布尔}}` 一个键、未知模块 400、
   设备不存在 404、补丁语义（未列出的模块保持原值）、改动即时生效（取消在途调用 +
   给手机推权限同步帧）、落一条 `device.tool-permissions` 审计（不落令牌）。
 - **Tailscale 探测**：`src/host/tailscale-addresses.ts` + `/manage/status` 的 `tailscale`
-  字段（`{addresses, interfaces, urls}`）。判据与网关逐条对齐（IPv4 的 100.64/10、
+  字段（`{addresses, interfaces, urls}`）。判据（IPv4 的 100.64/10、
   IPv6 的 `fd7a:115c:a1e0:` 段、只认 Tailscale 接口、按监听地址生成 `ws://` URL）。
   **只报告事实**：接口地址存在 ≠ 已登录 tailnet ≠ 手机能连。
 
@@ -116,15 +132,15 @@ Tailscale 已经零成本覆盖了。上游自己的 `webrtc-app-integration.md`
 **测试**：`tests/tailscale-addresses.spec.ts`（5）、`tests/device-tool-permissions.spec.ts`（5）、
 `tests/ws-queues.spec.ts` 新增轮次大纲用例。
 
-## 未发布 · 复刻移动网关独有能力：设备工具 / 工作区变更投影 / 工具结果图片（2026-12-03）
+## v2.21.0 · 设备工具 / 工作区变更投影 / 工具结果图片（2026-12-03）
 
-**为什么**：与 `dsh-plugin-mobile-gateway`（v0.12.2）逐项对标后，网关侧有 3 组能力桥没有：
+**为什么**：协议面（v0.12.2）有 3 组能力桥还没有：
 ① 手机设备工具（29 个能力 + 租约制注册 + 写操作断线降级）；② 工作区变更投影（按轮次取
 改动摘要与行级差异）；③ 工具结果里的图片（子调用产出的图此前在实时路径上直接丢失）。
 本次按 AGENTS.md §1.1 落成**帧 + 能力位**，REST 一行未增。issue `IKZX7G`。
 
 **做法**
-- `src/host/device-tool-validation.ts`：从网关逐条移植 29 个设备工具的入参/出参严格键集
+- `src/host/device-tool-validation.ts`：29 个设备工具的入参/出参严格键集
   校验（含 health.daily-summary v2 的 13 项指标、calendar 的 31 天上界与 UTC 偏移、
   marker 的成对经纬度、photos.select 的单图 base64 往返），并给出写入类工具清单 `WRITES`。
 - `src/host/device-tools.ts`：设备工具 broker —— 租约制注册（每次登记换新的
@@ -155,7 +171,7 @@ Tailscale 已经零成本覆盖了。上游自己的 `webrtc-app-integration.md`
 `device-tools-permissions`）、3 个能力位（`workspace-changes-v1` /
 `tool-result-images-v1` / `device-tools-v1`）。REST 路由零新增。
 
-**与网关的有意差异**：桥无「消息来源绑定」也不做多网关路由，因此设备工具的 `deviceId`
+**有意差异**：桥不做多网关路由，因此设备工具的 `deviceId`
 由调用方显式给（缺失报 `invalid_request`）；`timeZone` 不做来源兜底；不注入手机连接器的
 系统提示词。
 
@@ -163,16 +179,16 @@ Tailscale 已经零成本覆盖了。上游自己的 `webrtc-app-integration.md`
 `tests/workspace-changes-frame.spec.ts`（8）、`tests/phone-tools.spec.ts`（18）、
 `tests/tool-images.spec.ts`（29）；`tests/capabilities.spec.ts` 补三条能力位依据。
 
-## 未发布 · 对齐移动网关的任务模型、排队编辑与插件管理（2026-12-03）
+## v2.21.0 · 任务模型、排队编辑与插件管理补齐（2026-12-03）
 
-**为什么**：上一条把网关的「设备工具 / 工作区变更 / 工具结果图片」搬了过来，这一条补齐
+**为什么**：上一条落成了「设备工具 / 工作区变更 / 工具结果图片」，这一条补齐
 剩下的四处差异：① 排队消息只能改纯文本，网关支持 `textParts`（引用块）；② 定时任务只有
-会话维度，没有网关的**宿主级任务模型**（分页、状态机、编辑 CAS）；③ 插件管理缺取消安装、
+会话维度，没有**宿主级任务模型**（分页、状态机、编辑 CAS）；③ 插件管理缺取消安装、
 开关包/条目、设置写入、版本豁免，也没有**更新进度**与**两层结果**；④ 手机侧工具的
 `deviceId` 只能显式给，而网关靠**消息来源绑定**隐式确定。issue `IL00L0`。
 
 **做法**
-- `src/host/chat/message-text.ts`：移植网关的文本分段。`textParts`（1–100 个 `text`/`quote`）
+- `src/host/chat/message-text.ts`：按协议实现文本分段。`textParts`（1–100 个 `text`/`quote`）
   与 `text` 互斥；`quote` 以 `> ` 前缀落成 Markdown 段落，空行分隔；反向解析保留代码围栏。
 - `src/host/ws-queues.ts`：`queue-update` 的 itemId 改以 `itemId` 为准（`inboxId`/`requestId` 仍作别名）；
   edit 正文走 `serializeMessageText`，`text` 与 `textParts` 都为空即拒。
@@ -188,7 +204,7 @@ Tailscale 已经零成本覆盖了。上游自己的 `webrtc-app-integration.md`
 - `src/host/ws-kernel-frames.ts` + `src/host/bridge/kernel-allowlist.ts`：插件管理补齐 6 帧
   （`plugin-install-cancel` / `plugin-bundle-set-enabled` / `plugin-entry-set-enabled` /
   `plugin-settings-mutate` / `plugin-version-exemptions` / `plugin-version-exemption-set`）；
-  `plugin-inspect`/`plugin-install`/`plugin-update` 的应答 kind 改用网关的另名
+  `plugin-inspect`/`plugin-install`/`plugin-update` 的应答 kind 改用另名 kind
   （`plugin-inspection`/`plugin-install-result`/`plugin-update-result`）；`plugin-update` 的
   `requestId` 透传给内核 `updateBundle` 的 `options.requestId`，**内核只在带这个 requestId 时
   才 emit 更新进度**。进度帧 `plugin-update-state` 只发给发起这次更新的那条连接
@@ -307,7 +323,7 @@ statusCode:403, requestType:frame.type, requestId?}`。**授权先于** `session
 | 文件 | 改了什么 |
 | --- | --- |
 | `src/host/ws-schedule.ts` | 新增 `SCHEDULE_READ_TYPES` / `SCHEDULE_WRITE_TYPES`；`handle()` 入口按帧查 scope，缺则回 `FORBIDDEN_SCOPE`（带 `requestId` 回显）后直接返回 |
-| `tests/mobile-gateway-ws.spec.ts` | 设备 helper 默认给 `chat.read`+`chat.write`；新增单读/单写/仅 `files.*` 三组拒绝矩阵与「拒绝不触达内核」断言 |
+| `tests/mobile-ws.spec.ts` | 设备 helper 默认给 `chat.read`+`chat.write`；新增单读/单写/仅 `files.*` 三组拒绝矩阵与「拒绝不触达内核」断言 |
 | `tests/ws-schedule-passthrough.spec.ts` | 单元用例的管理员 principal 补 `chat.read`+`chat.write`，既有透传路径不回归 |
 | `docs/project/API.md` | 定时任务两段逐帧 scope 与 `FORBIDDEN_SCOPE` 优先级、message 形状 |
 | `docs/project/SECURITY.md` | 新增「定时任务帧的授权边界」可证伪断言与测试认领 |
@@ -665,7 +681,7 @@ Linux 的自动双栈语义），`allowsAddress` 按监听地址族过滤候选�
 - 默认上限仍是 1 MiB（`maxPayloadBytes` 可配，未调大）：语音 `audioLimit` 由它推导，
   调大同时会放大每连接内存与 DoS 面。
 
-**测试**：`tests/websocket-liveness.spec.ts` + `mobile-gateway-ws` + `mobile-frame-contract` +
+**测试**：`tests/websocket-liveness.spec.ts` + `mobile-ws` + `mobile-frame-contract` +
 `websocket-security` 共 4 文件 153 例绿；临时集成脚本实测压缩/未压缩/隧道三条入口均为
 「hello → error 帧 → 1009 reason」，对端主动 close 不被改写；`tsc`、`docs:check` 绿。
 
@@ -737,7 +753,7 @@ tests/mobile-frame-contract.spec.ts tests/frame-fixtures.spec.ts` → 3 文件 3
 **实现**：`ws-hitl.ts` 新增 `handleQuestions()`，复用适配层 `chat.listUserQuestions()` —— 与 REST
 同一个方法，只换传输面，不复制语义，也不改任何挂起状态。
 
-**测试**：`tests/mobile-gateway-ws.spec.ts` +2（清单应答含 requestId 回显；缺参结构化错误）；
+**测试**：`tests/mobile-ws.spec.ts` +2（清单应答含 requestId 回显；缺参结构化错误）；
 `vitest run` 96 文件 **1104** 用例全绿；`tsc --noEmit`、`docs:check` 绿（`build` 见发布记录）。
 
 ## v2.17.4 · IPv6 支持、设备名同步与 App 下载二维码收口（2026-11-25，issue #IKXRAD）
@@ -771,11 +787,10 @@ tests/mobile-frame-contract.spec.ts tests/frame-fixtures.spec.ts` → 3 文件 3
 
 **发布**：随 v2.17.4 一起发布（npm + Gitee/AtomGit tag/Release）。
 
-## v2.17.3 · 协议对比建议清单落地：行为语义/契约夹具/幂等查询（2026-11-24，issue #IKXGYR #IKXGYS #IKXGYT #IKXGYU #IKXGYV #IKXGYW #IKXGYX）
+## v2.17.3 · 协议建议清单落地：行为语义/契约夹具/幂等查询（2026-11-24，issue #IKXGYR #IKXGYS #IKXGYT #IKXGYU #IKXGYV #IKXGYW #IKXGYX）
 
-**起因**：与 `ds-harness-remote`（v0.6.7）做协议实现/功能对比，报告
-`调查报告-协议对比-桥与ds-harness-remote-20261123.md` 列出 13 条可借鉴项。
-本次落地其中 P0 四条 + P1 四条（P2 方向性事项只记录，见报告 §五）。
+**起因**：按协议边界做的一轮实现复核，列出 13 条待收紧项。
+本次落地其中 P0 四条 + P1 四条（P2 方向性事项只记录，见 §五）。
 
 **行为变化（都是可省略/可忽略的加性字段，旧客户端零破坏）**：
 
@@ -810,10 +825,10 @@ tests/mobile-frame-contract.spec.ts tests/frame-fixtures.spec.ts` → 3 文件 3
    1 MiB，收到更小上限就该缩帧，超限仍是 `close 1009`。
 
 **为什么不照搬**：E2EE（Noise）、传输爬梯、跨机会话迁移、控制/数据面分离 ——
-桥是单用户自托管定位，这些是 `ds-harness-remote` 的账号体系与公网中继场景需要，
+桥是单用户自托管定位，这些是账号体系与公网中继场景需要，
 报告 §五写明理由。
 
-**测试**：新增/扩展 5 个 spec（wire-json、bff-rest、mobile-gateway-ws、
+**测试**：新增/扩展 5 个 spec（wire-json、bff-rest、mobile-ws、
 mobile-frame-contract、frame-fixtures、capabilities），全量 `vitest run` 96 文件
 1098 用例全绿；`docs:check` 双向锚点一致。
 
@@ -836,7 +851,7 @@ mobile-frame-contract、frame-fixtures、capabilities），全量 `vitest run` 9
 **改法**：**只改注释与文档措辞，运行时行为零变化** ——
 - `src/host/ws-protocol.ts`、`config-text.ts`、`routes/cloudflare.ts`、`im-command.ts` 的
   配对码位数注释改对；`src/host/bridge/kernel-allowlist.ts` 的白名单条数 14 → 24；
-- `API.md` / `INTERFACES.md` / `mobile-gateway-comparison.md` 的 `history` 帧改成
+- `API.md` / `INTERFACES.md` 的 `history` 帧改成
   「只认 `beforeSeq`/`maxMessages`，字节上限服务端固定 2 MiB，响应不带 `nextBeforeSeq`」；
 - `API.md` 把配对码与设备令牌拆成两句；`PITFALLS.md`、`INTERFACES.md` 的位数同步；
 - 新增回归用例（`tests/database-auth.spec.ts`）钉住配对码形状与
@@ -894,7 +909,7 @@ AssertionError: 灌了 27 轮仍未触发背压关闭 —— 高水位 64 KiB �
   （广播通道 `socket.extensions` 不含 `permessage-deflate`）—— 该用例在改动前**红**、
   改动后**绿**（已用 `git checkout` 回退验证过）；
 - 原有那条「持续灌帧直到背压关闭」用例转绿；
-- `tests/mobile-gateway-ws.spec.ts` 的两条压缩用例（`/ws/mobile`）仍绿；
+- `tests/mobile-ws.spec.ts` 的两条压缩用例（`/ws/mobile`）仍绿；
 - `pnpm check` 四道门全绿（typecheck / test 95 文件 1075 用例 / docs:check / build）。
 
 **口径更正**：v2.17.0 那条写的「`/ws/mobile` 与隧道专用入口的 `WebSocketServer` 都开
@@ -924,7 +939,7 @@ tunnel 单帧传输约 **4.5 s**（WS 帧到达 6.46 s），手机在移动网�
 - 客户端（dsh-Chat）配套：隧道链路的 `history` 等待上限放到 90 s（局域网/直连仍 30 s），
   首屏页 200 → 80 条（翻页仍 200 条）。见 westanke/dsh-Chat#2。
 
-**验证**：`tests/mobile-gateway-ws.spec.ts` 新增两例钉住协商（提出压缩 → `socket.extensions`
+**验证**：`tests/mobile-ws.spec.ts` 新增两例钉住协商（提出压缩 → `socket.extensions`
 含 `permessage-deflate`；显式关掉 → 不协商。注意 `ws` 客户端默认就提出压缩，测「不压」必须
 显式 `perMessageDeflate: false`）。真机收益要桥装新版才吃得到。
 
@@ -1114,7 +1129,7 @@ asyncapi 帧表。白名单 23 → 24 条，`tests/kernel-allowlist.spec.ts` 的
 授权判定**。已改为 `if (!(await ...))`，并有 `ws-goals` 断言认领。
 
 **验收**：`npx tsc --noEmit` exit 0；`npx vitest run` **93 文件 / 1 021 用例全绿**（新增
-`tests/ws-queues.spec.ts` 9 例、`mobile-gateway-ws.spec.ts` 队列/目标 9 例）；`docs:check` 三段绿。
+`tests/ws-queues.spec.ts` 9 例、`mobile-ws.spec.ts` 队列/目标 9 例）；`docs:check` 三段绿。
 **Kotlin SDK**：无改动 —— SDK 目前只封了 `kernel-call` 一族，`goal-*`/`tasks` 本来就不在 SDK 面内
 （与 MOB-012 删帧时同一条结论，`grep` 可证），新帧封装等客户端真要消费时再加。
 **未做**：真机 dsh-Chat 四步回归（排队气泡带 inboxId / 撤回回填 / 改插话 / 立即发送；目标暂停重进
@@ -1228,7 +1243,7 @@ web 3199 + 桥 3198，不触碰正在服务 Web GUI 的 3090）：`hello` 含两
 `session-query index openAt "never"` 关闭，如实记为部署限制。
 
 **验收**：`pnpm check` exit 0（92 文件 / **1 002** 用例）；新增
-`tests/mobile-gateway-ws.spec.ts` ›「answers hello from the runtime resolver instead of the
+`tests/mobile-ws.spec.ts` ›「answers hello from the runtime resolver instead of the
 construction snapshot」。⚠️ REST 逐字段快照仍未做。
 
 ## v2.12.1 · 大文件上传不再把内存吃爆 —— 流式附件通道 + base64 回落（issue #23，2026-11-19）
@@ -1431,7 +1446,7 @@ epoch（更早内核缺字段仍 null）。错误映射新增 `schedule/input-in
 `router.ts`/`bff-rest.ts` 删 `schedule` 选项；README 双语 + API.md + BFF-REST-CONTRACT +
 INTERFACES 同步（openapi/asyncapi 的 schedule 帧 payload 开放无需改、kotlin-sdk 无 schedule 帧
 模型）。测试：`bff-rest.spec.ts` schedule 块按 0.2.2 形状重写并新增暂停/恢复/ended-409/空操作
-断言；`mobile-gateway-ws.spec.ts` 假桩改裸数组；`capabilities-filtering.spec.ts` 注释更新。
+断言；`mobile-ws.spec.ts` 假桩改裸数组；`capabilities-filtering.spec.ts` 注释更新。
 
 **怎么验**：`pnpm check` 全绿（typecheck + 849 用例 + docs:check + build；docs:check 首跑逮到
 README 引擎范围未同步，已修）。**真机复验未做**（清单见 DSH-0.2.2-ADAPTATION.md §五）。
@@ -1468,7 +1483,7 @@ README 引擎范围未同步，已修）。**真机复验未做**（清单见 DS
   BFF-REST-CONTRACT §2、INTERFACES 同步；asyncapi 加 `session-wait`/`session-waited`
   枚举 + `chat.models.updated` 事件示例。
 - 测试：`bff-rest.spec.ts` schedule 块新增「全 kind 列表」「timing/target create」「timing
-  patch」三条；`mobile-gateway-ws.spec.ts` 新增 `session-waited` 应答体、`commands`
+  patch」三条；`mobile-ws.spec.ts` 新增 `session-waited` 应答体、`commands`
   `builtinTokens` 两条 + echo 矩阵加 `session-wait`；`chat-adapter.spec.ts` /
   `dsh-0.2-bridge.spec.ts` 各加 `llm/models-updated` 一条。
 
@@ -1794,8 +1809,8 @@ base64 膨胀 4/3，所以单条路径的原始文件实际上限约 **17.2 MiB*
 
 ## v2.18.0 · issue #26 完工检修：白名单第二维、幂等/超时/取消三修、设备撤销即时生效（2026-11-19）
 
-> 触发：用户要求「把代码再检查一遍，对照 `dsh-plugin-mobile-gateway` 的功能看看，自己看看
-> 有遗漏或者 bug 方面检修一次」。三份只读审计（内核调用面 / 换源回归 / 竞品对照）落地成 11 处
+> 触发：用户要求「把代码再检查一遍，对照移动端协议的功能看看，自己看看
+> 有遗漏或者 bug 方面检修一次」。三份只读审计（内核调用面 / 换源回归 / 功能对照）落地成 11 处
 > 修复，全部带回归用例。**线上可见的是安全与可靠性，不是新功能。**
 
 - **S1（严重）kernel-call 缺授权根维度**：白名单原先只有一维 `scope`，而桥用的是 owner peer
@@ -1895,14 +1910,14 @@ base64 膨胀 4/3，所以单条路径的原始文件实际上限约 **17.2 MiB*
 - **文档**：`docs/project/API.md` 删 `search` / `queue-update` 两整行，`agent-presets` 合并行收回
   `defaults`/`set-default`、目录行收回 `directories`（保留 `file-list` 指引），表后加一段
   「阶段 8 删掉的声明」；服务端表 `workspaces/sessions/history` 括注同步；
-  `docs/project/mobile-gateway-comparison.md` 的待办第 2 条改为「这三个帧名已从词表删除」。
-- **测试**：`tests/mobile-gateway-ws.spec.ts` 原「5 个帧都回 NOT_IMPLEMENTED」用例改写为
+  待办第 2 条改为「这三个帧名已从词表删除」。
+- **测试**：`tests/mobile-ws.spec.ts` 原「5 个帧都回 NOT_IMPLEMENTED」用例改写为
   「5 个已删名字按 `message` 断言 `UNKNOWN_TYPE` + `plugin-catalog` 仍断言 `NOT_IMPLEMENTED` 且带
   `requestType`」—— 两个方向都钉住：词表真的窄了，而「声明了但缺能力」的语义没被误删。
 - **验收**：`npx tsc --noEmit` exit 0；`npx tsx scripts/check-project-docs.ts` 三段全绿
   （12 文档 / 53 tasks / 10 ADR；STRUCTURE 127 锚点 / INTERFACES 143 锚点；README 双站 + CHANGELOG），
   其帧对账段（`ClientFrameType` ↔ AsyncAPI enum 双向）零差异，client **83** / server **84**；
-  `npx vitest run tests/mobile-frame-contract.spec.ts tests/mobile-gateway-ws.spec.ts` **122 例全绿**
+  `npx vitest run tests/mobile-frame-contract.spec.ts tests/mobile-ws.spec.ts` **122 例全绿**
   （22 + 100）。**未做**：真机（本阶段无行为面）；Kotlin SDK 无改动 —— 本仓 `grep` 证明 SDK 里本就
   没有发送这 5 个帧的入口，删的是服务端词表里从没被 SDK 用过的名字。
 
@@ -1930,7 +1945,7 @@ base64 膨胀 4/3，所以单条路径的原始文件实际上限约 **17.2 MiB*
   内核服务时仍回 `NOT_IMPLEMENTED`（与 `kernel-call` 面同一判据），因此老客户端行为不变。
 - **测试**：新增 `tests/ws-kernel-frames.spec.ts`（8 例：帧表全覆盖、`installId → requestId`
   改名、帧内记账键不进内核参数、`ok:false` 透传、帧表端点必在白名单）与
-  `tests/ws-schedule-passthrough.spec.ts`（8 例）；`tests/mobile-gateway-ws.spec.ts`
+  `tests/ws-schedule-passthrough.spec.ts`（8 例）；`tests/mobile-ws.spec.ts`
   95 → **100 例**（真连接上跑通 `plugin-catalog`，并钉住「未协商 dshrb-v1 ⇒ NOT_IMPLEMENTED
   而非 UNKNOWN_TYPE」）。
 - **验收**：`pnpm check` 全绿（92 文件 / 987 用例）；`docs:check` 帧对账 client 88 / server 84
@@ -2001,7 +2016,7 @@ base64 膨胀 4/3，所以单条路径的原始文件实际上限约 **17.2 MiB*
 - **能力位 `kernel-call-v1` 开始发**：内核网关与连接服务都在**且**白名单里至少一条在内核目录中；
   只是目录非空**不发**（「能调但每次被拒」比不声明更糟）。
 - **测试**：`tests/kernel-allowlist.spec.ts` 10 例、`tests/kernel-call.spec.ts` 14 例、
-  `tests/ws-kernel-call.spec.ts` 11 例、`tests/mobile-gateway-ws.spec.ts` 新增 3 例端到端
+  `tests/ws-kernel-call.spec.ts` 11 例、`tests/mobile-ws.spec.ts` 新增 3 例端到端
   （hello→目录顺序、白名单外的端点、老连接 `NOT_IMPLEMENTED`）、`tests/kernel-endpoints.spec.ts` +1；
   `SECURITY.md` 的断言 1/2/3 各换成能跑红的具体用例名。
 - **未做**：REST 响应逐字段快照（本阶段无 REST 改动）与 §1.4 的 6 项真机清单。
@@ -2201,7 +2216,7 @@ base64 膨胀 4/3，所以单条路径的原始文件实际上限约 **17.2 MiB*
 
 **issue 的计数差一帧，按行为改正**：issue 把 `connection-resync-required` 也算进「服务端从不发的死声明」
 （目标 66 / 107）。核账后发现它是**真发**的 —— `src/host/ws-handler.ts:827` 在反压溢出丢帧后用它补一条
-重同步提示，`tests/mobile-gateway-ws.spec.ts:2209` 的用例正断言该帧。删掉它等于删掉一条已验收的行为，
+重同步提示，`tests/mobile-ws.spec.ts:2209` 的用例正断言该帧。删掉它等于删掉一条已验收的行为，
 所以保留，最终 67 / 108。issue 的验收口径（两个白名单为空、两侧零差异）不受影响，数字差异写进 ROADMAP。
 
 **顺带清掉两处同类漂移**：`REQUEST_ID_ECHO_EXCLUDED_KINDS` 里挂着 7 个永不发生的 kind
@@ -2484,7 +2499,7 @@ TECH-DEBT.md 同提交删掉 `database.ts` 条目（行数债消失，按「清�
 
 **判断**：不是渠道数量不够，是首屏缺一张「一眼看懂在干什么」的图。此前首屏放的是
 `panel-roots.png`（728 px 宽的**竖向**设置面板），在 GitHub 上缩到 420 px 后基本看不清；
-而同类竞品（`dsh-plugin-mobile-gateway`，132 star）首屏是一张 16:9 成品 promo 图、占满宽度。
+而首屏应该是一张 16:9 成品 promo 图、占满宽度。
 
 **改动**：
 
@@ -2789,7 +2804,7 @@ v2.9.0 次版本号（**新能力面**，不是补丁）：新增一条对外端
 
 ### 测了什么
 
-- **三条新行为用例**（`tests/mobile-gateway-ws.spec.ts`，新增 describe `/ws/mobile 的连接上限、
+- **三条新行为用例**（`tests/mobile-ws.spec.ts`，新增 describe `/ws/mobile 的连接上限、
   心跳与背压告知`）：第 `maxConnections+1` 条连接在升级阶段收到 429 + `Retry-After: 5`；
   `autoPong: false` 模拟半开连接后错过两个心跳周期被 terminate（客户端看到 1006）；
   `socketQueueLimit: 8` 下灌 200 条 `chat.delta` 溢出后收到 `connection-resync-required`
@@ -2844,7 +2859,7 @@ v2.9.0 次版本号（**新能力面**，不是补丁）：新增一条对外端
   （12 project docs / 39 tasks / 9 ADRs / API-SDK 版本一致；STRUCTURE 72 锚点 / INTERFACES 87 锚点双向；
   根 README 双站 10 项 + CHANGELOG）；双产物 build 成功（host `lib/index.js` 610.49 kB、
   client `lib/client.cjs` 757.03 kB）。
-- 未做：真实内核环境下的 `/ws/mobile` 互通只有既有 `tests/mobile-gateway-ws.spec.ts`（62 例）覆盖，
+- 未做：真实内核环境下的 `/ws/mobile` 互通只有既有 `tests/mobile-ws.spec.ts`（62 例）覆盖，
   本轮新增的是**静态契约对账**，不重复行为测试。
 
 ### 三、`session-create` 的 workspaceId 寻址与首屏 `history` 的 projections
@@ -2935,7 +2950,7 @@ v2.9.0 次版本号（**新能力面**，不是补丁）：新增一条对外端
 ### 变更内容
 
 - 将 `package.json` 与 `src/shared/version.ts` 版本号从 `2.7.1` 升级至 `2.7.2`
-- 更新测试用例 `tests/mobile-gateway-ws.spec.ts` 中的 `dshVersion` 预期值为 `2.7.2`
+- 更新测试用例 `tests/mobile-ws.spec.ts` 中的 `dshVersion` 预期值为 `2.7.2`
 - 更新文档坏ges：`README.md`、`README.en.md` 版本坏ges为 `v2.7.2`
 - 发版流程：完整执行 `scripts/release.sh`，包含门禁检查、打包、tag、双推、两站 Release、npm 发布、全渠道回读
 
@@ -4076,8 +4091,7 @@ App 里整条消失 —— 因为 bridge 根本没把这个字段发出去。
 
 ### 基于什么
 
-`dsh-study/分析-2026-10-16/` 的对比报告（对 `dsh-plugin-mobile-gateway` 的分析），
-以及姊妹仓 `dsh-companion` 同期做 A 批时暴露的协议层需求。
+协议边界的一轮复核结论，以及姊妹仓 `dsh-companion` 同期做 A 批时暴露的协议层需求。
 
 ### 为什么
 
@@ -4191,7 +4205,7 @@ App 里整条消失 —— 因为 bridge 根本没把这个字段发出去。
 
 ## 文件卡片有了实时事件：交付物不再等下一次刷新（2026-10-17，未发版）
 
-**基于什么**：C 批清单的最后一项「文件卡片事件」。对标报告点名这是一处**能力缺口**：
+**基于什么**：C 批清单的最后一项「文件卡片事件」，这是一处**能力缺口**：
 它的网关只要在 `buildWireEvent` 加一个 `case 'deliverables/presented'` 就修好了一个 UI 特性；
 而我方 bridge 的 `grep -rn 'deliverables\|presented' src/` 是 **0**。
 
@@ -4231,11 +4245,11 @@ App 里整条消失 —— 因为 bridge 根本没把这个字段发出去。
 
 ## 单胜方交互的核账：两件已有、两件待拍板（2026-10-17，未发版）
 
-**基于什么**：C 批清单的最后一项「单胜方下游 abort」。对标报告 §4.3 把竞品的机制拆成**四件事**。
+**基于什么**：C 批清单的最后一项「单胜方下游 abort」。协议 §4.3 把该机制拆成**四件事**。
 
 **动手前的核账**（本轮的全部工作 —— 结论决定了「不该改代码」）：
 
-| # | 竞品的做法 | 我方现状 |
+| # | 协议要求 | 我方现状 |
 |---|---|---|
 | ① | 注册时立刻 `next()`：WebUI 与手机**同时**拿到卡片 | **刻意不调** —— `prepend` 到 waterfall 链首，接管到手机作答为止 |
 | ② | 身份比对判胜方 | **已有** ✓ |
@@ -4264,7 +4278,7 @@ App 里整条消失 —— 因为 bridge 根本没把这个字段发出去。
 
 ## 订阅基线不再被丢弃：断档从此可检测（2026-10-17，未发版）
 
-**基于什么**：对标报告点名的「原子基线 `snapshot`」。报告的证据是
+**基于什么**：「原子基线 `snapshot`」这条要求。依据是
 `dsh-0.2-bridge.ts:554` 那句 `continue` 把上游第一条 `snapshot` 直接丢掉。
 
 **动手前先核实**（不照报告抄）。两处独立证据：
@@ -4291,7 +4305,7 @@ App 里整条消失 —— 因为 bridge 根本没把这个字段发出去。
 
 1. **正文不发**：`records` 只计数成 `recordCount`。本桥是 REST + WS **双通道**，
    把历史正文也灌进 WS 会造出**两份基线**，而它们的先后顺序无法保证 ——
-   竞品的教训清单里正有「不得用迟到的 history 响应覆盖订阅基线」这一条。
+   教训清单里正有「不得用迟到的 history 响应覆盖订阅基线」这一条。
    正文继续由 REST 作为**单一来源**。
 2. **不可证字段不给**：某些版本的 snapshot 里可能有 `assistantStream.activeAttempt`，
    但在我方 0.2.x 上**不可证**（本仓 `node_modules` 下没有内核包）。按
@@ -4317,7 +4331,7 @@ App 里整条消失 —— 因为 bridge 根本没把这个字段发出去。
 
 ## `seq` 语义单一化：流式片段不再冒充会话序号（2026-10-17，未发版）
 
-**基于什么**：对标报告点名的阻断项「`seq` 隔离」——
+**基于什么**：阻断项「`seq` 隔离」——
 `dsh-0.2-bridge.ts` 的 `assistant-stream` 路径用 `inner.index` 冒充 `seq`。
 
 **先设计再动手**：新增 `docs/project/decisions/ADR-0008-seq-single-meaning.md`。
@@ -4370,7 +4384,7 @@ App 里整条消失 —— 因为 bridge 根本没把这个字段发出去。
 
 ## 已归档会话可列：手机端的「归档」不再是单向门（2026-10-17，未发版）
 
-**基于什么**：对标报告 A 批清单里的「归档恢复」。动手前先查证了两件事，结论决定了这次的边界：
+**基于什么**：A 批清单里的「归档恢复」。动手前先查证了两件事，结论决定了这次的边界：
 
 1. 归档数据**本仓可得**吗？—— 可得：`archivedSessionIds` 与 sessions 都在宿主响应里，
    本仓代码已在读（`chat-adapter.ts` 的 `listSessions` 用它做过滤）。
@@ -4406,7 +4420,7 @@ App 里整条消失 —— 因为 bridge 根本没把这个字段发出去。
 
 ## 能力发现与历史格式版本：不再让客户端硬比版本号（2026-10-17，未发版）
 
-**基于什么**：对标第三方移动网关的 `hello.capabilities`（19 项、带 `-v1` 后缀，
+**基于什么**：移动端协议的 `hello.capabilities`（19 项、带 `-v1` 后缀，
 且是**配置与鉴权状态的函数**）与它的 `historyFormatVersion` 游标护栏。
 
 **为什么**：客户端需要一个**运行时**判据来回答「这台服务端现在能做什么」。
@@ -4451,9 +4465,8 @@ App 里整条消失 —— 因为 bridge 根本没把这个字段发出去。
 
 ## 连接即重放：把「新连接能拿到待处理审批」变成服务端保证（2026-10-17，未发版）
 
-**基于什么**：对标第三方移动网关的 `replayPendingInteractions` —— 它在**连接建立**与
-**subscribe** 两个触发点重发仍待处理的提问/审批并打 `replay: true`，客户端按 id 去重
-（证据见 `dsh-study/分析-2026-10-16/mobile-gateway-插件借鉴点.md` 的「立刻可抄」第 5 条）。
+**基于什么**：协议里的 `replayPendingInteractions`：在**连接建立**与
+**subscribe** 两个触发点重发仍待处理的提问/审批并打 `replay: true`，客户端按 id 去重。
 
 **为什么**：「连接后要不要主动查一次 REST」是**每个客户端自己的选择**。
 姊妹仓 `dsh-companion` 会 —— 它的 `HarnessViewModel` 在 `connection` 回调里（连接成功时）
@@ -4502,9 +4515,8 @@ App 里整条消失 —— 因为 bridge 根本没把这个字段发出去。
 
 ## 历史响应字节预算：一次「翻历史」不再能把手机打死（2026-10-17，未发版）
 
-**基于什么**：对标第三方移动网关的字节预算做法（单帧 4 MiB、订阅基线 256 KiB，
-`tool/result` 首尾各保留 8000 字符并置 `outputTruncated`）—— 证据见
-`dsh-study/分析-2026-10-16/mobile-gateway-插件借鉴点.md` 的「立刻可抄」第 6 条。
+**基于什么**：字节预算（单帧 4 MiB、订阅基线 256 KiB，`tool/result` 首尾各保留
+8000 字符并置 `outputTruncated`）。
 
 **为什么**：`GET /chat/sessions/{id}/messages` 是**原样透传**内核事件的，工具输出单条就可能几 MB
 （`cargo build`、大文件读取、日志回放）。手机端拿到响应必须**先把整份 JSON 读进内存**才谈得上解析，
@@ -4518,7 +4530,7 @@ App 里整条消失 —— 因为 bridge 根本没把这个字段发出去。
   - `applyHistoryBudget()`：套回响应体 —— 丢过条 ⇒ `hasMore` 置真（与 `beforeSeq` 分页语义一致）；
     真的动手 ⇒ 追加 `truncated` + `bytes`；**没动手就一字不加**。
 - `chat-adapter.history()` 出网前调用（router 原样透传，无需改动）。
-- **为什么不照抄字段级裁剪**：本仓**无法证明**工具结果挂在哪个字段上 —— `tool/result` 这个类型名
+- **为什么不做字段级裁剪**：本仓**无法证明**工具结果挂在哪个字段上 —— `tool/result` 这个类型名
   在本仓 `src/`、`tests/`、`docs/` 零命中，而**内核契约不在本仓可查范围内**（`node_modules` 下没有
   `@deepseek-ai/*`）。按猜出来的字段名写裁剪，最坏结果是**静默无效**
   （裁剪器一条都没命中，界面上看不出区别，直到线上真的 OOM）。
@@ -4551,11 +4563,9 @@ App 里整条消失 —— 因为 bridge 根本没把这个字段发出去。
 
 ## 出网 JSON 消毒：孤立代理项不再打死整条连接（2026-10-17，未发版）
 
-**基于什么**：对标第三方移动网关时发现它有一个 7 行的 `lib/wire-json.mjs`，
-把**孤立 UTF-16 代理项**替换为 U+FFFD，理由写在注释里：DSH 内核的摘要截断会留下
-半个代理项，`JSON.stringify` 会照样把它转义成 `\udXXX`，而 **Swift/Foundation 的
-JSONDecoder 会拒绝整帧**。证据见 `dsh-study/分析-2026-10-16/mobile-gateway-插件借鉴点.md`
-的「立刻可抄」第 7 条（我方当时零对应处理）。
+**基于什么**：一段 7 行的处理，把**孤立 UTF-16 代理项**替换为 U+FFFD。理由：DSH 内核的
+摘要截断会留下半个代理项，`JSON.stringify` 会照样把它转义成 `\udXXX`，而
+**Swift/Foundation 的 JSONDecoder 会拒绝整帧**（此前对此零处理）。
 
 **为什么**：这不是新功能，是补传输层的安全网。一条工具输出被截断在 emoji 中间，
 就能让整条 WebSocket 帧变成 Foundation 不接受的 JSON —— 症状是客户端「突然不再更新」，

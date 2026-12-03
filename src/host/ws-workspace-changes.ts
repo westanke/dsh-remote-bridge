@@ -1,7 +1,7 @@
 /**
  * 工作区变更投影 WS 处理器（/ws/mobile，issue IKZX7G）。
  *
- * 复刻移动网关 workspace-changes-v1 的两个拉取帧：
+ * 实现 workspace-changes-v1 的两个拉取帧：
  * - `workspace-changes-summary`：按 (sessionId, seq) 取会话轮次改动摘要；
  * - `workspace-changes-diff`：按摘要内的文件下标取单文件行级差异。
  *

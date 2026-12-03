@@ -18,7 +18,7 @@
  *
  * ## 为什么单独开一个 spec
  *
- * `tests/mobile-gateway-ws.spec.ts` 走的是「真 server + 真 WebSocket」的路，
+ * `tests/mobile-ws.spec.ts` 走的是「真 server + 真 WebSocket」的路，
  * 它验的是端到端的帧协议；这里要验的是**桥内部交给内核的是什么形状**，
  * 直接对着 `FileTransferHandler` 打帧更省事，也更贴近病灶。
  */

@@ -71,7 +71,7 @@ workspace/unpinSession { request: { sessionId } }   scope: chat.write
 > **注意**：面向人的文档也已收录：`docs/project/API.md:884`（能力位）、`:1048`（帧表）、
 > `:1106`（应答类型）；授权边界的可证伪断言在 `docs/project/SECURITY.md` 的
 > 「会话置顶的授权边界（2026-11-28 起，`session-pin-v1`）」一节，回归钉子是
-> `tests/mobile-gateway-ws.spec.ts` › `pins and unpins a visible session over frames, idempotently`。
+> `tests/mobile-ws.spec.ts` › `pins and unpins a visible session over frames, idempotently`。
 
 ### 1.3.1 帧与应答
 

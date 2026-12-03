@@ -382,7 +382,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/ws-protocol.ts` | file | WS 线路协议常量、帧类型与编解码（/ws/mobile） |
 | `src/host/ws-kernel-call.ts` | file | 通用内核调用面 WS 处理器（issue #26 阶段 5）：KernelCallHandler —— 只认 kernel-call / kernel-call-cancel，仅在协商到 dshrb-v1 时启用（否则回 NOT_IMPLEMENTED），连接建立即推一帧 kernel-endpoints（白名单 ∩ 目录），连接关闭 dispose 掉在飞行调用；权限与参数判定不在这里（在 kernel-allowlist / kernel-call） |
 | `src/host/ws-kernel-frames.ts` | file | 通用内核调用面「既有帧 → 内核端点」处理器（issue #26 阶段 7）：KernelFrameHandler —— 插件族十帧经 kernel-allowlist 的 KERNEL_FRAME_CALLS 走同一个 KernelCallService（scope 判据/在飞行表/幂等与 kernel-call 帧同源），载荷按描述符 wire 键翻译，结果装进 `{ok,value}` / `{ok,error}` 信封按同 kind 回包；未协商 dshrb-v1 回 NOT_IMPLEMENTED |
-| `src/host/device-tool-validation.ts` | file | 设备工具入参/出参校验器（issue IKZX7G）：29 个设备工具的严格键集白名单与值域（health.daily-summary v2 的 13 项指标、calendar 的 31 天上界与 UTC 偏移、marker 的成对经纬度、photos.select 单图 base64 往返），写入类工具清单 WRITES 供断线降级用；从移动网关逐条移植 |
+| `src/host/device-tool-validation.ts` | file | 设备工具入参/出参校验器（issue IKZX7G）：29 个设备工具的严格键集白名单与值域（health.daily-summary v2 的 13 项指标、calendar 的 31 天上界与 UTC 偏移、marker 的成对经纬度、photos.select 单图 base64 往返），写入类工具清单 WRITES 供断线降级用 |
 | `src/host/device-tools.ts` | file | 设备工具 broker（issue IKZX7G）：租约制注册（register/status/result/cancelled）、invoke 的完整错误链、写入类断线降级 outcome_unknown、权限变更推送；数据源是内核可选服务与设备表 |
 | `src/host/phone-tools.ts` | file | 手机设备工具面（issue IKZX7G）：25 个 phone_* 工具（发现/通用/读取/写入/地图/音乐），入参校验与身份（sessionId/toolCallId/deviceId），结果塑形（地图卡片、音乐卡片），photos.select 的存图两条路径 |
 | `src/host/phone-photo-store.ts` | file | phone-tools 的兜底存图（issue IKZX7G）：内核附件服务缺席时把手机选中的照片落到会话 cwd 的交接子目录，按 PNG/GIF/JPEG/WebP 解析尺寸，返回图片引用 |
@@ -392,7 +392,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/chat/message-text.ts` | file | 消息正文的文本与引用部分序列化（issue IL00L0）：排队编辑的 text/textParts 互斥校验、quote 段的 `> ` Markdown 化与反向解析，供 ws-queues.ts 与 phone-tools.ts 共用 |
 | `src/host/phone-request-sources.ts` | file | 消息来源绑定（issue IL00L0）：记录「哪个会话的消息来自哪台设备」，供 phone_* 工具在省略 deviceId 时隐式绑定；刻意不用 globalThis 槽位（宿主可能装多份桥） |
 | `src/host/ws-plugin-settings.ts` | file | 移动端网关 WS 插件设置命名空间写入域（issue IL00L0，能力位 plugin-management-v1）：plugin-settings-mutate 帧复用桥既有的命名空间写入路径（白名单 → ops 校验 → CAS → 审计只记路径），不另写一套判据 |
-| `src/host/tailscale-addresses.ts` | file | Tailscale 地址探测（对齐网关 `lib/tailscale-addresses.mjs`）：IPv4 的 100.64/10 与 IPv6 的 `fd7a:115c:a1e0:` 段判据、只认 Tailscale 接口、按监听地址生成 ws:// URL；供 `/manage/status` 的 `tailscale` 字段使用 |
+| `src/host/tailscale-addresses.ts` | file | Tailscale 地址探测：IPv4 的 100.64/10 与 IPv6 的 `fd7a:115c:a1e0:` 段判据、只认 Tailscale 接口、按监听地址生成 ws:// URL；供 `/manage/status` 的 `tailscale` 字段使用 |
 | `src/host/ws-schedule.ts` | file | 移动端网关 WS 定时任务域（schedule-*，代理内核 schedule Remote，缺失回 unavailable）；阶段 7 起含五个直通帧（schedule-create/edit/view/run/delete-inactive，`{request}` 原样进内核，同 kind 回 `{ok,value\|error}`） |
 | `src/host/ws-sessions.ts` | file | 移动端网关 WS 会话生命周期域（session-create/cancel/archive/rename/pin/unpin、fork、session-wait、workspace-create/update/delete，/ws/mobile） |
 | `src/host/ws-speech.ts` | file | 移动端网关 WS 官方语音域（speech-*，纯代理内核 speech Remote，4MiB/4并发/180s，缺失回 unavailable） |

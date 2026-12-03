@@ -1,7 +1,7 @@
 /**
  * 可选内核远程服务网关（`typertGateway` + `connection`）的惰性封装。
  *
- * mobile-gateway 的定时任务（schedule）与官方语音（speech）都不是本插件自己实现的能力，
+ * 定时任务（schedule）与语音（speech）都不是本插件自己实现的能力，
  * 而是把 WS 帧**原样代理**给内核通过 Typert Remote 发布的服务：
  * - `typertGateway.invoke({ namespace, method, args, peer, signal })`
  * - `typertGateway.stream({ namespace, method, args, peer, signal })`
@@ -67,7 +67,7 @@ export function createHostRemoteServices(reflect: {
     return { services: undefined, dispose: async () => {} }
   }
 
-  // 一个 owner peer 贯穿全部代理调用，与 mobile-gateway 的单 peer 模型一致。
+  // 一个 owner peer 贯穿全部代理调用（单 owner peer 模型）。
   const peer = connection.createPeer({ principal: { kind: 'owner' }, interactions: 'none' })
 
   const services: HostRemoteHandle = {

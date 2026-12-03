@@ -137,7 +137,7 @@ DEBT 台账在册）里重建了 0.1.x 的 `apiProxy` 门面 —— `sessions` /
    通用面就挂在今天的 `/ws/mobile` 上，靠子协议集合判定分流（`ws` 库自带
    `handleProtocols` 钩子 ⇒ 老 App 零改动）。
 3. **白名单是唯一执法点** —— 手机可达面 = 桥的 owner 权限；白名单外默认拒绝
-   （照抄官方 `ds-harness-remote` 的 `assertAllowed`），高危命名空间钉本地，
+   （沿用官方内核的 `assertAllowed` 口径），高危命名空间钉本地，
    每个白名单端点声明所需 scope，kernel-call 路径不得产生任何审批或提问交互；
    且**白名单不得包含桥已有的 35 个入口**（单一路径原则，避免同一能力两条路两个结果）。
 

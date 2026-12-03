@@ -1,6 +1,6 @@
 # 客户端接入缺口清单（桥已提供 · dsh-Chat 未消费）
 
-> 生成时间：2026-12-03。桥版本：`2.20.0`（`package.json`）。
+> 生成时间：2026-12-03。桥版本：`2.21.0`（`package.json`）。
 > 桥侧口径：`src/host/ws-protocol.ts`（`ClientFrameType` 118 项 / `ServerFrameKind` 128 项 /
 > `REQUEST_ID_ECHO_EXCLUDED` 17 项）、`src/host/capabilities.ts`（`BRIDGE_CAPABILITIES` 54 位）。
 > 客户端口径：`dsh-Chat/app/lib/**`（Flutter，2026-12-03 快照）。
@@ -105,7 +105,7 @@
 
 ### 3.1 设备工具（7 请求帧 + 5 服务端 kind）
 
-**这是 2026-12-03 复刻的最大增量**：桥现在能**反向调用手机**的能力。
+**这是 2026-12-03 增量的最大项**：桥现在能**反向调用手机**的能力。
 
 | 方向 | 帧 | 桥侧 |
 | --- | --- | --- |
@@ -137,7 +137,7 @@
 `-settings-mutate` / `-bundle-set-enabled` / `-entry-set-enabled` /
 `-version-exemptions` / `-version-exemption-set`（桥侧 `src/host/bridge/kernel-allowlist.ts`）。
 
-**三个必须注意的语义**（照抄网关 v0.12.2，别自己发明）：
+**三个必须注意的语义**（按移动端协议 v0.12.2，别自己发明）：
 1. **应答分两种形状**：平铺（`plugin-catalog` / `-registries` / `-settings` /
    `-settings-mutate` / `-version-exemptions`）与 `{result}` 包装（其余）。
 2. **另有 kind**：`plugin-inspect` → `plugin-inspection`、`plugin-install` →

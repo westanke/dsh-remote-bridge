@@ -1,7 +1,7 @@
 /**
  * Agent preset WS 处理器（/ws/mobile）。
  *
- * 与 `dsh-plugin-mobile-gateway` 对齐：agent-presets / session-agent-preset / select-agent-preset；
+ * 与移动端协议对齐：agent-presets / session-agent-preset / select-agent-preset；
  * session-agent-preset 锁定后不可改。
  */
 import type { Principal } from '../shared/contracts.ts'

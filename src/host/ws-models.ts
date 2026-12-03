@@ -1,7 +1,7 @@
 /**
  * 模型管理 WS 处理器（/ws/mobile）。
  *
- * 与 `dsh-plugin-mobile-gateway` 对齐：models/select-model/default-model/save-default-model。
+ * 与移动端协议对齐：models/select-model/default-model/save-default-model。
  *
  * 边界（WS 优先、REST 兜底）：
  * - `models` 带 sessionId：走内核会话模型目录（current/routable/groups/failures）。

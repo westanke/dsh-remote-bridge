@@ -58,7 +58,7 @@
 
 ## 5. 断开分类与重连策略（客户端义务；issue #IKXGYT）
 
-**铁律（吸取 ds-harness-remote 的教训）：永远不要从裸 close code 推导重试决策 ——
+**铁律：永远不要从裸 close code 推导重试决策 ——
 必须 `(code, reason)` 成对判。** 中间层（TLS 终止、反代、隧道）可能改写 close code，
 reason 是语义的另一半；两者冲突时按 reason（`error.code` 词表）解释。
 
@@ -87,8 +87,8 @@ reason 是语义的另一半；两者冲突时按 reason（`error.code` 词表�
 
 ## 6. 测试认领
 
-- 帧顺序 / requestId 回显：`tests/mobile-gateway-ws.spec.ts`（requestId echo describe）
-- 背压丢可重建帧 + resync-required 补发：`tests/mobile-gateway-ws.spec.ts`
+- 帧顺序 / requestId 回显：`tests/mobile-ws.spec.ts`（requestId echo describe）
+- 背压丢可重建帧 + resync-required 补发：`tests/mobile-ws.spec.ts`
   （`/ws/mobile 的连接上限、心跳与背压告知` describe）与 `tests/frame-hub.spec.ts`
-- 重复键帧拒且不断链：`tests/mobile-gateway-ws.spec.ts`（issue #IKXGYR describe）
+- 重复键帧拒且不断链：`tests/mobile-ws.spec.ts`（issue #IKXGYR describe）
 - close code 词表：`tests/websocket-security.spec.ts`（4001 断言）

@@ -1,7 +1,7 @@
 /**
  * 命令目录、执行与通用二级菜单 WS 处理器（/ws/mobile）。
  *
- * 与 `dsh-plugin-mobile-gateway` v0.11.1 对齐：
+ * 移动端协议 v0.11.1：
  * - commands / command-execute：斜杠命令目录与执行。
  * - command-options / command-select：标准化二级菜单，目前只服务 `model` 与 `permission`。
  *   model 选项 id = base64url(JSON([provider, model]))（opaque，客户端原样回传）；

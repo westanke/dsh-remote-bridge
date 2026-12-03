@@ -1,12 +1,12 @@
 /**
- * 工具结果图片提取（issue IKZX7G：学习移动网关 tool-result-images-v1）。
+ * 工具结果图片提取（issue IKZX7G）。
  *
- * 移植自上游 mobile-gateway `lib/tool-images.mjs`：**只传递持久附件引用**
+ * 实现要点：**只传递持久附件引用**
  * （attachmentId/mediaType/bytes/width/height/name），字节不随事件内联，
  * 客户端后续用既有 `attachment` 控制帧向 Host 读取。桥已具备 `attachment`
  * 帧（ws-handler.ts），引用结构与消息 images 一致，无上行新帧。
  *
- * 语义要点（与上游逐条对齐）：
+ * 语义要点：
  * - 只接受 png/jpeg/webp/gif 四种媒体类型；attachmentId 非空、
  *   bytes/width/height 为正安全整数，缺一不可；
  * - 失败结果不生图（data.isError / data.message.isError / data.error 任一为真即跳过）；
@@ -80,7 +80,7 @@ export function toolImages(data: Record<string, unknown>, type: string = 'tool/r
   return [...images.values()]
 }
 
-/** 需要注入工具图片引用的事件类型（与上游 mobile-gateway 一致）。 */
+/** 需要注入工具图片引用的事件类型（与移动端协议一致）。 */
 export const TOOL_IMAGE_EVENT_TYPES: ReadonlySet<string> = new Set([
   // 桥规范化后的事件名（实时路径上客户端看到的就是这三个）。
   'chat.tool.result',
@@ -95,7 +95,7 @@ export const TOOL_IMAGE_EVENT_TYPES: ReadonlySet<string> = new Set([
 /**
  * 给一条内核事件注入工具图片引用（issue IKZX7G）。
  *
- * 命中工具事件类型时提取持久附件引用挂在事件对象上（与上游 mobile-gateway 的
+ * 命中工具事件类型时提取持久附件引用挂在事件对象上（与移动端协议的
  * `{...images.length ? { images } : {}}` 形态一致）；**不修改入参事件**，返回新对象，
  * 避免影响事件总线上的其它订阅者。无命中引用时原样返回。
  */

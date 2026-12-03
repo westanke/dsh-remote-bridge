@@ -26,7 +26,7 @@ export type EventAuthorizer = (principal: Principal, event: WorkspaceEvent) => P
 /**
  * 事件订阅过滤谓词（subscribe 帧）。
  *
- * 上游 mobile-gateway 的 subscribe 是「不订阅 = 接收所有已授权会话；订阅某 sessionId
+ * subscribe 的语义是「不订阅 = 接收所有已授权会话；订阅某 sessionId
  * 后只收该会话事件」，是一条连接级的白名单（缺省放行全部）。返回 true 表示这条事件
  * 属于该连接当前的订阅集合，应当推送。
  */

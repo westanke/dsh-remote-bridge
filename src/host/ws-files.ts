@@ -1,7 +1,7 @@
 /**
  * 文件 WS 处理器（/ws/mobile）：浏览、写操作、回收站。
  *
- * 对齐 mobile-gateway v0.11.1，并在 2026-11-28 把原本只在 REST 的文件写/回收站
+ * 移动端协议 v0.11.1；2026-11-28 把原本只在 REST 的文件写/回收站
  * 补成帧（issue：帧化 REST-only 能力）：
  * - `file-list`：授权根内列举目录（FileService.list），与
  *   `GET /api/v1/roots/{id}/entries` 同源。
@@ -217,7 +217,7 @@ export class FilesHandler {
       if (selected === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'No authorized root.')
 
       const entry = await this.files.createEntry(selected, relativeInput.replace(/^\/+/, ''), 'directory')
-      // 响应 kind 与上游 mobile-gateway 对齐（同名回显 directory-create）；路径模型更严格——
+      // 响应 kind 与移动端协议一致（同名回显 directory-create）；路径模型更严格——
       // 不暴露宿主绝对路径，只回授权根 id + 根内相对条目。
       this.sendFrame({
         kind: 'directory-create',

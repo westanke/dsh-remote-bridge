@@ -9,12 +9,12 @@
  * 于是「翻一次历史把 App 卡住甚至 OOM」是完全可能的，而服务端这边毫无察觉
  * （序列化成功、HTTP 也正常返回）。
  *
- * 对标第三方移动网关：它给历史/订阅基线设了字节预算（单帧 4 MiB、订阅基线 256 KiB），
- * 并在 `tool/result` 上做「首尾各保留 8000 字符 + `outputTruncated` 标记」。
+ * 字节预算：历史响应单帧 4 MiB、订阅基线 256 KiB；`tool/result` 再做
+ * 「首尾各保留 8000 字符 + `outputTruncated` 标记」。
  *
- * ## 我们为什么不照抄字段级的做法
+ * ## 为什么不做字段级裁剪
  *
- * 它的做法依赖**自己归一化过的**事件形状（它知道哪个字段装工具输出）。
+ * 字段级裁剪依赖**自己归一化过的**事件形状（必须知道哪个字段装工具输出）。
  * 本仓是**原样透传内核事件**：`tool/result` 这个类型名在本仓（`src/`、`tests/`、`docs/`）零命中；
  * 而**内核契约不在本仓可查范围内** —— `node_modules` 下没有 `@deepseek-ai/*`
  * （那些包随 DSH 主包安装，本仓只把它们列为 peer 依赖，见 `CHANGELOG-DEV.md` 里 2.1.x 的记录）。
@@ -39,7 +39,7 @@ export const HISTORY_BYTE_BUDGET = 2 * 1024 * 1024
 /** 单条事件超过这个字节数就走字符串级裁剪。 */
 export const HISTORY_EVENT_BYTE_BUDGET = 512 * 1024
 
-/** 裁剪时首尾各保留的字符数（对标值）。 */
+/** 裁剪时首尾各保留的字符数（协议值）。 */
 export const HISTORY_KEEP_CHARS = 8_000
 
 export interface ClampedHistory {
@@ -252,7 +252,7 @@ export function applyHistoryBudget<T extends { events: unknown[]; hasMore: boole
  * 客户端带 `compact: true` 拉 history 时，事件里**每个**超长字符串都压到
  * 「首 512 + `…[truncated]…` + 尾 512」（复用 [clampStrings] 的既有格式——
  * 客户端已经认识这个标记，不需要为摘要再学一种）。这比逐字段猜「工具输出在哪个键」
- * 可靠：内核契约不在本仓可查范围内（见文件头「为什么不照抄字段级的做法」）。
+ * 可靠：内核契约不在本仓可查范围内（见文件头「为什么不做字段级裁剪」）。
  */
 export const HISTORY_COMPACT_KEEP_CHARS = 512
 

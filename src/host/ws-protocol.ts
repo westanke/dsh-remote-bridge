@@ -1,7 +1,7 @@
 /**
  * 移动端网关 WebSocket 线路协议（/ws/mobile）。
  *
- * 与 `dsh-plugin-mobile-gateway` 对齐：全 JSON 文本帧，连接即推 `hello`，
+ * 与移动端协议对齐：全 JSON 文本帧，连接即推 `hello`，
  * 子协议 `dsh-mobile-v1, dsh-pair.<code>`（首次配对）或
  * `dsh-mobile-v1, dsh-auth.<token>`（后续连接，或等价的 Authorization: Bearer 头）。
  * 不允许 URL query 带 token。
@@ -251,7 +251,7 @@ export type ClientFrameType =
   // 才接受/发出，dsh-mobile-v1 的已发布 App 既不发也不收（见 {@link KernelCallFrameData}）。
   | 'kernel-call'
   | 'kernel-call-cancel'
-  // 竞品已覆盖的插件管理与定时任务记录面（issue #26 阶段 7，MOB-011）：这里只补词表，
+  // 插件管理与定时任务记录面（issue #26 阶段 7，MOB-011）：这里只补词表，
   // 转发表分别是 kernel-allowlist.ts 的 KERNEL_FRAME_CALLS 与 ws-schedule.ts 的直通表。
   | 'plugin-detail'
   | 'plugin-install-status'
@@ -273,12 +273,12 @@ export type ClientFrameType =
   | 'schedule-view'
   | 'schedule-run'
   | 'schedule-delete-inactive'
-  // 工作区变更投影（2026-12-03，issue IKZX7G）：复刻移动网关
+  // 工作区变更投影（2026-12-03，issue IKZX7G）
   // workspace-changes-summary / workspace-changes-diff。只读面，
   // 摘要来自内核 workspaceChanges 服务的会话快照，diff 取指定文件的行级差异。
   | 'workspace-changes-summary'
   | 'workspace-changes-diff'
-  // 设备工具代理（2026-12-03，issue IKZX7G）：复刻移动网关 device-tool 帧族。
+  // 设备工具代理（2026-12-03，issue IKZX7G）：device-tool 帧族。
   // 这六帧由已配对设备发向桥：注册/查询设备工具能力，回传工具调用结果或取消。
   // invoke/cancel/permissions 是反向帧（桥 → 设备），见 ServerFrameKind。
   | 'device-tools-register'

@@ -1,7 +1,7 @@
 /**
  * 移动端网关 WebSocket 处理器（/ws/mobile）。
  *
- * 与 `dsh-plugin-mobile-gateway` 对齐：**WS 优先，REST 兜底**。连接即推 `hello`，
+ * 与移动端协议对齐：**WS 优先，REST 兜底**。连接即推 `hello`，
  * 子协议 `dsh-mobile-v1, dsh-pair.<code>`（首次配对）或
  * `dsh-mobile-v1, dsh-auth.<token>`（后续连接）。全 JSON 文本帧，帧形状 { type/kind, ... }。
  *
@@ -690,7 +690,7 @@ export class MobileGatewayWsHandler {
   // ───────────────────────── 接受连接（公共）─────────────────────────
 
   private acceptSocket(webSocket: WebSocket, principal: Principal, req: IncomingMessage, device?: { id: string; name: string; scopes: DeviceScope[]; rootIds: string[]; pairingToken?: string }): void {
-    // 分信道（issue：与 mobile-gateway v0.12.2 对齐）：客户端在 upgrade 头里声明
+    // 分信道（移动端协议 v0.12.2）：客户端在 upgrade 头里声明
     // `X-DSH-Channel: control | conversation`。缺省或值不认识一律 legacy ——
     // 老客户端不带这个头，行为必须与引入前完全一致。
     const channel = parseMobileChannel(req.headers[MOBILE_CHANNEL_HEADER])

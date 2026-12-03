@@ -1,7 +1,7 @@
 /**
  * HITL（人机交互）WS 处理器（/ws/mobile）。
  *
- * 与 `dsh-plugin-mobile-gateway` 对齐：approval-response / question-answer 双向；
+ * 与移动端协议对齐：approval-response / question-answer 双向；
  * server 的主动推送走通用 `event` 帧（`chat.question.*` / `chat.approval.*` 载荷），
  * 本处理器只负责应答与 replay 重放待处理项；
  * outcome 只能是 allowed-once | rejected，不支持“始终允许”。
@@ -46,7 +46,7 @@ export class HitlHandler {
     }
     try {
       const view = await this.chat.decideApproval(principal, sessionId, approvalId, outcome)
-      // mobile-gateway: 先回执，再广播 resolved（事件总线也会广播 approval.resolved）。
+      // 先回执，再广播 resolved（事件总线也会广播 approval.resolved）。
       this.sendFrame({ kind: 'approval-response', data: { sessionId, approvalId, outcome, accepted: true } })
       this.sendFrame({ kind: 'approval-resolved', data: { sessionId, approvalId, outcome, view } })
     } catch (error) {
@@ -70,7 +70,7 @@ export class HitlHandler {
       await this.chat.answerUserQuestion(principal, sessionId, callId, { answers })
       this.sendFrame({ kind: 'question-response', data: { callId, action: 'answer', accepted: true } })
     } catch (error) {
-      // not-pending / reply-queued / bad-response 等映射为 accepted:false 回执（对齐 mobile-gateway），而非 error 帧。
+      // not-pending / reply-queued / bad-response 等映射为 accepted:false 回执，而非 error 帧。
       if (error instanceof ApiError && (error.code === 'QUESTION_NOT_PENDING' || error.code === 'QUESTION_REPLY_QUEUED' || error.code === 'QUESTION_ANSWER_INVALID' || error.code === 'QUESTION_NOT_ANSWERABLE')) {
         this.sendFrame({ kind: 'question-response', data: { callId, action: 'answer', accepted: false, reason: this.questionReason(error.code) } })
       } else {

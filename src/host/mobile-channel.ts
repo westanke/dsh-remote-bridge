@@ -1,7 +1,7 @@
 /**
  * 移动端连接的分信道语义（/ws/mobile）。
  *
- * 对齐 mobile-gateway v0.12.2 的 `X-DSH-Channel` 口径：
+ * `X-DSH-Channel` 口径（移动端协议 v0.12.2）：
  * - 客户端在 upgrade 请求头里声明 `X-DSH-Channel: control | conversation`；
  * - 头缺失或值不认识，一律按 **legacy** 处理（缺省=legacy，老客户端行为不变）；
  * - `control` 收全局面（会话目录、审批/提问、模型与插件变更），不发会话流；
@@ -21,7 +21,7 @@ export const MOBILE_CHANNEL_HEADER = 'x-dsh-channel'
 /**
  * 属于「会话面」的请求帧。
  *
- * 与网关一致：只有这四种帧走 conversation 通道；其余帧（模型、命令、插件、
+ * 约定：只有这四种帧走 conversation 通道；其余帧（模型、命令、插件、
  * 文件、定时任务、设备工具……）都是控制面。
  */
 export const CONVERSATION_REQUEST_TYPES: ReadonlySet<string> = new Set([
@@ -56,7 +56,7 @@ export const CONVERSATION_EVENT_TYPES: ReadonlySet<string> = new Set([
 export function parseMobileChannel(value: string | string[] | undefined): MobileChannel {
   const raw = Array.isArray(value) ? value[0] : value
   if (typeof raw !== 'string') return 'legacy'
-  // 只去空白，不改大小写：自定义头的值按网关口径**精确匹配**，
+  // 只去空白，不改大小写：自定义头的值**精确匹配**，
   // `CONTROL` 这种写法退化成 legacy（而不是悄悄当成 control）——
   // 「认错道」比「当没分道」更容易查出来。
   const normalized = raw.trim()
@@ -67,7 +67,7 @@ export function parseMobileChannel(value: string | string[] | undefined): Mobile
 /**
  * 这条通道允许发这个请求帧吗？
  *
- * 网关口径：`control` 收到会话面请求 → 错；`conversation` 收到控制面请求 → 错；
+ * 口径：`control` 收到会话面请求 → 错；`conversation` 收到控制面请求 → 错；
  * `ping` 两边都收。legacy 全收。
  */
 export function channelAcceptsRequest(channel: MobileChannel, type: string): boolean {
@@ -81,7 +81,7 @@ export function channelAcceptsRequest(channel: MobileChannel, type: string): boo
 /**
  * 「会话投影快照」帧（队列/目标/轮次大纲）。
  *
- * 这些是**整份快照**（不是流式增量），网关把它们当控制面帧发给 control/legacy
+ * 这些是**整份快照**（不是流式增量），按控制面帧发给 control/legacy
  * 连接：正在看某个会话的 conversation 连接靠 `chat.session.*` 事件感知会话变化，
  * 投影快照由控制面连接统一下发。
  */

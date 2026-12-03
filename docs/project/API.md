@@ -910,7 +910,7 @@ assistant 消息，只有最后那条含正文。桥此前只送了 `role`，客
 为什么这两位不按「没 Remote 就不发位」处理：它们各自包住**读/写两面**，写在缺 Remote 时本来就有
 结构化的 `unsupported` 应答（老内核），把读面也一起藏起来反而让客户端连「队列里有几条」都看不见。
 
-**2026-12-03 新增的位**（对标移动网关 v0.12.2 的独有能力；issue `IKZX7G` / `IL00L0`）：
+**2026-12-03 新增的位**（issue `IKZX7G` / `IL00L0`）：
 
 | 能力位 | 契约依据（AsyncAPI 帧） | 运行时降级 |
 | --- | --- | --- |
@@ -989,7 +989,7 @@ data 字段与实时路径**一致**（只多 `replayed`）；数据来自适配
 
 ## 移动端网关 WebSocket (/ws/mobile)
 
-v2.8 新增，**现在是桥的第一协议面**：新能力只在这里落帧（见上文「协议面状态与弃用表」）。独立于 `/api/v1/events`（单向广播，老协议，仅作断线兜底）的双向请求/响应通道，专供移动端客户端，协议形参考上游 `dsh-plugin-mobile-gateway`：连接即推 `hello`，客户端发 `{type: …}` 帧，服务端回 `{kind: …}` 响应帧，并可主动推送 `event` 帧（审批与提问卡片就是 `chat.approval.*` / `chat.userQuestions/*` 载荷，不是专用 kind）。
+v2.8 新增，**现在是桥的第一协议面**：新能力只在这里落帧（见上文「协议面状态与弃用表」）。独立于 `/api/v1/events`（单向广播，老协议，仅作断线兜底）的双向请求/响应通道，专供移动端客户端，协议形与移动端协议一致：连接即推 `hello`，客户端发 `{type: …}` 帧，服务端回 `{kind: …}` 响应帧，并可主动推送 `event` 帧（审批与提问卡片就是 `chat.approval.*` / `chat.userQuestions/*` 载荷，不是专用 kind）。
 
 **帧优先，REST 兜底**：移动端业务（发消息、查历史、选模型、回复审批/提问、执行命令、文件下载）优先走帧；REST `/api/v1` 是老协议，已冻结并逐步下线，只服务未升级的客户端与没有帧等价物的能力（例外表见「协议面状态与弃用表」§3）。两条通道共享同一套设备 token / loopback admin 鉴权与 scope/root/session 授权。
 
@@ -1317,7 +1317,7 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | `job-list` / `job-output` / `job-kill` | 后台任务拉取帧的同名应答（2026-11-27）：`data` 分别为 `{sessionId,jobs}`、`{jobId,output,nextCursor,truncated}`、`{jobId,killed}`，照常回显 `data.requestId`。状态变化**不新增推送 kind**，走 `event` 帧的 `chat.job.updated` / `chat.job.finished`（只推给已订阅且 `chat.isSessionAuthorized` 通过的连接；未订阅会话不推、无回放） |
 | `plugin-catalog` / `plugin-detail` / `plugin-inspect` / `plugin-install` / `plugin-install-status` / `plugin-remove` / `plugin-update` / `plugin-versions` / `plugin-registries` / `plugin-settings` | 插件族**同名应答**（`plugin-settings` 的载荷是 `{name, enabled}`，落点是 `pluginManager/setBundleEnabled` —— **会触发该 bundle 的 reload**；`plugin-install` 可在 `options` 里带 `requestId`/`installId`，`plugin-install-status` 必须带 `installId`，缺参回 `BAD_REQUEST` error 帧）（`plugin-catalog`/`inspect`/`install`/`settings` 四条此前只回 `NOT_IMPLEMENTED`，阶段 7 起为真实现）：请求经 `kernel-allowlist.ts` 的 `KERNEL_FRAME_CALLS` 落到 `pluginManager/*`，与 `kernel-call` 帧共用同一个 `KernelCallService`（默认拒绝 + 同一套设备 scope 判据），`data` 同样是 `{ok, value\|error}` 信封 |
 | `plugin-catalog` / `plugin-detail` / `plugin-inspect` / `plugin-install` / `plugin-install-status` / `plugin-remove` / `plugin-update` / `plugin-versions` / `plugin-registries` / `plugin-settings` | 插件族**同名应答**（`plugin-settings` 的载荷是 `{name, enabled}`，落点是 `pluginManager/setBundleEnabled` —— **会触发该 bundle 的 reload**；`plugin-install` 可在 `options` 里带 `requestId`/`installId`，`plugin-install-status` 必须带 `installId`，缺参回 `BAD_REQUEST` error 帧）（`plugin-catalog`/`inspect`/`install`/`settings` 四条此前只回 `NOT_IMPLEMENTED`，阶段 7 起为真实现）：请求经 `kernel-allowlist.ts` 的 `KERNEL_FRAME_CALLS` 落到 `pluginManager/*`，与 `kernel-call` 帧共用同一个 `KernelCallService`（默认拒绝 + 同一套设备 scope 判据），`data` 同样是 `{ok, value\|error}` 信封 |
-| `plugin-inspection` / `plugin-install-result` / `plugin-update-result` | 插件族**三帧另有 kind**（能力位 `plugin-management-v1` / `plugin-updates-v1`）：网关给这三帧另起了名字，客户端按 kind 找回调 —— 同名会让客户端认不出来。`plugin-update-result` 是**两层结果**（外层 `{from,to,step,result,restore?}`，内层 `result` 是内核的 `ChangeResult{changed,application,stage,target,…}`）；`restore` 只在目标安装失败/取消且旧版本已移除时出现，其 `application==='failed'` 要显式提示用户 |
+| `plugin-inspection` / `plugin-install-result` / `plugin-update-result` | 插件族**三帧另有 kind**（能力位 `plugin-management-v1` / `plugin-updates-v1`）：这三帧的应答 kind 与请求名不同，客户端按 kind 找回调 —— 同名会让客户端认不出来。`plugin-update-result` 是**两层结果**（外层 `{from,to,step,result,restore?}`，内层 `result` 是内核的 `ChangeResult{changed,application,stage,target,…}`）；`restore` 只在目标安装失败/取消且旧版本已移除时出现，其 `application==='failed'` 要显式提示用户 |
 | `kernel-call-result` | 通用内核调用结果（**仅 `dshrb-v1`**）：`{callId, ok, value?, error?{code,message}}`。**不带 `data.requestId`**，按 `callId` 关联（见上面 exclusion 清单）；幂等命中的重试拿到的是上次结果的原样回放 |
 | `kernel-endpoints` | 能力目录快照（**仅 `dshrb-v1`**）：鉴权通过后即推一次，内容是「桥白名单 ∩ 内核目录」的 `{endpoint, scope, stream, wires, summary}[]` —— 不是内核全量端点（全量等于把攻击面列给客户端），客户端据此知道能调什么、需要什么 scope、`args` 该带哪些键（`wires` 取自内核描述符，客户端不必硬编码键名）。元素形状由后续阶段冻结，客户端需容忍未知字段与未知端点 |
 
@@ -1333,7 +1333,7 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 
 与 `/api/v1/events` 同一套参数（单帧上限 1 MiB，发送队列 512 帧，溢出优先丢可重建帧，连续错过 2 个心跳周期 terminate）；设备撤销或授权变更时 `close(4001,'Device revoked')`；`connection.resyncRequired` 通知客户端改走 REST 重取基线。
 
-> 注：`message` 帧图片/文件按 Base64 无 `data:` 前缀传输（同 mobile-gateway），单帧 1 MiB 上限，大附件先走 REST 上传拿回执，再在 WS 消息里用 `file` 部件引用。
+> 注：`message` 帧图片/文件按 Base64 无 `data:` 前缀传输（与移动端协议一致），单帧 1 MiB 上限，大附件先走 REST 上传拿回执，再在 WS 消息里用 `file` 部件引用。
 
 ### 内核可选服务与 REST 兜底
 

@@ -2,7 +2,7 @@
  * 会话生命周期 WS 处理器（/ws/mobile）。
  *
  * 处理 session-create / session-cancel / session-archive / session-rename / session-pin /
- * session-unpin / fork / workspace-create，与 `dsh-plugin-mobile-gateway` 对齐：session-create
+ * session-unpin / fork / workspace-create，与移动端协议对齐：session-create
  * 提前创建空会话，cancel 只停当前回合，archive/rename 同步投影，pin/unpin 改注册表级
  * 置顶集合，fork 从历史某轮分叉，workspace-create 对已存在目录幂等创建工作区。
  */
@@ -64,7 +64,7 @@ export class SessionHandler {
     const agentPreset = typeof frame.agentPreset === 'string' && frame.agentPreset !== '' ? frame.agentPreset : undefined
     const reuseBlank = typeof frame.reuseBlank === 'boolean' ? frame.reuseBlank : undefined
 
-    // mobile-gateway: session-create 提前创建空会话，不立即发消息。
+    // session-create 提前创建空会话，不立即发消息。
     // 两种寻址方式，语义与 REST 一致：
     // - 带 `workspaceId`：走 `createSessionInWorkspace`（客户端只认工作区，不知道根的相对路径）；
     // - 否则带 `rootId`+`cwd`：走 `createSession`，rootId 为空时取首个授权根目录。

@@ -330,8 +330,8 @@ export class SessionEventRelay {
         //
         // 只透出 cursor / hasMore / records **数量**，不透传 records 正文：
         // 本仓是 REST + WS 双通道，把历史正文也灌进 WS 会造出**两份基线**，
-        // 而它们的先后顺序无法保证（竞品的教训清单里正有「不得用迟到的 history
-        // 响应覆盖订阅基线」这一条）。客户端拿到 cursor 就能做**断档检测**，
+        // 而它们的先后顺序无法保证（教训：「不得用迟到的 history
+        // 响应覆盖订阅基线」）。客户端拿到 cursor 就能做**断档检测**，
         // 正文继续由 REST 单一来源提供。
         //
         // 其余字段（例如某些版本里的 `assistantStream.activeAttempt`）**不透出**：

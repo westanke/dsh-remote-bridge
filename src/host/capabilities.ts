@@ -130,7 +130,7 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // `tests/capabilities.spec.ts` 因此对它们用空依据（既有先例：mobile-tasks-v1 等）。
   'kernel-endpoint-catalog-v1', // 运行时：ctx.typert.local.list() 非空
   'kernel-call-v1', // 运行时：目录非空 + 端点白名单非空（阶段 5 起才可能为真）
-  // —— 复刻移动网关（issue IKZX7G）——
+  // —— 设备工具 / 工作区投影 / 图片通道（issue IKZX7G）——
   // 工作区变更拉取：帧 workspace-changes-summary/workspace-changes-diff，
   // 依赖内核可选服务 workspaceChanges，缺席时帧回 workspace-changes-unavailable。
   'workspace-changes-v1', // WS: workspace-changes-summary / workspace-changes-diff

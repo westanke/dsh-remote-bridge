@@ -1,4 +1,4 @@
 # dsh-remote-bridge 产物校验（v2.20.0）
 # 两个文件名指向同一份字节；npm 包名安装与 Release 直链都能对上。
-23e5d1fff6dda34b43f137465e3b24a1dd50c64ee4077b9a3c766bdb78fe3933  dsh-remote-bridge-2.20.0.tgz
-23e5d1fff6dda34b43f137465e3b24a1dd50c64ee4077b9a3c766bdb78fe3933  dsh-remote-bridge-v2.20.0.tgz
+cdebfa611fd847462eee796cd1f9aecaa29f4ac3a0dabe5333a58f3d24735395  dsh-remote-bridge-2.20.0.tgz
+cdebfa611fd847462eee796cd1f9aecaa29f4ac3a0dabe5333a58f3d24735395  dsh-remote-bridge-v2.20.0.tgz

@@ -1,5 +1,5 @@
 /**
- * 文件分块下载/上传 WS 处理器（/ws/mobile），对齐 mobile-gateway v0.11.1。
+ * 文件分块下载/上传 WS 处理器（/ws/mobile，移动端协议 v0.11.1）。
  *
  * 设计：
  * - 下载：`file-download-open/read/cancel`。会话 cwd 定位授权根，path 为相对
@@ -304,7 +304,7 @@ export class FileTransferHandler {
   // ───────────────────────── file-resolve（预览元数据，不取字节） ─────────────────────────
 
   /**
-   * 对齐 mobile-gateway v0.11.1 `file-resolve`：把会话工作目录内的相对路径解析为
+   * `file-resolve`（移动端协议 v0.11.1）：把会话工作目录内的相对路径解析为
    * 预览元数据 {path,name,mediaType,size,modifiedAt}。只做 stat，不传字节；
    * 非普通文件回 file-not-regular，超出下载上限回 file-too-large。
    */

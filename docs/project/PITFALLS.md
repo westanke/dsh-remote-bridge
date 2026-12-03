@@ -531,7 +531,7 @@ HTTP JSON（`router.ts` 的 `sendJson`）。**新增任何出网口都要走它*
 而那条 grep 的 0 命中来自一个**不存在的目录**（或压根没读到的文件）。结论有证据的外形，
 实际是**空证据**，还会被后来者当依据继续传播。
 
-**根因**（2026-10-17 实发）：为「历史响应为什么不照抄字段级裁剪」写理由时，
+**根因**（2026-10-17 实发）：为「历史响应为什么不做字段级裁剪」写理由时，
 `grep -rho "tool/result" node_modules/@deepseek-ai/` 返回 0，我据此写下
 「本仓与**内核的 `node_modules`** 里都零命中」。而 `node_modules/@deepseek-ai`
 **根本不存在** —— 官方内核包随 DSH 主包安装，本仓只把它们列为 peer 依赖；
@@ -681,7 +681,7 @@ goal / session-stats / file download / chunked upload / file-resolve），
 纯校验与结构化报错的用例全过。
 
 **根因**：夹具 `startHarness` 用 `mkdtemp(path.join(os.tmpdir(), 'daw-mgw-'))` 建临时目录，
-把**未规范化**的路径直接当会话 `cwd` 塞进 `fakeApi`（`tests/mobile-gateway-ws.spec.ts:41`、
+把**未规范化**的路径直接当会话 `cwd` 塞进 `fakeApi`（`tests/mobile-ws.spec.ts:41`、
 `:1152`/`:1162`/`:1163`）；而 `database.addRoot` 内部 `canonicalRoot()` 会
 `realpath(path.resolve(input))` 规范化（`src/host/path-policy.ts:35`）。两条路径字符串不等 →
 `matchRoot`（`src/host/chat-adapter.ts:1585`）→ `wireRelative(root.realPath, cwd)`
@@ -697,7 +697,7 @@ macOS 的 `/var/folders → /private/var/folders`、Windows 的 8.3 短名都是
 ```sh
 LINK_PARENT=$(mktemp -d)
 mkdir -p "$LINK_PARENT/real" && ln -s "$LINK_PARENT/real" "$LINK_PARENT/link"
-TMPDIR="$LINK_PARENT/link" npm run test -- tests/mobile-gateway-ws.spec.ts
+TMPDIR="$LINK_PARENT/link" npm run test -- tests/mobile-ws.spec.ts
 # 修复前：24 failed | 38 passed（与 CI 同数）；修复后：62 passed
 ```
 
@@ -708,7 +708,7 @@ activeProject = await realpath(project)   // 而不是 activeProject = project
 ```
 
 对齐既有约定：`tests/chat-adapter.spec.ts` 与 `tests/http-api.spec.ts` 早已在夹具里 realpath。
-漏做的有两个：`mobile-gateway-ws.spec.ts`（会话列表那批）与 `tests/frame-fixtures.spec.ts`
+漏做的有两个：`mobile-ws.spec.ts`（会话列表那批）与 `tests/frame-fixtures.spec.ts`
 （活体集比对，2026-12-02 补上）。
 
 **铁律**：
@@ -718,7 +718,7 @@ activeProject = await realpath(project)   // 而不是 activeProject = project
 - 「本机绿 + CI 红」先做符号链接 TMPDIR 复现；能复现就等于定位完成。
 - 修复后**必须同时跑两种 TMPDIR**：符号链接（复现原失败）与常规（回归），只跑一种会漏。
 
-**回归**：`tests/mobile-gateway-ws.spec.ts`（62 用例，覆盖会话列表 / fork / question-cancel /
+**回归**：`tests/mobile-ws.spec.ts`（62 用例，覆盖会话列表 / fork / question-cancel /
 approval replay / subscribe / 各类 options / host snapshot / agent-team / subagents /
 todos / goal / session-stats / 分块上传 / file-resolve）；`tests/frame-fixtures.spec.ts`
 （活体集比对着色 workspaces 一条，路径口径同上）。
@@ -1223,7 +1223,7 @@ an endpoint outside the allowlist before touching the catalog」、`:217` 参数
 `@deepseek-ai/dsh-typert-protocol` 的 `lib/types/types.d.ts:363-368`），peer 的 principal
 由宿主进程内代码在创建时固定（同文件 `:380`），没有 wire 字段能改。桥因此只建**一个**
 owner peer 贯穿全部代理调用（`src/host/ws-host-services.ts:70-71`，注释：「一个 owner peer
-贯穿全部代理调用，与 mobile-gateway 的单 peer 模型一致」）。
+贯穿全部代理调用」）。
 
 设备维度全部落在桥这一层：
 
@@ -1467,7 +1467,7 @@ ignores a cache entry older than the 24h window。
 **铁律**：凡「运行时才知道」的装配事实（可选服务、登记表、内核目录），构造期只允许
 存**取它的方法**，不允许存**取到的值**。
 
-**回归锚**：`tests/mobile-gateway-ws.spec.ts` › 「answers hello from the runtime resolver
+**回归锚**：`tests/mobile-ws.spec.ts` › 「answers hello from the runtime resolver
 instead of the construction snapshot」；真机验证见 `STATUS.md` 2026-11-19 条目。
 
 
@@ -1585,7 +1585,7 @@ CI runner 更慢，连第一拍都抓不到 ⇒ `overHighWater` 一直是 0 ⇒ 
 **回归锚**：`tests/websocket-broadcast-backpressure.spec.ts` ›
 never negotiates permessage-deflate on the broadcast channel（钉住广播通道不协商压缩）+
 closes a connection that stays over the high-water mark twice（背压真的触发）；
-`tests/mobile-gateway-ws.spec.ts` › negotiates permessage-deflate when the client offers it /
+`tests/mobile-ws.spec.ts` › negotiates permessage-deflate when the client offers it /
 stays uncompressed when the client turns compression off（钉住 `/ws/mobile` 仍按 issue #29 开压缩）。
 
 ---

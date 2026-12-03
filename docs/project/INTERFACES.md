@@ -260,7 +260,7 @@
   的 `kernelCapabilityFlags` 用例与 `tests/capabilities.spec.ts` 两侧钉住：
   **目录非空才给目录位**；调用面要等端点白名单（阶段 5），在此之前恒不给。
 - 最高频的新增动作：加帧 → 加能力位 → 写依据 → 跑 `capabilities.spec`（**新能力不再加 REST 路由**，见 [AGENTS.md](../../AGENTS.md) §1.1）。
-- **2026-12-03 新增三位（issue IKZX7G，复刻移动网关独有能力）**：
+- **2026-12-03 新增三位（issue IKZX7G）**：
   - `workspace-changes-v1`：依据 = AsyncAPI 帧 `workspace-changes-summary` / `workspace-changes-diff`；
     运行时绑内核可选服务 `workspaceChanges`，服务缺席时该位被剔除（`CAPABILITY_REQUIREMENTS`）。
   - `tool-result-images-v1`：依据 = AsyncAPI 的 `tool/result` 与 `tool/ptc-dispatch` /

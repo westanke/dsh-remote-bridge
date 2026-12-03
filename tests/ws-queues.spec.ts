@@ -9,7 +9,7 @@ import type { Principal } from '../src/shared/contracts.ts'
 /**
  * 队列映射与推送器的**纯逻辑**单元测试（issue IKX1ZM）。
  *
- * 行为面（真起服务器、发帧、看回帧）在 `tests/mobile-gateway-ws.spec.ts` 的
+ * 行为面（真起服务器、发帧、看回帧）在 `tests/mobile-ws.spec.ts` 的
  * 「queue & goal activation」一组；这里只钉两件容易写错、又很难从线上看出来的事：
  * 1. inbox 是**内核的**结构（UserMessage JSON），桥这一层的归一规则（槽位顺序、
  *    文本拼接、resendable 判据、坏项丢弃）必须可预期；

@@ -1,7 +1,7 @@
 /**
  * 全局模型目录 / 提供商 / 权限预设 WS 处理器（/ws/mobile）。
  *
- * 对齐 mobile-gateway v0.11.1：
+ * 移动端协议 v0.11.1：
  * - `default-model`（无 sessionId）：全局模型目录 {groups, failures}，走 settings.catalog()。
  * - `providers`：可配置 provider 列表，走 settings.listProviders()。
  * - `permission-options`：权限档位目录，走 chat.listPermissionPresets()。

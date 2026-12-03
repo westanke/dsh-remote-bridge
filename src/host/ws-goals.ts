@@ -1,7 +1,7 @@
 /**
  * 任务/目标/会话统计 WS 处理器（/ws/mobile）。
  *
- * 与 `dsh-plugin-mobile-gateway` v0.11.1 对齐：
+ * 移动端协议 v0.11.1：
  * - 读：`tasks` / `goal` / `session-stats` / `context-usage` 全部来自**会话投影基线**
  *   （`chat.sessionProjections` → 内核 `session/projections`），不需要任何额外内核服务；
  *   取不到某个键时按 PROTOCOL 回 `null`，会话本身不存在则 404。

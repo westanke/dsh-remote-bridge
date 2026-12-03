@@ -541,7 +541,7 @@ async function isFile(candidate: string): Promise<boolean> {
  *
  * 1. `<dataDir>/cloudflared[.exe]` —— 本插件自己下载的；
  * 2. `<dataDir>/../cloudflared-bin/`、`~/.dsh/cloudflared-bin/` —— DSH 生态
- *    （`dsh-plugin-mobile-gateway`）已经下过的缓存；
+ *    （其他 DSH 插件）已经下过的缓存；
  * 3. `PATH` 里的 `cloudflared[.exe]` —— 用户系统级安装。
  *
  * 第 2/3 步是 issue #1 要求的：Windows 用户机器上已有

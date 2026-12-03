@@ -20,7 +20,7 @@
   （不是「内核拒了所以也算安全」——桥自己必须先拒）；
   ② `workspaces` 应答的 `pinnedSessionIds` 只来自注册表/`workspace/follow` baseline，不回显任何请求参数；
   ③ 重复置顶/取消是 no-op，返回完整集合（幂等不改变授权结论）。
-  回归钉子：`tests/mobile-gateway-ws.spec.ts` › `pins and unpins a visible session over frames, idempotently`
+  回归钉子：`tests/mobile-ws.spec.ts` › `pins and unpins a visible session over frames, idempotently`
   （越权后 `kernelCalls` 仍为 4）与 `tests/chat-adapter.spec.ts` › `projects only authorized DSH workspaces and selectable Agent presets`
   （`pinSession(principal, 'session-hidden')` 抛 `SESSION_NOT_FOUND` 且内核桩未被调用）。
 - **定时任务帧的授权边界（2026-11-28 起）**：`/ws/mobile` 的十种 `schedule-*` 帧按读写分档 ——
@@ -32,7 +32,7 @@
   先于参数校验与 `schedule/unavailable`，否则单 scope 设备能靠错误码探出服务可用性；
   ② 只有 `chat.read` 的设备 read 四帧成功、写四帧（create/edit/run/delete）全拒；
   ③ 只有 `chat.write` 的设备 create 成功、catalog/history 拒；
-  ④ 只有 `files.*` 的设备 read/write 两类都拒。回归钉子：`tests/mobile-gateway-ws.spec.ts` ›
+  ④ 只有 `files.*` 的设备 read/write 两类都拒。回归钉子：`tests/mobile-ws.spec.ts` ›
   `lets a chat.read device read catalog/view but refuses every schedule write frame` /
   `lets a chat.write device create but refuses the schedule read frames` /
   `refuses both schedule read and write frames for a device without any chat scope`，
@@ -442,7 +442,7 @@ JSON 转义后同名（`{"a":1,"\u0061":2}`）——REST 侧还要求 body 是**
 1. **重复键帧被拒且不断链**：`/ws/mobile` 上发送含重复键（直名或转义同名）的帧
    ⇒ 收到 `error` 帧 `INVALID_FRAME`，同一连接随后仍能正常收发（拒帧 ≠ 断链）。
    → `tests/wire-json.spec.ts`（单元：直名 / 转义同名 / 嵌套 / 数组元素）
-   + `tests/mobile-gateway-ws.spec.ts`
+   + `tests/mobile-ws.spec.ts`
    "answers a duplicate-key frame with INVALID_FRAME and keeps the connection usable"
 2. **REST body 重复键 / 坏字节 ⇒ 400 JSON_INVALID**：合法载荷不受影响。
    → `tests/bff-rest.spec.ts` "rejects duplicate-key and invalid-UTF-8 bodies with 400 JSON_INVALID"
@@ -520,7 +520,7 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
 | 断言 | 测试 |
 |---|---|
 | 1 | `tests/kernel-allowlist.spec.ts` › raises one indistinguishable error for a real-but-unlisted endpoint and for a nonexistent one；`tests/kernel-call.spec.ts` › denies an endpoint outside the allowlist before touching the catalog / reports an allowlisted endpoint that the catalog does not know |
-| 2 | `tests/kernel-allowlist.spec.ts` › does not swallow a scope failure；`tests/kernel-call.spec.ts` › maps a missing device scope to 403-shaped failures / refuses a session outside the authorized roots without calling the kernel / filters search hits down to the sessions this device may read；`tests/mobile-gateway-ws.spec.ts` › closes an established connection once the device is revoked |
+| 2 | `tests/kernel-allowlist.spec.ts` › does not swallow a scope failure；`tests/kernel-call.spec.ts` › maps a missing device scope to 403-shaped failures / refuses a session outside the authorized roots without calling the kernel / filters search hits down to the sessions this device may read；`tests/mobile-ws.spec.ts` › closes an established connection once the device is revoked |
 | 3 | `tests/kernel-call.spec.ts` › never lets the call surface reach an interaction（owner peer 由 `ws-host-services.ts` 以 `interactions:'none'` 建立） |
 | 4 | `tests/kernel-deltas.spec.ts` › machine check（门面 ≤450 行；门面零端点名常量表） |
 | 5 | `tests/dsh-0.2-bridge.spec.ts` › claims an approval request… / cancels a bridged front-of-house question…；`tests/handoff-hardening.spec.ts` › reads the bytes of an existing handoff file…；`tests/ws-file-transfer.spec.ts` › hands the kernel a byte stream… / falls back to the base64 path… |
