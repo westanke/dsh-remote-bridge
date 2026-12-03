@@ -162,6 +162,22 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   'split-channels-v1': { asyncapi: ['split-channels'] },
   // 二进制分帧（2026-12-03）：文件字节走二进制 WS 帧（零膨胀）。
   'binary-framing-v1': { asyncapi: ['binary-framing-v1'] },
+  // 图片二进制通道（2026-12-03）：五个客户端帧 + 六个服务端帧。
+  'image-binary-v1': {
+    asyncapi: [
+      'image-upload-open',
+      'image-upload-finish',
+      'image-upload-cancel',
+      'image-download-open',
+      'image-download-read',
+      'image-upload-opened',
+      'image-upload-chunk-accepted',
+      'image-upload-completed',
+      'image-upload-cancelled',
+      'image-download-opened',
+      'image-download-chunk',
+    ],
+  },
   // 语音输入面（issue IL00L0）：八个帧名。
   'speech-input-v1': {
     asyncapi: [

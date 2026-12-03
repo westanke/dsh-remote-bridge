@@ -55,7 +55,7 @@ import { call } from './bridge/rpc.ts'
 import { FrameHub, SessionEventRelay, wireSessionRegistryRelay } from './bridge/frame-hub.ts'
 import { ApprovalBridge, QuestionBridge } from './bridge/chat.ts'
 import { readHandoffImageFile, DEFAULT_IMAGE_HANDOFF_DIR } from './bridge/attachments.ts'
-import { uploadAttachmentStreamToKernel } from './bridge/file-upload-stream.ts'
+import { uploadAttachmentStreamToKernel, uploadImageStreamToKernel } from './bridge/file-upload-stream.ts'
 import { optionalService } from './bridge/kernel-services.ts'
 
 export type { UserQuestionRequestLike } from './bridge/chat.ts'
@@ -158,6 +158,18 @@ export function createDsh02ApiProxy(
       // 放大成 1.33N 字符串，桥进程峰值涨到 5.67 倍（100 MiB → 567 MiB）。
       // 老内核没有 `uploadStream`、非 local provider 也拒绝流式 —— 统一报
       // `FILE_UPLOAD_STREAM_UNSUPPORTED`，由还握着字节的那一层回落成 base64。
+      // 流式图片上传（issue IL00L0）：字节流进内核的附件服务，产出**图片形态**的
+      // 暂存凭证 —— 文件形态的凭证进 prompt 会被当成普通文件附件，图片就丢了。
+      // 宿主没有这条能力时缺席，调用方（WS 图片通道）退回内联 base64。
+      uploadImageStream: request => call('sessions.uploadImageStream', async (signal) => {
+        const { sessionId, data, mediaType, name } = request.payload
+        return uploadImageStreamToKernel(fileUploadService, {
+          sessionId,
+          data,
+          mediaType,
+          ...(name === undefined || name === '' ? {} : { name }),
+        }, signal)
+      }, { timeoutMs: FILE_UPLOAD_STREAM_TIMEOUT_MS }),
       uploadAttachmentStream: request => call('sessions.uploadAttachmentStream', async (signal) => {
         const { sessionId, data, name } = request.payload
         return uploadAttachmentStreamToKernel(fileUploadService, {

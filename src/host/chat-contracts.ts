@@ -88,6 +88,11 @@ export interface DshApiProxy {
      */
     uploadAttachmentStream?(request: { rpcId: string; payload: { sessionId: string; data: AsyncIterable<Uint8Array>; name?: string } }): Promise<RpcResponse<{ receiptId: string; name: string | null; attachment?: { attachmentId: string; name: string; bytes: number } }>>
     /**
+     * 流式图片上传（**可选**）：宿主没有这条能力时整个方法缺席，调用方退回
+     * 「客户端内联 base64」那条路。产出的是图片形态的凭证 + 图片附件引用。
+     */
+    uploadImageStream?(request: { rpcId: string; payload: { sessionId: string; data: AsyncIterable<Uint8Array>; mediaType: string; name?: string } }): Promise<RpcResponse<{ receiptId: string; image: { attachmentId: string; mediaType: string; bytes: number; width?: number; height?: number; name?: string } }>>
+    /**
      * 按 id 取回附件字节。
      *
      * `attachmentId` 形如 `sha256:<hex>`（**含冒号**，客户端必须 URL 编码）。

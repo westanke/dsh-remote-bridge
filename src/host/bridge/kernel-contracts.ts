@@ -54,6 +54,32 @@ export interface FileUploadsLike {
     file?: { attachmentId: string; name: string; bytes: number }
   }>
   /**
+   * 流式图片上传（0.2.2-rc.5 起内核才有；附件 provider 也要支持图片落盘）。
+   *
+   * **可选**：老内核没有这个方法，桥会退回「客户端内联 base64」那条路。
+   *
+   * 与 `uploadStream()` 的差别：这条产出的是 **ImageAttachmentRef**
+   * （图片附件引用），不是文件附件引用 —— 图片进 prompt 时内核要的是
+   * 「图片形态的暂存凭证」，文件形态的图片会被当成普通文件附件丢掉。
+   */
+  uploadImageStream?: (request: {
+    sessionId: string
+    data: AsyncIterable<Uint8Array>
+    mediaType: string
+    name?: string
+    signal?: AbortSignal
+  }) => Promise<{
+    receiptId: string
+    image: {
+      attachmentId: string
+      mediaType: string
+      bytes: number
+      width?: number
+      height?: number
+      name?: string
+    }
+  }>
+  /**
    * 把凭证绑定到某次 prompt。返回值不 commit 的话凭证会被回收 ——
    * 所以调用方必须在 prompt **成功之后** commit()。
    */

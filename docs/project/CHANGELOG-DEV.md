@@ -1,6 +1,34 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · 图片的分块二进制通道（2026-12-03）
+
+**为什么**：文件走二进制分帧后，图片还留在 base64 那条路 —— 一张 1 MiB 的图会变成
+1.33 MiB 的 base64 字符串，再被 JSON 转义一次。桥跑在宿主进程里，这个放大直接砸在宿主上。
+
+**但图片不是文件**：文件属**授权根**（路径在根下），图片属**会话**（attachments，归属靠
+`sessionId`）。判据不同就不能复用同一套鉴权，所以图片另开一条面：自己的帧、自己的 scope
+（上传 `files.write` / 下载 `files.read`）、自己的 spool 目录。
+
+**做法**
+- **上传**：`image-upload-open`（预检：媒体类型白名单 png/jpeg/gif/webp、name 是叶子名、
+  size ≤ 8 MiB、sha256 64 hex、会话归属、`files.write`）→ 二进制块（kind=4，`offset` 必须连续、
+  属本连接）→ `image-upload-finish`（核对 SHA-256 → 交内核换**图片形态**凭证）。
+- **零膨胀**：交到内核手上的是字节流（`AsyncIterable<Uint8Array>`），不是 base64 字符串。
+  内核给的回执是 `receiptId` + 图片 `attachmentId` —— 文件凭证当图片塞进消息会丢图。
+- **回落是显式的**：宿主不支持流式图片上传时，`image-upload-completed` 回
+  `fallback:'inline-base64'`，由客户端决定改成内联 base64 发图。桥不替客户端改协议，
+  也不假装成功。
+- **下载**：`image-download-open`（会话 + `attachmentId` + `files.read`）→ `image-download-read`
+  （`offset` 连续）→ 二进制块下发。
+- 能力位 `image-binary-v1`（固定发位）。
+
+**wire 影响**：新增 5 个客户端帧 + 6 个服务端帧；错误码新增 `image-upload-*` / `image-download-*`
+一族；二进制帧头 kind=4 与文件（1）、下载（2）、消息增量（3）并存。
+
+**测试**：`tests/ws-image-transfer.spec.ts`（11 例：零膨胀、会话归属不可绕过、scope 门、
+SHA-256 校验、offset 连续、跨连接不可接手、显式回落、非法媒体类型/size、下载二进制副本与 offset）。
+
 ## 未发布 · 消息流的二进制分帧与压缩阈值下调（2026-12-03）
 
 - **消息增量走二进制（帧类型 3）**：载荷自包含（`sessionId\0kind\0index\0turn\0step\0正文`），

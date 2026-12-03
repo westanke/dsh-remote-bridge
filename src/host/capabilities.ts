@@ -165,6 +165,12 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // 二进制分帧：文件字节走二进制 WS 帧（零膨胀），base64 文本帧仍并存。
   // 位固定声明，依据是 AsyncAPI 的 binaryChunk 帧定义。
   'binary-framing-v1', // WS: 二进制块（DSHB 帧头 64 字节）
+  // 图片二进制通道（2026-12-03）：图片走**会话面**（files.read/files.write +
+  // 会话归属），与文件那条（授权根）判据不同，所以分帧、分授权、分 spool。
+  // 上传：image-upload-open → 二进制块 → image-upload-finish（换图片形态凭证，
+  // 零膨胀；宿主不支持流式图片上传时回 fallback=inline-base64 让客户端内联）。
+  // 下载：image-download-open → image-download-read → 二进制块。
+  'image-binary-v1', // WS: 图片分块上传/下载（DSHB kind=4）
   // —— 轮次大纲（issue IL00L0）——
   // 帧 turn-outline-updated：整份大纲数组（turn/seq/prompt/response），
   // 客户端整体替换。读的是 session/projections 的 `values.turnOutline`。

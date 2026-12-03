@@ -763,6 +763,12 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `FilesHandler.handleFileWrite` | `src/host/ws-files.ts` | method（`file-write`：base64 → `writeContent`，上限与 REST `maxUploadBytes` 同源） |
 | `FilesHandler.handleTrashRestore` | `src/host/ws-files.ts` | method（`trash-restore`：`overwrite` 时先收站再重试） |
 | `export class FileTransferHandler` | `src/host/ws-file-transfer.ts` | class（分块下载/上传，连接隔离 + 并发上限 + SHA-256） |
+| `export class ImageTransferHandler` | `src/host/ws-image-transfer.ts` | class（图片分块上传/下载，会话面归属 + 连接隔离 + 上限 + SHA-256） |
+| `handleBinaryChunk` | `src/host/ws-image-transfer.ts` | method（图片二进制块入站，kind=BINARY_KIND_IMAGE） |
+| `closeConnection` | `src/host/ws-image-transfer.ts` | method（连接关闭清理该连接全部图片传输） |
+| `DEFAULT_IMAGE_MAX_BYTES` | `src/host/ws-image-transfer.ts` | const（单张图片上限 8 MiB） |
+| `DEFAULT_IMAGE_CHUNK_BYTES` | `src/host/ws-image-transfer.ts` | const（图片块上限 256 KiB） |
+| `DEFAULT_IMAGE_MAX_TRANSFERS` | `src/host/ws-image-transfer.ts` | const（每连接并发图片上传上限 4） |
 | `closeConnection` | `src/host/ws-file-transfer.ts` | method（连接关闭清理该连接全部传输） |
 | `mediaTypeOf` | `src/host/ws-file-transfer.ts` | function |
 | `UPLOAD_RESULT_TTL_MS` | `src/host/ws-file-transfer.ts` | const（`file-upload-status` 已结束上传结果保留时长，2 分钟，issue #IKXGYW） |

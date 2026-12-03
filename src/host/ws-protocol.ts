@@ -150,6 +150,13 @@ export type ClientFrameType =
   | 'sessions'
   | 'history'
   | 'attachment'
+  // 图片二进制通道（能力位 image-binary-v1，issue IL00L0）。图片属会话语境
+  // （会话归属 + files.read），与「文件属授权根」是两条授权面，所以帧分开放。
+  | 'image-upload-open'
+  | 'image-upload-finish'
+  | 'image-upload-cancel'
+  | 'image-download-open'
+  | 'image-download-read'
   | 'file-download-open'
   | 'file-download-read'
   | 'file-download-cancel'
@@ -298,6 +305,8 @@ export type ClientFrameType =
 export const CLIENT_FRAME_TYPES: readonly ClientFrameType[] = [
   'ping', 'subscribe', 'unsubscribe', 'message',
   'workspaces', 'sessions', 'history', 'attachment',
+  'image-upload-open', 'image-upload-finish', 'image-upload-cancel',
+  'image-download-open', 'image-download-read',
   'file-download-open', 'file-download-read', 'file-download-cancel', 'file-resolve',
   'file-list', 'directory-create', 'file-write', 'file-rename',
   'file-delete', 'trash-list', 'trash-restore', 'host',
@@ -366,6 +375,12 @@ export type ServerFrameKind =
   | 'command-executed'
   | 'command-selected'
   | 'attachment'
+  | 'image-upload-opened'
+  | 'image-upload-chunk-accepted'
+  | 'image-upload-completed'
+  | 'image-upload-cancelled'
+  | 'image-download-opened'
+  | 'image-download-chunk'
   | 'file-list'
   | 'directory-create'
   | 'file-written'

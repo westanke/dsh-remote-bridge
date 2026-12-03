@@ -61,6 +61,7 @@ import { GoalsHandler } from './ws-goals.ts'
 import { FilesHandler } from './ws-files.ts'
 import type { FilesDomainService } from './ws-files.ts'
 import { FileTransferHandler } from './ws-file-transfer.ts'
+import { ImageTransferHandler } from './ws-image-transfer.ts'
 import { SettingsHandler } from './ws-settings.ts'
 import { HostHandler } from './ws-host.ts'
 import { PluginSettingsHandler } from './ws-plugin-settings.ts'
@@ -312,6 +313,9 @@ export class MobileGatewayWsHandler {
   /** 文件分块下载/上传管理器：跨连接共享（每连接并发计数 + spool 落盘需要进程级状态）。 */
   private fileTransfer: FileTransferHandler | undefined
 
+  /** 图片分块上传/下载管理器：会话面（与文件那条授权面不同），spool 落盘需要进程级状态。 */
+  private imageTransfer: ImageTransferHandler | undefined
+
   /**
    * 装配全局模型目录与文件浏览依赖。这两个域需要 DshSettingsAdapter / FileService，
    * 它们在 index.ts 里晚于 RemoteApiServer 构造（router 装配期），故用 setter 注入，
@@ -373,6 +377,10 @@ export class MobileGatewayWsHandler {
     // 文件传输依赖 FileService 同款授权根 + chat 的会话授权/附件通道，spool 落 database.dataDir/uploads。
     if (this.fileTransfer === undefined) {
       this.fileTransfer = new FileTransferHandler(this.database, this.chat as never)
+    }
+    // 图片传输：会话面（files.read/files.write + 会话归属），spool 落 database.dataDir/image-uploads。
+    if (this.imageTransfer === undefined) {
+      this.imageTransfer = new ImageTransferHandler(this.database, this.chat as never)
     }
   }
 
@@ -858,6 +866,7 @@ export class MobileGatewayWsHandler {
       this.speech?.closeClient(webSocket)
       // 文件传输归属该连接的全部下载/上传随连接关闭中止并清理 spool。
       void this.fileTransfer?.closeConnection(state.connectionKey)
+      void this.imageTransfer?.closeConnection(state.connectionKey)
       // 通用内核调用：中止该连接上在飞行中的调用（不要让它们挂到超时）。
       state.handlers.kernelCall?.dispose()
       // 设备工具 broker：结算该连接在途调用（写类调用按网关语义降级 outcome_unknown）。
@@ -1011,12 +1020,20 @@ export class MobileGatewayWsHandler {
       })
       return
     }
-    const accepted = await this.fileTransfer?.handleBinaryChunk(
+    const acceptedImage = await this.imageTransfer?.handleBinaryChunk(
       state.principal,
       decoded.chunk,
       state.connectionKey,
       frame => this.sendFrame(webSocket, frame),
     )
+    const accepted = acceptedImage === true
+      ? true
+      : await this.fileTransfer?.handleBinaryChunk(
+          state.principal,
+          decoded.chunk,
+          state.connectionKey,
+          frame => this.sendFrame(webSocket, frame),
+        )
     if (accepted !== true) {
       this.sendFrame(webSocket, {
         kind: 'error',
@@ -1133,6 +1150,15 @@ export class MobileGatewayWsHandler {
     // 文件分块下载/上传（跨连接共享，按 connectionKey 隔离归属）+ file-resolve 预览元数据。
     if (type.startsWith('file-download-') || type.startsWith('file-upload-') || type === 'file-resolve') {
       await this.fileTransfer?.handle(
+        state.principal, clientFrame, state.connectionKey,
+        frame => this.sendFrame(webSocket, frame),
+        payload => this.sendBinaryFrame(webSocket, payload),
+      )
+      return
+    }
+    // 图片分块上传/下载（会话面：files.read/files.write + 会话归属），二进制块走 BINARY_KIND_IMAGE。
+    if (type.startsWith('image-upload-') || type.startsWith('image-download-')) {
+      await this.imageTransfer?.handle(
         state.principal, clientFrame, state.connectionKey,
         frame => this.sendFrame(webSocket, frame),
         payload => this.sendBinaryFrame(webSocket, payload),

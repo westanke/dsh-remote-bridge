@@ -366,6 +366,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/binary-framing.ts` | file | 移动端网关二进制分帧：64 字节帧头（DSHB 魔数 + 版本 + kind + flags + 序号 + 偏移 + 16 字节 id）、编解码与坏头拒绝、每连接序号发号器、消息增量块（kind=3）的自包含载荷编解码 |
 | `src/host/ws-event-bridge.ts` | file | 移动端网关 WS 事件桥：订阅事件总线，按主体授权 + subscribe 会话白名单过滤后主动推 {kind:'event'}（/ws/mobile） |
 | `src/host/ws-file-transfer.ts` | file | 移动端网关 WS 分块文件传输域（file-download open/read/cancel 随机读+末块 SHA-256；file-upload open/chunk/finish/cancel spool 落盘+校验+内核附件换 receiptId；file-upload-status 结果幂等查询，设备级归属，2 分钟 TTL，/ws/mobile） |
+| `src/host/ws-image-transfer.ts` | file | 移动端网关 WS 分块**图片**传输域（会话面：files.read/files.write + 会话归属；image-upload open/finish/cancel 二进制块 spool 落盘+SHA-256+换图片形态凭证，宿主不支持流式时回 fallback=inline-base64；image-download open/read 二进制块下发；/ws/mobile） |
 | `src/host/ws-files.ts` | file | 移动端网关 WS 文件域（file-list、directory-create、file-write/rename/delete、trash-list/trash-restore，授权根内浏览与写/回收站，与 REST 同一 FileService，/ws/mobile） |
 | `src/host/ws-goals.ts` | file | 移动端网关 WS 任务/目标/统计域（tasks/goal/session-stats/context-usage 读会话投影；goal-* 写代理内核 goals Remote，缺失回 unsupported） |
 | `src/host/ws-handler.ts` | file | 移动端网关 WebSocket 总装（/ws/mobile）：子协议 dsh-pair/dsh-auth、鉴权三入口、hello 帧、消息分发、发送/背压路径；5 个基础帧见 ws-basic.ts，连接上限与心跳见 ws-connection-policy.ts |

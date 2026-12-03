@@ -55,6 +55,16 @@ export const BINARY_KIND_DOWNLOAD = 2
  */
 export const BINARY_KIND_DELTA = 3
 
+/**
+ * 图片块（2026-12-03，issue IL00L0）。
+ *
+ * 图片字节走二进制帧是**零膨胀**的：base64 那条路把 N 字节放大成 1.33N 的
+ * 字符串，再被 JSON 转义一次。图片与文件分两条路的原因是**归属面不同**：
+ * 文件属控制面（授权根），图片属会话语境（会话归属 + files.read），
+ * 两者的授权判据不能混用，所以帧类型也分开。
+ */
+export const BINARY_KIND_IMAGE = 4
+
 /** flags 位。 */
 const BINARY_FLAG_EOF = 0x01
 

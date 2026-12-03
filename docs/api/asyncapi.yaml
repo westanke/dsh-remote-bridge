@@ -904,6 +904,14 @@ components:
             - file-upload-finish
             - file-upload-cancel
             - file-upload-status
+            # 图片分块上传/下载（ws-image-transfer.ts，2026-12-03）
+            # 图片属**会话面**：files.read/files.write + 会话归属；
+            # 文件属**授权根**：两者判据不同，所以分帧、分授权。
+            - image-upload-open
+            - image-upload-finish
+            - image-upload-cancel
+            - image-download-open
+            - image-download-read
             # 模型 / 设置（ws-models.ts, ws-settings.ts）
             - models
             - select-model
@@ -1112,6 +1120,13 @@ components:
             - file-upload-completed
             - file-upload-cancelled
             - file-upload-status
+            # 图片分块上传/下载（ws-image-transfer.ts，2026-12-03）
+            - image-upload-opened
+            - image-upload-chunk-accepted
+            - image-upload-completed
+            - image-upload-cancelled
+            - image-download-opened
+            - image-download-chunk
             # 会话生命周期
             - session-created
             - session-cancelled

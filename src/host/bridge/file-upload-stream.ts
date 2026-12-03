@@ -129,3 +129,57 @@ export async function uploadAttachmentStreamToKernel(
     ...(value.file === undefined ? {} : { attachment: value.file }),
   }
 }
+
+/** 流式图片上传的载荷：字节以流的形式给出，媒体类型显式给出（内核据此选解码器）。 */
+export interface ImageUploadStreamPayload {
+  sessionId: string
+  data: AsyncIterable<Uint8Array>
+  mediaType: string
+  name?: string
+}
+
+/** 流式图片上传的返回值：凭证 + 图片附件引用。 */
+export interface ImageUploadStreamReceipt {
+  receiptId: string
+  image: {
+    attachmentId: string
+    mediaType: string
+    bytes: number
+    width?: number
+    height?: number
+    name?: string
+  }
+}
+
+/**
+ * 把图片字节流交给内核的附件服务（图片专用入口）。
+ *
+ * 与 [uploadAttachmentStreamToKernel] 同样的纪律：不做 base64 回落
+ * （调用方还握着字节，它自己决定怎么回落），宿主不支持时抛
+ * `FILE_UPLOAD_STREAM_UNSUPPORTED`。
+ */
+export async function uploadImageStreamToKernel(
+  service: FileUploadsLike | null | undefined,
+  payload: ImageUploadStreamPayload,
+  signal: AbortSignal,
+): Promise<ImageUploadStreamReceipt> {
+  if (service == null) {
+    throw new Error(
+      'FILE_UPLOADS_UNAVAILABLE: this DSH build provides no ctx.fileUploads service, so image attachments cannot be sent',
+    )
+  }
+  const uploadImageStream = service.uploadImageStream
+  if (uploadImageStream === undefined) {
+    throw Object.assign(
+      new Error('this DSH build cannot stream image uploads'),
+      { code: FILE_UPLOAD_STREAM_UNSUPPORTED },
+    )
+  }
+  return uploadImageStream.call(service, {
+    sessionId: payload.sessionId,
+    data: payload.data,
+    mediaType: payload.mediaType,
+    ...(payload.name === undefined || payload.name === '' ? {} : { name: payload.name }),
+    signal,
+  })
+}

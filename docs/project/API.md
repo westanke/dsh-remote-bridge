@@ -921,6 +921,7 @@ assistant 消息，只有最后那条含正文。桥此前只送了 `role`，客
 | `plugin-updates-v1` | `plugin-update-state`（进度推送）/ `plugin-update-result`（两层结果） | **固定发位**；进度只发给发起方 —— 别的连接收不到 |
 | `turn-outline-v1` | `turn-outline-updated` | **位照发** —— 宿主是否加载 `session-turn-outline` 单元由部署决定，客户端靠**有没有收到帧**判断有无内容，不靠能力位 |
 | `speech-input-v1` | 八个语音帧（`speech-catalog` … `speech-cancel`） | 与 `speech-transcription-v1`（REST 对等面）并存：**位照发**，内核没装语音包时 `speech-catalog` 回 `available:false` |
+| `image-binary-v1` | `image-upload-open` / `image-upload-finish` / `image-upload-cancel` / `image-download-open` / `image-download-read`（请求侧）+ `image-upload-opened` / `image-upload-chunk-accepted` / `image-upload-completed` / `image-upload-cancelled` / `image-download-opened` / `image-download-chunk`（应答侧） | **固定发位** —— 帧本身不需要内核能力；宿主不支持流式图片上传时 `image-upload-completed` 回 `fallback:'inline-base64'` |
 
 **2026-11-28 新增的位**（会话置顶；只有帧，没有 REST —— 新能力只进 `/ws/mobile`）：
 
@@ -1031,6 +1032,32 @@ v2.8 新增，**现在是桥的第一协议面**：新能力只在这里落帧�
 
 坏头一律被拒并回错误帧（不回显字节，避免把二进制噪声灌进日志）：`binary/too-short` / `bad-magic` / `bad-version` / `bad-flags` / `bad-reserved` / `size-mismatch` / `bad-id`。
 入站上传块另有归属校验：必须属本连接、`offset` 必须等于下一个期望字节、长度非空且不超过 `chunkBytes`、不得超过声明的总大小。
+
+**图片走二进制（kind=4，2026-12-03 起，能力位 `image-binary-v1`）**：图片**不是**文件，
+判据也不同 —— 文件属**授权根**（路径在根下），图片属**会话**（attachments，归属靠 `sessionId`）。
+所以图片另开一条面：自己的帧、自己的 scope（上传 `files.write` / 下载 `files.read`）、自己的 spool。
+
+| 方向 | 帧 | 说明 |
+| --- | --- | --- |
+| 上传 | `image-upload-open` → 二进制块（kind=4）→ `image-upload-finish` | 预检（`requestId`/`sessionId`/`name`/`mediaType`/`size`/`sha256`）+ 会话归属 + `files.write` + 声明上限 |
+| 上传回执 | `image-upload-opened` / `image-upload-chunk-accepted` / `image-upload-completed` / `image-upload-cancelled` | 元信息走文本帧、字节走二进制块（与文件那条同构） |
+| 下载 | `image-download-open` → `image-download-read` → 二进制块（kind=4） | 按会话 + `attachmentId` 取字节，按 `offset` 连续读 |
+| 下载回执 | `image-download-opened` / `image-download-chunk` | `image-download-chunk` 回元数据，二进制块是字节本体 |
+
+要点：
+
+- **零膨胀**：交到内核手上的是**字节流**（`AsyncIterable<Uint8Array>`），不是 base64 字符串。
+  base64 把 N 字节放大成 1.33N，再被 JSON 转义一次；1 MiB 的图会变成 1.33 MiB 的字符串。
+  桥跑在宿主进程里，涨爆的是宿主。
+- **换的是图片形态凭证**：内核的流式图片上传给回 `receiptId` + 图片 `attachmentId`
+  （文件那条给的是文件 `receiptId`，把文件凭证当图片塞进消息会丢图）。
+- **回落是显式的**：宿主不支持流式图片上传时，`image-upload-completed` 回
+  `fallback: 'inline-base64'` —— 由客户端决定改成内联 base64 发图，桥不替客户端改协议，
+  也不假装成功。
+- **完整性**：上传结束核对 SHA-256（与声明不一致即拒并清理 spool）；块必须 `offset` 连续、
+  属本连接；跨连接不能接手别人的上传。
+- **上限**：单张 8 MiB、每块 256 KiB、每连接并发 4 张。
+- **媒体类型**只认 `image/png` / `image/jpeg` / `image/gif` / `image/webp`，其余拒绝。
 
 **消息增量也走二进制（kind=3，2026-12-03 起）**：帧类型 `3` 表示消息增量，载荷**自包含**——
 
