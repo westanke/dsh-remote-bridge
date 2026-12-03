@@ -783,6 +783,18 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export class SettingsHandler` | `src/host/ws-settings.ts` | class |
 | `export class CommandsHandler` | `src/host/ws-commands.ts` | class（commands/execute + model/permission 通用二级菜单 + permission 档位切换） |
 | `export class HostHandler` | `src/host/ws-host.ts` | class（host 主机快照） |
+| `export type MobileChannel` | `src/host/mobile-channel.ts` | type（legacy/control/conversation） |
+| `export const MOBILE_CHANNEL_HEADER` | `src/host/mobile-channel.ts` | const（升级头名 x-dsh-channel） |
+| `export function parseMobileChannel` | `src/host/mobile-channel.ts` | function（精确匹配；缺省/不认识一律 legacy） |
+| `export function channelAcceptsRequest` | `src/host/mobile-channel.ts` | function（跨道请求判据） |
+| `export function channelAcceptsEvent` | `src/host/mobile-channel.ts` | function（会话流事件分流判据） |
+| `export function channelAcceptsPush` | `src/host/mobile-channel.ts` | function（推送帧分流判据） |
+| `export function wrongChannelPayload` | `src/host/mobile-channel.ts` | function（跨道错误帧载荷） |
+| `export const BINARY_MAGIC` | `src/host/binary-framing.ts` | const（DSHB） |
+| `export const BINARY_HEADER_BYTES` | `src/host/binary-framing.ts` | const（64） |
+| `export function encodeBinaryChunk` | `src/host/binary-framing.ts` | function（二进制块编码） |
+| `export function decodeBinaryChunk` | `src/host/binary-framing.ts` | function（二进制块解码 + 坏头拒绝） |
+| `export class BinarySequence` | `src/host/binary-framing.ts` | class（每连接单调序号发号器） |
 | `export class MobileEventBridge` | `src/host/ws-event-bridge.ts` | class（attach/detach/setFilter/clearFilter，连接级订阅白名单） |
 | `export function makeEventAuthorizer` | `src/host/ws-event-bridge.ts` | function |
 | `export function makeSessionFilter` | `src/host/ws-event-bridge.ts` | function（subscribe 会话白名单谓词） |

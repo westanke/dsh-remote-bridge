@@ -36,6 +36,13 @@ import {
 } from './ws-protocol.ts'
 import { matchAuthorizedRootResolved } from './root-resolver.ts'
 import { isFileUploadStreamUnsupported } from './bridge/file-upload-stream.ts'
+import {
+  BINARY_KIND_DOWNLOAD,
+  BINARY_KIND_UPLOAD,
+  BinarySequence,
+  encodeBinaryChunk,
+  type BinaryChunk,
+} from './binary-framing.ts'
 
 /** 文件域处理器的发送回调（与 ws-handler 的 sendFrame 同形，签名唯一来源是 ws-protocol 的 SendFrame）。 */
 export type TransferSendFrame = SendFrame
@@ -57,6 +64,8 @@ interface DownloadTransfer {
 }
 
 interface UploadTransfer {
+  /** 上传标识（uploadId，UUID）。二进制块用它定位归属。 */
+  id: string
   connectionKey: string
   sessionId: string
   name: string
@@ -187,6 +196,8 @@ export class FileTransferHandler {
   private readonly downloadMaxBytes: number
   private readonly downloadChunkBytes: number
   private readonly downloadMaxTransfers: number
+  /** 二进制帧的每连接序号发号器（序号全局单调，便于客户端对齐字节序）。 */
+  private readonly binarySequence = new BinarySequence()
   private readonly uploadMaxBytes: number
   private readonly uploadChunkBytes: number
   private readonly uploadMaxTransfers: number
@@ -197,12 +208,13 @@ export class FileTransferHandler {
     frame: ClientFrame,
     connectionKey: string,
     reply: TransferSendFrame,
+    replyBinary?: (payload: Buffer) => void,
   ): Promise<boolean> {
     switch (frame.type) {
       case 'file-download-open':
       case 'file-download-read':
       case 'file-download-cancel':
-        await this.handleDownload(principal, frame, connectionKey, reply)
+        await this.handleDownload(principal, frame, connectionKey, reply, replyBinary)
         return true
       case 'file-upload-open':
       case 'file-upload-chunk':
@@ -217,6 +229,76 @@ export class FileTransferHandler {
       default:
         return false
     }
+  }
+
+  /**
+   * 处理一条**入站**二进制块（2026-12-03）。
+   *
+   * 语义与 `file-upload-chunk` 完全同源：同一条 uploadId、同一个 offset 判据、
+   * 同一份 SHA-256 校验、同一块 spool 文件。区别只有字节的取法 ——
+   * 文本路径是 base64，二进制路径是裸字节（零膨胀）。
+   *
+   * 归属校验：uploadId 必须属于这条连接，且 kind 必须是上传块。
+   */
+  async handleBinaryChunk(
+    principal: Principal,
+    chunk: BinaryChunk,
+    connectionKey: string,
+    reply: TransferSendFrame,
+  ): Promise<boolean> {
+    if (chunk.header.kind !== BINARY_KIND_UPLOAD) {
+      reply(failure('binary/unsupported', 'only upload chunks are accepted as binary frames', 'binary-chunk'))
+      return true
+    }
+    if (!principal.scopes.has('files.write')) {
+      reply(failure('FORBIDDEN_SCOPE', 'file upload needs files.write scope.', 'binary-chunk'))
+      return true
+    }
+    const transfer = this.uploads.get(chunk.header.id)
+    if (transfer === undefined || transfer.connectionKey !== connectionKey) {
+      reply(failure('file-upload-not-found', 'upload is unknown or belongs to another connection', 'binary-chunk'))
+      return true
+    }
+    if (transfer.busy) {
+      reply(failure('file-upload-busy', 'an upload operation is already in progress', 'binary-chunk'))
+      return true
+    }
+    if (chunk.header.offset !== transfer.offset) {
+      reply(failure('file-upload-offset', 'offset must equal the next expected byte', 'binary-chunk'))
+      return true
+    }
+    const bytes = chunk.payload
+    if (bytes.length === 0 || bytes.length > this.uploadChunkBytes) {
+      reply(failure('file-upload-invalid-data', 'chunk must be nonempty and within chunkBytes', 'binary-chunk'))
+      return true
+    }
+    if (transfer.offset + bytes.length > transfer.size) {
+      reply(failure('file-upload-size', 'chunk exceeds declared size', 'binary-chunk'))
+      return true
+    }
+    transfer.busy = true
+    try {
+      let written = 0
+      while (written < bytes.length) {
+        const result = await transfer.handle.write(bytes, written, bytes.length - written, transfer.offset + written)
+        if (result.bytesWritten <= 0) {
+          await this.closeUpload(transfer.id)
+          reply(failure('file-upload-write-failed', 'upload write made no progress', 'binary-chunk'))
+          return true
+        }
+        written += result.bytesWritten
+      }
+      transfer.hash.update(bytes)
+      transfer.offset += bytes.length
+      transfer.lastActiveAt = Date.now()
+      reply({
+        kind: 'file-upload-chunk-accepted',
+        data: { uploadId: transfer.id, sessionId: transfer.sessionId, nextOffset: transfer.offset },
+      })
+    } finally {
+      transfer.busy = false
+    }
+    return true
   }
 
   // ───────────────────────── file-resolve（预览元数据，不取字节） ─────────────────────────
@@ -270,7 +352,13 @@ export class FileTransferHandler {
 
   // ───────────────────────── 下载 ─────────────────────────
 
-  private async handleDownload(principal: Principal, frame: ClientFrame, connectionKey: string, reply: TransferSendFrame): Promise<void> {
+  private async handleDownload(
+    principal: Principal,
+    frame: ClientFrame,
+    connectionKey: string,
+    reply: TransferSendFrame,
+    replyBinary?: (payload: Buffer) => void,
+  ): Promise<void> {
     if (!principal.scopes.has('files.read')) {
       reply(failure('FORBIDDEN_SCOPE', 'file download needs files.read scope.', frame.type))
       return
@@ -279,7 +367,7 @@ export class FileTransferHandler {
       if (frame.type === 'file-download-open') {
         await this.downloadOpen(principal, frame, connectionKey, reply)
       } else if (frame.type === 'file-download-read') {
-        await this.downloadRead(frame, connectionKey, reply)
+        await this.downloadRead(frame, connectionKey, reply, replyBinary)
       } else {
         await this.downloadCancel(frame, connectionKey, reply)
       }
@@ -396,7 +484,12 @@ export class FileTransferHandler {
     }
   }
 
-  private async downloadRead(frame: ClientFrame, connectionKey: string, reply: TransferSendFrame): Promise<void> {
+  private async downloadRead(
+    frame: ClientFrame,
+    connectionKey: string,
+    reply: TransferSendFrame,
+    replyBinary?: (payload: Buffer) => void,
+  ): Promise<void> {
     const transferId = typeof frame.transferId === 'string' ? frame.transferId : ''
     const transfer = this.downloads.get(transferId)
     if (transfer === undefined || transfer.connectionKey !== connectionKey) {
@@ -438,6 +531,16 @@ export class FileTransferHandler {
         await this.closeDownload(transferId)
       }
       reply({ kind: 'file-download-chunk', data })
+      // 二进制副本（2026-12-03）：客户端声明 binary:true 时，除 base64 文本帧外
+      // 再补一条二进制帧，字节零膨胀。老客户端不声明，只收 base64 那条。
+      if (frame.binary === true && replyBinary !== undefined) {
+        replyBinary(encodeBinaryChunk(
+          BINARY_KIND_DOWNLOAD,
+          transferId,
+          payload,
+          { sequence: this.binarySequence.take(), index: 0, count: 0, total: transfer.size, offset, eof },
+        ))
+      }
     } finally {
       transfer.reading = false
     }
@@ -542,6 +645,7 @@ export class FileTransferHandler {
       return
     }
     this.uploads.set(uploadId, {
+      id: uploadId,
       connectionKey,
       sessionId: frame.sessionId,
       name,

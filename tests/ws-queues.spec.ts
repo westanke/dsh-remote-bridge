@@ -28,6 +28,7 @@ function chatStub(projections: { inbox?: unknown; turnOutline?: unknown }): DshC
 function targetStub(frames: ServerFrame[]): PushTarget {
   return {
     principal,
+    channel: () => 'legacy',
     subscribed: () => undefined,
     send: frame => { frames.push(frame) },
   }
@@ -193,6 +194,7 @@ describe('SessionPushes', () => {
     const other: ServerFrame[] = []
     const otherTarget: PushTarget = {
       principal,
+      channel: () => 'legacy',
       subscribed: () => new Set(['sess-9']),
       send: frame => { other.push(frame) },
     }

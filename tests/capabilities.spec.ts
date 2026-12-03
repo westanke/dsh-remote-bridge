@@ -157,6 +157,11 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   },
   // 轮次大纲（issue IL00L0）：一帧。
   'turn-outline-v1': { asyncapi: ['turn-outline-updated'] },
+  // 分信道（2026-12-03）：升级头 X-DSH-Channel + wrong-channel 错误帧。
+  // 错误帧不是独立帧名（走通用 error 帧），所以依据落在 asyncapi 的通道说明上。
+  'split-channels-v1': { asyncapi: ['split-channels'] },
+  // 二进制分帧（2026-12-03）：文件字节走二进制 WS 帧（零膨胀）。
+  'binary-framing-v1': { asyncapi: ['binary-framing-v1'] },
   // 语音输入面（issue IL00L0）：八个帧名。
   'speech-input-v1': {
     asyncapi: [

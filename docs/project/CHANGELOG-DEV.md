@@ -1,6 +1,35 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · 分信道与二进制分帧（2026-12-03）
+
+**为什么**：对标 `dsh-plugin-mobile-gateway` v0.12.2 后，它有两处桥没有的传输层能力：
+① **分信道**（`X-DSH-Channel: control | conversation`）—— 控制面与会话流挤在一条连接上时，
+会话面的长回复会把控制面的审批卡片挤掉；② **二进制分帧**（文件字节零膨胀）——
+base64 让每字节膨胀 4/3，大文件传输的带宽与内存都白付三分之一。
+
+**做法**
+- **分信道**：升级头 `X-DSH-Channel`，**精确匹配**，缺省/不认识一律 `legacy`（老客户端行为不变）。
+  会话面四帧（`message` / `history` / `subscribe` / `unsubscribe`）与控制面请求互斥，
+  跨道回错误帧 `wrong-channel`（不关连接）。推送按通道分流：会话流事件只发
+  conversation + legacy，交互类与投影快照只发 control + legacy。`hello` 多一个 `channel` 字段。
+  能力位 `split-channels-v1`（桥的能力位命名统一带 `-vN` 版本后缀，网关的 `split-channels` 无后缀）。
+- **二进制分帧**：64 字节帧头（`DSHB` 魔数 + 版本 + kind + flags + 序号 + 偏移 + 16 字节 id），
+  文件字节走二进制 WS 帧，base64 文本帧**仍并存**。两条路径共用同一份传输状态、同一个
+  `uploadId`/`transferId`、同一份 SHA-256 校验与同一套 offset 连续性判据。
+  能力位 `binary-framing-v1`。
+
+**wire 影响**：`hello.channel` 是新增字段（纯增量）；错误码新增 `wrong-channel` 与
+`binary/*` 一族；文件传输多了「同一个 uploadId 可以用二进制块喂」的用法，老客户端不受影响。
+
+**刻意没做的**：WebRTC。网关的 WebRTC 首版无 TURN、无 E2EE、无 ICE restart，信令仍需一条
+可信 WS 入口；它唯一的真实协议收益就是二进制分片（已单独抄），而省中转这件事
+Tailscale 已经零成本覆盖了。上游自己的 `webrtc-app-integration.md` 也写着
+「Android/iOS App 待接入」。
+
+**测试**：`tests/mobile-channel.spec.ts`（通道解析 / 请求判据 / 错误帧载荷 / 推送分流）、
+`tests/binary-framing.spec.ts`（往返 / 六类坏头 / 序号发号器 / 与文本路径互不干扰）。
+
 ## 未发布 · 轮次大纲推送、设备工具权限管理面与 Tailscale 地址探测（2026-12-03）
 
 **为什么**：对标 `dsh-plugin-mobile-gateway`（v0.12.2）后有三处「网关有、桥没有」但**代价可控**：

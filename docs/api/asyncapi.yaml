@@ -111,6 +111,55 @@ channels:
       `MobileServerFrame` schema enumerates the full set). Unknown `type` answers
       `error` with code `UNKNOWN_TYPE`.
 
+      ## Split channels (`split-channels`, 2026-12-03)
+
+      A client may declare one plane in the upgrade header `X-DSH-Channel`:
+      `control` or `conversation`. A missing or unrecognized value means
+      `legacy` — the connection keeps the pre-2026-12-03 behaviour (both
+      planes accepted, every push delivered).
+
+      - `conversation` accepts `message`, `history`, `subscribe`, `unsubscribe`
+        and `ping`; every other client frame is answered with an `error` frame
+        whose code is `wrong-channel`.
+      - `control` accepts everything except those four conversation-plane
+        frames, which are answered the same way.
+      - `legacy` accepts everything, and receives every push.
+
+      Push routing follows the same split: session-stream events
+      (`chat.message.delta`, `chat.message.committed`,
+      `chat.deliverables.presented`, `chat.turn.failed`, `chat.session.*`) go to
+      `conversation` and `legacy` connections only; interaction and
+      session-metadata frames (`queue-item-updated`, `goal-updated`,
+      `turn-outline-updated`, approvals, questions) go to `control` and `legacy`
+      connections only.
+
+      ## Binary framing (`binary-framing-v1`, 2026-12-03)
+
+      File bytes may travel in **binary** WebSocket frames instead of base64
+      text frames. The binary payload starts with a 64-byte header:
+
+      | offset | size | field |
+      | --- | --- | --- |
+      | 0 | 4 | magic `DSHB` |
+      | 4 | 1 | version (`1`) |
+      | 5 | 1 | kind (`1` = upload chunk, `2` = download chunk) |
+      | 6 | 1 | flags (`0`) |
+      | 7 | 1 | reserved (`0`) |
+      | 8 | 8 | sequence (big-endian, per connection, strictly increasing) |
+      | 16 | 4 | index |
+      | 20 | 4 | count |
+      | 24 | 4 | total (logical message size in bytes) |
+      | 28 | 4 | size (payload bytes in this frame) |
+      | 32 | 16 | id (transfer id, 16 raw bytes) |
+      | 48 | 8 | offset (big-endian) |
+      | 56 | 8 | reserved (`0`) |
+      | 64 | … | payload |
+
+      The text path (`file-upload-chunk` with base64 `data`, `file-download-chunk`
+      with base64 `data`) stays valid and keeps working: the two paths share one
+      transfer state, one SHA-256 check and one offset rule, so a client may mix
+      them within a single transfer.
+
       ## Kernel-call plane (sub-protocol `dshrb-v1` only)
 
       Four frames belong to the new generic kernel-call plane added in issue #26
@@ -1233,6 +1282,25 @@ components:
               items: { type: string }
         port: { type: integer }
         clients: { type: integer, minimum: 1 }
+        channel:
+          type: string
+          enum: [legacy, control, conversation]
+          description: |
+            The channel this connection negotiated (split-channels, 2026-12-03).
+            The client declares it in the upgrade header `X-DSH-Channel`:
+            `control` or `conversation`. A missing or unrecognized value falls
+            back to `legacy`, which behaves exactly like a pre-2026-12-03
+            connection (both planes, no cross-channel rejection).
+
+            - `control` — the control plane: sessions, workspaces, settings,
+              models, commands, plugins, schedules, device tools.
+            - `conversation` — the conversation plane: `message`, `history`,
+              `subscribe`, `unsubscribe` and the session event stream.
+            - `legacy` — no split; every request and every push is accepted.
+
+            A request sent on the wrong plane is answered with an `error` frame
+            whose code is `wrong-channel` (see `MobileError`). Present from
+            2026-12-03 servers; older servers omit it.
 
     MobilePaired:
       type: object

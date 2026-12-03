@@ -531,6 +531,14 @@ export interface HelloData {
    * error，再以 close `1009` 关闭（reason 带 limitBytes）。
    */
   maxFrameBytes?: number
+  /**
+   * 本连接协商到的通道（分信道，2026-12-03 新增）。
+   *
+   * `legacy` = 客户端没声明 `X-DSH-Channel`（老客户端，行为与引入前一致）；
+   * `control` = 控制面；`conversation` = 会话面。客户端据此知道「我这条连接
+   * 收哪些帧」，不用靠猜。
+   */
+  channel?: 'legacy' | 'control' | 'conversation'
 }
 
 /** `paired` 载荷：配对成功后。 */

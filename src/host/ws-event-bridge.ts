@@ -17,6 +17,7 @@ import type { Principal } from '../shared/contracts.ts'
 import type { WorkspaceEvent } from '../shared/contracts.ts'
 import type { WorkspaceEventBus } from './event-bus.ts'
 import type { DshChatAdapter } from './chat-adapter.ts'
+import { channelAcceptsEvent, type MobileChannel } from './mobile-channel.ts'
 
 /** 判断一条事件是否允许推给某个主体。 */
 export type EventAuthorizer = (principal: Principal, event: WorkspaceEvent) => Promise<boolean>
@@ -70,6 +71,8 @@ export class MobileEventBridge<TConn> {
   private readonly unsubscribe: () => void
   private readonly conns = new Map<TConn, Principal>()
   private readonly filters = new Map<TConn, EventFilter>()
+  /** 每条连接声明的通道（分信道）：事件按通道分流，见 mobile-channel.ts。 */
+  private readonly channels = new Map<TConn, MobileChannel>()
 
   constructor(
     bus: WorkspaceEventBus,
@@ -80,8 +83,9 @@ export class MobileEventBridge<TConn> {
   }
 
   /** 登记一条已鉴权连接，开始接收事件。 */
-  attach(conn: TConn, principal: Principal): void {
+  attach(conn: TConn, principal: Principal, channel: MobileChannel = 'legacy'): void {
     this.conns.set(conn, principal)
+    this.channels.set(conn, channel)
   }
 
   /** 设置/更换某连接的订阅过滤谓词（subscribe 帧调用）。 */
@@ -98,10 +102,15 @@ export class MobileEventBridge<TConn> {
   detach(conn: TConn): void {
     this.conns.delete(conn)
     this.filters.delete(conn)
+    this.channels.delete(conn)
   }
 
   private fanOut(event: WorkspaceEvent): void {
     for (const [conn, principal] of this.conns) {
+      // 分信道：事件按类型分流 —— 会话流事件只发 conversation/legacy，
+      // 控制面事件只发 control/legacy。legacy（老客户端）两条都收。
+      const channel = this.channels.get(conn) ?? 'legacy'
+      if (!channelAcceptsEvent(channel, event.type)) continue
       const filter = this.filters.get(conn)
       if (filter !== undefined && !filter(event)) continue
       // 每条连接独立判定、独立入队：一条慢连接的授权 RPC 不拖累其它连接。
@@ -123,5 +132,6 @@ export class MobileEventBridge<TConn> {
     this.unsubscribe()
     this.conns.clear()
     this.filters.clear()
+    this.channels.clear()
   }
 }

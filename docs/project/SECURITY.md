@@ -643,6 +643,29 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
 - **审计不落令牌**：每次改动写一条 `device.tool-permissions`（`deviceId` + 补丁内容），
   不含任何令牌或凭据。
 
+## 分信道与二进制分帧（2026-12-03 起）
+
+### 分信道
+
+1. **通道由客户端在升级头里声明，服务端只做精确匹配**：缺省、空值、不认识的值一律 `legacy`，
+   绝不「猜」成 control/conversation（猜错道会让请求落到错误的授权面）。
+2. **跨道请求一律被拒**（错误帧 `wrong-channel`，不关连接）：control 通道不得发会话面四帧
+   （`message` / `history` / `subscribe` / `unsubscribe`），conversation 通道不得发控制面请求
+   （`ping` 例外）。断言：`tests/mobile-channel.spec.ts`。
+3. **推送按通道分流**：会话流事件只发 conversation + legacy；交互类与投影快照只发 control + legacy。
+   断言：同文件的三类分流用例。
+
+### 二进制分帧
+
+4. **坏头一律被拒**：魔数、版本、flags（只允许 `EOF` 位）、reserved（必须 0）、帧长与 `size` 一致、
+   `id` 必须是 16 字节 UUID —— 六项任一不合即回错误帧，**不回显字节**（避免二进制噪声进日志）。
+   断言：`tests/binary-framing.spec.ts` 的坏头用例。
+5. **入站上传块必须归属本连接**：`uploadId` 必须是这条连接在跑的传输（否则 `file-upload-not-found`），
+   `offset` 必须等于下一个期望字节（否则 `file-upload-offset`），长度非空且不超 `chunkBytes`，
+   且不得超过声明的总大小。断言：`tests/binary-framing.spec.ts` 与文件传输层的 offset 连续性用例。
+6. **二进制路径不改变授权判据**：文件字节走二进制帧，仍需 `files.read` / `files.write` scope、
+   仍受会话授权与根目录限制、仍做 SHA-256 校验 —— 二进制只是**取字节的方式**，不是新的权限面。
+
 ## 路径威胁
 
 wire path 拒绝绝对路径、盘符、UNC、反斜杠、空字节、空段、`.` 和 `..`。服务从已解析的真实根开始逐段 `lstat`；中间 symlink/junction 一律拒绝，末端链接不能读取内容，删除时只处理链接本身。

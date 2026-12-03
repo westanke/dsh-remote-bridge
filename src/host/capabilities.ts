@@ -157,6 +157,14 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // 桥此前的 speech-transcription-v1 说的是 REST 那条转写端点。两条并存：
   // 前者是 WS 帧面，后者是 REST 对等面。
   'speech-input-v1', // WS: speech-catalog / speech-subscribe / speech-unsubscribe / speech-configure / speech-prepare / speech-cancel-preparation / speech-transcribe / speech-cancel
+  // —— 分信道与二进制分帧（2026-12-03）——
+  // 分信道：客户端在 upgrade 头声明 X-DSH-Channel: control | conversation，
+  // 缺省 legacy（老客户端行为不变）。跨道请求回 wrong-channel 错误帧。
+  // 位固定声明：客户端带这个头就能用，不需要服务端探测。
+  'split-channels-v1', // WS: X-DSH-Channel 头 + wrong-channel 错误帧
+  // 二进制分帧：文件字节走二进制 WS 帧（零膨胀），base64 文本帧仍并存。
+  // 位固定声明，依据是 AsyncAPI 的 binaryChunk 帧定义。
+  'binary-framing-v1', // WS: 二进制块（DSHB 帧头 64 字节）
   // —— 轮次大纲（issue IL00L0）——
   // 帧 turn-outline-updated：整份大纲数组（turn/seq/prompt/response），
   // 客户端整体替换。读的是 session/projections 的 `values.turnOutline`。

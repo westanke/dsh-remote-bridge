@@ -991,6 +991,47 @@ v2.8 新增，**现在是桥的第一协议面**：新能力只在这里落帧�
 
 **帧优先，REST 兜底**：移动端业务（发消息、查历史、选模型、回复审批/提问、执行命令、文件下载）优先走帧；REST `/api/v1` 是老协议，已冻结并逐步下线，只服务未升级的客户端与没有帧等价物的能力（例外表见「协议面状态与弃用表」§3）。两条通道共享同一套设备 token / loopback admin 鉴权与 scope/root/session 授权。
 
+### 分信道与二进制分帧（2026-12-03 起，能力位 `split-channels-v1` / `binary-framing-v1`）
+
+这两项是**纯增量**：客户端不声明时行为与引入前逐字相同。
+
+**分信道**：客户端在 upgrade 请求头里声明 `X-DSH-Channel: control | conversation`。
+服务端**精确匹配**——缺省、空值、不认识的值一律按 `legacy` 处理（不做大小写归一：
+认错道比当没分道更容易查出来）。三值的语义：
+
+| 通道 | 收什么 | 发什么 |
+| --- | --- | --- |
+| `legacy`（老客户端） | 全部请求 | 全部推送（行为与引入前一致） |
+| `control` | 控制面请求（除会话面四帧） | 交互与元数据推送 |
+| `conversation` | 会话面四帧（`message` / `history` / `subscribe` / `unsubscribe`）与 `ping` | 会话流事件（`chat.message.delta` / `chat.message.committed` / `chat.deliverables.presented` / `chat.turn.failed` / `chat.session.*`） |
+
+跨道请求回**错误帧**（不是关连接）：`{kind:'error', data:{code:'wrong-channel', requestType:'<帧名>', requestId?, message:'Request belongs to the other mobile channel'}}`。
+推送分流：会话流事件只发 `conversation` + `legacy`；交互类与投影快照（`queue-item-updated` / `goal-updated` / `turn-outline-updated`）只发 `control` + `legacy`。
+`hello` 帧多一个 `channel` 字段告诉客户端「你这条连接协商到了哪条道」。
+
+**二进制分帧**：文件字节可以走**二进制 WS 帧**（零膨胀），base64 文本帧**仍并存**（老客户端不受影响）。两条路径共用同一份传输状态、同一个 `uploadId`/`transferId`、同一份 SHA-256 校验与同一套 offset 连续性判据 —— 换一种取字节的方式不会得到两套语义。
+帧头 64 字节（`magic` = `DSHB`）：
+
+| 偏移 | 字段 | 说明 |
+| --- | --- | --- |
+| 0–4 | `magic` | 固定 `DSHB` |
+| 4 | `version` | 当前 `1` |
+| 5 | `kind` | `1` = 上传块，`2` = 下载块 |
+| 6 | `flags` | 只定义了 `EOF` 位；其余位非零即拒 |
+| 7 | `reserved` | 必须为 0 |
+| 8–16 | `sequence` | 大端 uint64，每连接单调，从 1 起 |
+| 16–20 | `index` | 大端 uint32（流式分片序号，当前按整块传，恒 0） |
+| 20–24 | `count` | 大端 uint32（分片总数，当前恒 0） |
+| 24–28 | `total` | 大端 uint32（逻辑消息总长） |
+| 28–32 | `size` | 大端 uint32（本片长度） |
+| 32–48 | `id` | 16 字节原始 UUID（`uploadId` / `transferId`） |
+| 48–56 | `offset` | 大端 uint64（本片起始偏移） |
+| 56–64 | `reserved` | 必须为 0 |
+| 64– | `payload` | 裸字节 |
+
+坏头一律被拒并回错误帧（不回显字节，避免把二进制噪声灌进日志）：`binary/too-short` / `bad-magic` / `bad-version` / `bad-flags` / `bad-reserved` / `size-mismatch` / `bad-id`。
+入站上传块另有归属校验：必须属本连接、`offset` 必须等于下一个期望字节、长度非空且不超过 `chunkBytes`、不得超过声明的总大小。
+
 ### 端点与鉴权
 
 - 路径：`ws://HOST:PORT/ws/mobile`（挂主 HTTP server 的 upgrade，`PORT` 默认 `3090`）；

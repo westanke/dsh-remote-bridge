@@ -25,6 +25,14 @@ import type { WorkspaceEventBus } from './event-bus.ts'
 import { ApiError } from './errors.ts'
 import { errorFrameRetryable } from './error-codes.ts'
 import { applyToolImages } from './tool-images.ts'
+import { decodeBinaryChunk } from './binary-framing.ts'
+import {
+  MOBILE_CHANNEL_HEADER,
+  channelAcceptsRequest,
+  parseMobileChannel,
+  wrongChannelPayload,
+  type MobileChannel,
+} from './mobile-channel.ts'
 import { availableCapabilities, type CapabilityFlags } from './capabilities.ts'
 import {
   WS_PATH,
@@ -116,6 +124,12 @@ interface MobileSocketState {
   clientFrames: readonly string[]
   /** 连接唯一标识（文件传输归属隔离用）。 */
   connectionKey: string
+  /**
+   * 本连接声明的通道（分信道）：legacy / control / conversation。
+   *
+   * 由 upgrade 请求头的 `X-DSH-Channel` 决定，缺省 legacy（老客户端不受影响）。
+   */
+  channel: MobileChannel
   /** 本条连接接入的监听端口（hello.port，取 socket 本地端口；LAN/隧道场景随实际监听）。 */
   listenerPort: number | undefined
   /** 发送队列（背压）。元素带「是否可重建」标记，溢出时据此选牺牲者。 */
@@ -663,6 +677,10 @@ export class MobileGatewayWsHandler {
   // ───────────────────────── 接受连接（公共）─────────────────────────
 
   private acceptSocket(webSocket: WebSocket, principal: Principal, req: IncomingMessage, device?: { id: string; name: string; scopes: DeviceScope[]; rootIds: string[]; pairingToken?: string }): void {
+    // 分信道（issue：与 mobile-gateway v0.12.2 对齐）：客户端在 upgrade 头里声明
+    // `X-DSH-Channel: control | conversation`。缺省或值不认识一律 legacy ——
+    // 老客户端不带这个头，行为必须与引入前完全一致。
+    const channel = parseMobileChannel(req.headers[MOBILE_CHANNEL_HEADER])
     const deviceView: MobileDeviceView | undefined = device === undefined ? undefined : {
       id: device.id,
       name: device.name,
@@ -710,6 +728,7 @@ export class MobileGatewayWsHandler {
     // 推送句柄在 state 之前建：`subscribed()` 现查 sockets 表（state 一登记就能读到）。
     const pushTarget: PushTarget = {
       principal,
+      channel: () => this.sockets.get(webSocket)?.channel ?? 'legacy',
       subscribed: () => this.sockets.get(webSocket)?.subscribed,
       send: frame => {
         // 连接可能已关：timer 里的推送不必再撞一次 stateOf 的异常。
@@ -725,6 +744,7 @@ export class MobileGatewayWsHandler {
       helloSent: false,
       clientFrames: availableClientFrames(kernelCallEnabled),
       connectionKey,
+      channel,
       listenerPort: req.socket.localPort,
       queue: [],
       draining: false,
@@ -811,12 +831,18 @@ export class MobileGatewayWsHandler {
     if (state.principal.kind === 'device') state.handlers.deviceTools.attach(state.principal.id)
 
     this.sockets.set(webSocket, state)
-    this.eventBridge.attach(webSocket, state.principal)
+    this.eventBridge.attach(webSocket, state.principal, state.channel)
     // 心跳惰性启动：没有连接时不留定时器（`unref()` 之外的第二道保险）。
     this.connectionPolicy.startHeartbeat()
 
     webSocket.on('pong', () => { state.isAlive = true })
-    webSocket.on('message', (data: Buffer | string) => {
+    webSocket.on('message', (data: Buffer | string, isBinary?: boolean) => {
+      // 二进制帧（2026-12-03）：文件字节走二进制通道，零膨胀；文本帧照旧。
+      // `isBinary` 由 ws 给出：文本帧给字符串，二进制帧给 Buffer。
+      if (isBinary === true) {
+        void this.handleBinaryMessage(webSocket, state, Buffer.isBuffer(data) ? data : Buffer.from(data))
+        return
+      }
       const text = typeof data === 'string' ? data : data.toString('utf8')
       void this.handleMessage(webSocket, state, text)
     })
@@ -884,6 +910,8 @@ export class MobileGatewayWsHandler {
       // 宣告本连接的入站单帧上限（issue #IKXGYX）：`maxPayloadBytes` 可配（issue #10），
       // 客户端不该按 1 MiB 默认值硬编码。总是带，值就是生效值。
       maxFrameBytes: this.maxPayloadBytes,
+      // 分信道：把本连接协商到的通道告诉客户端（纯增量字段，老客户端忽略）。
+      channel: state.channel,
       // 帧可用性信号（2026-11-28）：客户端不必拿能力位反推哪个帧能用。
       // 这里给的是**本连接**的集合（未协商 dshrb 时不含 kernel-call 两帧）。
       frames: [...state.clientFrames],
@@ -953,6 +981,45 @@ export class MobileGatewayWsHandler {
    * 而 `handleHistory` 等基础帧是直接 `await this.chat.*`，一次越权的 `sessionId` 就能抛
    * `ApiError(404, 'SESSION_NOT_FOUND')`。所以分发必须整体包在 try/catch 里。
    */
+  /**
+   * 处理一条二进制帧（2026-12-03）。
+   *
+   * 二进制帧只承载文件字节：解码 → 校验归属 → 交给文件传输层追加。
+   * 元信息（SHA-256、eof、offset 校验结果）仍走文本帧，两条路径共用同一份
+   * 传输状态，所以客户端换一种取字节的方式不会得到两套语义。
+   */
+  private async handleBinaryMessage(webSocket: WebSocket, state: MobileSocketState, raw: Buffer): Promise<void> {
+    if (!(await this.refreshDevicePrincipal(state))) {
+      webSocket.close(4001, 'Device revoked')
+      return
+    }
+    if (raw.length > this.maxPayloadBytes) {
+      this.sendError(webSocket, 'FRAME_TOO_LARGE', 'Binary frame exceeds the configured limit.', 413)
+      return
+    }
+    const decoded = decodeBinaryChunk(raw)
+    if (!decoded.ok) {
+      // 帧级错误：不回显字节（二进制噪声进日志没意义），只报可行动的码。
+      this.sendFrame(webSocket, {
+        kind: 'error',
+        data: { code: decoded.code, message: 'Binary frame is malformed.' },
+      })
+      return
+    }
+    const accepted = await this.fileTransfer?.handleBinaryChunk(
+      state.principal,
+      decoded.chunk,
+      state.connectionKey,
+      frame => this.sendFrame(webSocket, frame),
+    )
+    if (accepted !== true) {
+      this.sendFrame(webSocket, {
+        kind: 'error',
+        data: { code: 'binary/unsupported', message: 'Binary chunks are not accepted on this connection.' },
+      })
+    }
+  }
+
   private async handleMessage(webSocket: WebSocket, state: MobileSocketState, text: string): Promise<void> {
     // 撤销/降权对**已建立**的连接也必须立刻生效（审计 M4）。`/api/v1/events` 一直
     // 每事件复核一次（`server.ts` 的 refreshPrincipal），WS 这条却没做 —— 而 WS 上
@@ -997,6 +1064,15 @@ export class MobileGatewayWsHandler {
     clientFrame: ClientFrame,
     type: string,
   ): Promise<void> {
+    // 分信道：control 与 conversation 各管各的帧。跨道请求回 wrong-channel ——
+    // 客户端据此把帧重发到对道，而不是当成「帧拼错了」或「能力没开」。
+    // legacy（老客户端）不受这条约束。
+    if (!channelAcceptsRequest(state.channel, type)) {
+      const requestId = requestIdOf(clientFrame)
+      this.sendFrame(webSocket, { kind: 'error', data: wrongChannelPayload(type, requestId) })
+      return
+    }
+
     // 基础帧（不依赖域处理器）。
     switch (type) {
       case 'ping':
@@ -1054,6 +1130,7 @@ export class MobileGatewayWsHandler {
       await this.fileTransfer?.handle(
         state.principal, clientFrame, state.connectionKey,
         frame => this.sendFrame(webSocket, frame),
+        payload => this.sendBinaryFrame(webSocket, payload),
       )
       return
     }
@@ -1179,6 +1256,25 @@ export class MobileGatewayWsHandler {
       state.draining = true
       void this.drain(webSocket, state)
     }
+  }
+
+  /**
+   * 发一条**二进制**帧（2026-12-03）。
+   *
+   * 与文本帧走同一条背压队列：二进制帧也是不可重建的（丢了就少一段字节，
+   * 客户端会算出 SHA-256 不匹配），所以不能被当成可牺牲品。
+   */
+  private sendBinaryFrame(webSocket: WebSocket, payload: Buffer): void {
+    const state = this.stateOf(webSocket)
+    const send = () => {
+      if (webSocket.readyState !== WebSocket.OPEN) return
+      try {
+        webSocket.send(payload, { binary: true })
+      } catch {
+        this.sockets.delete(webSocket)
+      }
+    }
+    this.enqueue(webSocket, state, { send, rebuildable: false })
   }
 
   private sendError(webSocket: WebSocket, code: string, message: string, statusCode?: number): void {

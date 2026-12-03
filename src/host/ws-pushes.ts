@@ -32,6 +32,7 @@ import type { HostRemoteHandle } from './ws-host-services.ts'
 import { queueEntriesFromInbox } from './ws-queues.ts'
 import type { QueueEntry } from './ws-queues.ts'
 import type { ServerFrame } from './ws-protocol.ts'
+import { channelAcceptsPush, type MobileChannel } from './mobile-channel.ts'
 import type { Principal, WorkspaceEvent } from '../shared/contracts.ts'
 
 /** 目标 activation（内核 `GoalActivation` 的同名取值）。 */
@@ -57,6 +58,13 @@ export interface PushTarget {
   subscribed(): ReadonlySet<string> | undefined
   /** 发一帧（内部走 sendFrame + 反压）。 */
   send(frame: ServerFrame): void
+  /**
+   * 这条连接声明的通道（分信道）。
+   *
+   * 投影快照（队列/目标/轮次大纲）按网关口径只发 control/legacy —— 正在看会话的
+   * conversation 连接靠 `chat.session.*` 事件感知变化，不需要整份快照。
+   */
+  channel(): MobileChannel
 }
 
 export interface SessionPushesOptions {
@@ -243,6 +251,7 @@ export class SessionPushes {
       if (this.disposed) return
       const signature = JSON.stringify(queue)
       for (const target of allowed) {
+        if (!channelAcceptsPush(target.channel(), 'queue-item-updated')) continue
         if (this.signature(this.queueSignatures, target, sessionId) === signature) continue
         this.remember(this.queueSignatures, target, sessionId, signature)
         target.send({ kind: 'queue-item-updated', data: { sessionId, queue } })
@@ -265,6 +274,7 @@ export class SessionPushes {
       const state = this.goalState(sessionId, view)
       const signature = JSON.stringify(state)
       for (const target of allowed) {
+        if (!channelAcceptsPush(target.channel(), 'goal-updated')) continue
         if (this.signature(this.goalSignatures, target, sessionId) === signature) continue
         this.remember(this.goalSignatures, target, sessionId, signature)
         target.send({ kind: 'goal-updated', data: { sessionId, ...state } })
@@ -298,6 +308,7 @@ export class SessionPushes {
       if (this.disposed) return
       const signature = JSON.stringify(outline)
       for (const target of allowed) {
+        if (!channelAcceptsPush(target.channel(), 'turn-outline-updated')) continue
         if (this.signature(this.outlineSignatures, target, sessionId) === signature) continue
         this.remember(this.outlineSignatures, target, sessionId, signature)
         target.send({
