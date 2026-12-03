@@ -147,6 +147,11 @@ export const KERNEL_ALLOWLIST: readonly KernelAllowlistEntry[] = [
   { endpoint: 'pluginManager/removeBundle', scope: 'settings.write', summary: 'Remove an installed plugin bundle.' },
   { endpoint: 'pluginManager/updateBundle', scope: 'settings.write', summary: 'Update an installed bundle to another version.' },
   { endpoint: 'pluginManager/setBundleEnabled', scope: 'settings.write', summary: 'Enable or disable an installed bundle.' },
+  // 插件管理补齐（issue IL00L0）：网关 v0.12.2 的 plugin-management-v1 覆盖面。
+  { endpoint: 'pluginManager/cancelInstall', scope: 'settings.write', summary: 'Cancel a running plugin installation.' },
+  { endpoint: 'pluginManager/setPluginEnabled', scope: 'settings.write', summary: 'Enable or disable one installed plugin entry.' },
+  { endpoint: 'pluginManager/listVersionExemptions', scope: 'settings.read', summary: 'List the version exemptions of the profile.' },
+  { endpoint: 'pluginManager/setVersionExemption', scope: 'settings.write', summary: 'Set one version exemption of the profile.' },
 ]
 
 /**
@@ -170,6 +175,20 @@ export interface KernelFrameCall {
   readonly args?: (payload: Readonly<Record<string, unknown>>) => Record<string, unknown>
   /** 载荷里必须出现的字符串键；缺一个就回 `BAD_REQUEST`，不进内核。 */
   readonly requiredPayload?: readonly string[]
+  /**
+   * 载荷里必须出现的**布尔**键；缺一个或类型不对就回 `BAD_REQUEST`，不进内核。
+   *
+   * 为什么不复用 {@link requiredPayload}：那一项只认字符串，而「启用/停用」这类
+   * 端点的入参是布尔 —— 用字符串判据会把 `enabled: 'false'` 当成合法载荷放进去。
+   */
+  readonly requiredBooleanPayload?: readonly string[]
+  /**
+   * 应答帧的 `kind`；省略表示与请求同名。
+   *
+   * 网关 v0.12.2 的三帧应答另有名字（`plugin-inspection` / `plugin-install-result` /
+   * `plugin-update-result`），客户端按 kind 找回调 —— 同名会让客户端认不出来。
+   */
+  readonly responseKind?: string
 }
 
 /** 只挑出**存在**的键：避免把 `undefined` 写成 `"key": null` 被内核 strict codec 拒。 */
@@ -184,13 +203,19 @@ function pick(payload: Readonly<Record<string, unknown>>, keys: readonly string[
 /** 阶段 7 的插件帧：6 个新声明 + 4 个从 `NOT_IMPLEMENTED` 升级的旧帧。 */
 export const KERNEL_FRAME_CALLS: readonly KernelFrameCall[] = [
   { frame: 'plugin-catalog', endpoint: 'pluginManager/listBundles' },
-  { frame: 'plugin-inspect', endpoint: 'pluginManager/inspect', args: payload => pick(payload, ['spec', 'options']) },
+  {
+    frame: 'plugin-inspect',
+    endpoint: 'pluginManager/inspect',
+    responseKind: 'plugin-inspection',
+    args: payload => pick(payload, ['spec', 'options']),
+  },
   // 手机可以用 `installId` **指定**这次安装的 id（内核的 `options.requestId`）；
   // 不给就由内核自己铸一个。没有这条通路，`plugin-install-status` 的 `installId`
   // 就没有来源 —— 客户端拿到一次成功回执，却永远查不到这次安装。
   {
     frame: 'plugin-install',
     endpoint: 'pluginManager/installBundle',
+    responseKind: 'plugin-install-result',
     requiredPayload: ['spec'],
     args: payload => {
       const options = typeof payload.options === 'object' && payload.options !== null
@@ -210,10 +235,57 @@ export const KERNEL_FRAME_CALLS: readonly KernelFrameCall[] = [
   },
   { frame: 'plugin-detail', endpoint: 'pluginManager/readBundleDetail', args: payload => pick(payload, ['name', 'language', 'options']) },
   { frame: 'plugin-remove', endpoint: 'pluginManager/removeBundle', args: payload => pick(payload, ['name']) },
-  { frame: 'plugin-update', endpoint: 'pluginManager/updateBundle', args: payload => pick(payload, ['name', 'version', 'options']) },
+  {
+    frame: 'plugin-update',
+    endpoint: 'pluginManager/updateBundle',
+    responseKind: 'plugin-update-result',
+    requiredPayload: ['name', 'version'],
+    // 内核靠 `options.requestId` 把「更新进度」事件关联到这一次更新；不传，
+    // 客户端就永远收不到 `plugin-update-state` 进度帧。
+    args: payload => {
+      const options = typeof payload.options === 'object' && payload.options !== null
+        ? { ...(payload.options as Record<string, unknown>) }
+        : {}
+      if (typeof payload.requestId === 'string') options.requestId = payload.requestId
+      return pick({ ...payload, options }, ['name', 'version', 'options'])
+    },
+  },
   { frame: 'plugin-versions', endpoint: 'pluginManager/listVersions', args: payload => pick(payload, ['name', 'options']) },
   { frame: 'plugin-registries', endpoint: 'pluginManager/registries' },
   { frame: 'plugin-settings', endpoint: 'pluginManager/setBundleEnabled', args: payload => pick(payload, ['name', 'enabled']) },
+  // —— 插件管理补齐（issue IL00L0）——
+  // 取消安装：手机的 `installId` 就是内核的 `requestId`（与 plugin-install-status 同口径）。
+  {
+    frame: 'plugin-install-cancel',
+    endpoint: 'pluginManager/cancelInstall',
+    requiredPayload: ['installId'],
+    args: payload => ({ requestId: payload.installId }),
+  },
+  // 启用/停用 bundle：与旧的 `plugin-settings` 同义，但按网关的帧名单独命名，
+  // 让「插件设置命名空间」与「启用开关」在词表上不再混用。
+  {
+    frame: 'plugin-bundle-set-enabled',
+    endpoint: 'pluginManager/setBundleEnabled',
+    requiredPayload: ['name'],
+    requiredBooleanPayload: ['enabled'],
+    args: payload => pick(payload, ['name', 'enabled']),
+  },
+  // 启用/停用单个插件条目（bundle 之外的 entry）。
+  {
+    frame: 'plugin-entry-set-enabled',
+    endpoint: 'pluginManager/setPluginEnabled',
+    requiredPayload: ['id'],
+    requiredBooleanPayload: ['enabled'],
+    args: payload => pick(payload, ['id', 'enabled']),
+  },
+  { frame: 'plugin-version-exemptions', endpoint: 'pluginManager/listVersionExemptions' },
+  {
+    frame: 'plugin-version-exemption-set',
+    endpoint: 'pluginManager/setVersionExemption',
+    requiredPayload: ['packageVersion', 'runtimeVersion'],
+    requiredBooleanPayload: ['enabled'],
+    args: payload => pick(payload, ['packageVersion', 'runtimeVersion', 'enabled', 'acceptRisk']),
+  },
 ]
 
 const FRAME_CALL_INDEX: ReadonlyMap<string, KernelFrameCall> = new Map(

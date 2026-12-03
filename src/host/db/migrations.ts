@@ -40,6 +40,12 @@ export function runMigrations(db: DatabaseSync): void {
       code_hash TEXT PRIMARY KEY, scopes_json TEXT NOT NULL, roots_json TEXT NOT NULL,
       expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, used_at INTEGER
     );
+    -- 设备工具权限（7 个模块的布尔映射）。设备撤销时级联清理。
+    -- 迁移自 dsh-plugin-mobile-gateway 的 device-tools 租约机制（issue IKZX7G）。
+    CREATE TABLE IF NOT EXISTS device_tool_permissions(
+      device_id TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+      permissions_json TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS trash(
       id TEXT PRIMARY KEY, root_id TEXT NOT NULL, relative_path TEXT NOT NULL,
       payload_path TEXT NOT NULL, kind TEXT NOT NULL, size INTEGER NOT NULL,

@@ -2051,7 +2051,7 @@ describe('mobile gateway WebSocket (/ws/mobile) — queue & goal activation (iss
       { code?: string; requestType?: string; message?: string }
     expect(error.code).toBe('bad-request')
     expect(error.requestType).toBe('queue-update')
-    expect(error.message).toContain('text is required for edit')
+    expect(error.message).toContain('text or textParts is required for edit')
     socket.close()
   })
 
@@ -2063,7 +2063,7 @@ describe('mobile gateway WebSocket (/ws/mobile) — queue & goal activation (iss
     socket.send(JSON.stringify({ type: 'queue-update', sessionId: 'sess-1', inboxId: 'msg-q1', action: 'teleport' }))
     await new Promise(resolve => setTimeout(resolve, 50))
     const errors = frames.filter(frame => frame.kind === 'error').map(frame => frame.data as { code?: string; message?: string })
-    expect(errors[0]?.message).toContain('inboxId is required')
+    expect(errors[0]?.message).toContain('itemId is required')
     expect(errors[1]?.message).toContain("action must be one of")
     socket.close()
   })

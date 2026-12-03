@@ -291,7 +291,7 @@ components:
           id: { type: string }
           type:
             type: string
-            examples: [file.changed, file.trashed, chat.message.delta, chat.message.committed, chat.tool.call, chat.tool.result, chat.session.status, chat.session.snapshot, chat.deliverables.presented, chat.approval.requested, chat.approval.resolved, chat.turn.failed, chat.agent-preset.selected, chat.models.updated, connection.ready, connection.resyncRequired]
+            examples: [file.changed, file.trashed, chat.message.delta, chat.message.committed, chat.tool.call, chat.tool.result, chat.tool.ptc-dispatch, chat.tool.code-dispatch, chat.session.status, chat.session.snapshot, chat.deliverables.presented, chat.approval.requested, chat.approval.resolved, chat.turn.failed, chat.agent-preset.selected, chat.models.updated, connection.ready, connection.resyncRequired]
           time: { type: integer }
           data:
             oneOf:
@@ -299,6 +299,7 @@ components:
               - $ref: '#/components/schemas/ChatMessageCommitted'
               - $ref: '#/components/schemas/ChatToolCall'
               - $ref: '#/components/schemas/ChatToolResult'
+              - $ref: '#/components/schemas/ChatToolDispatch'
               - $ref: '#/components/schemas/ChatApprovalRequested'
               - $ref: '#/components/schemas/ChatApprovalResolved'
               - $ref: '#/components/schemas/ChatTurnFailed'
@@ -393,6 +394,69 @@ components:
         step: { type: integer }
         message: { type: object, additionalProperties: true }
         error: { type: object, additionalProperties: true }
+        images:
+          type: array
+          description: |
+            **Persistent attachment references** carried by the tool result
+            (`tool-result-images-v1`, issue IKZX7G). The bridge never inlines
+            image bytes into an event: each entry is a reference
+            (`attachmentId`, `mediaType`, `bytes`, `width`, `height`, optional
+            `name`) and the client reads the bytes with the existing
+            `attachment` frame (`{type: 'attachment', sessionId, attachmentId}`).
+            A **failed** tool result carries no images. The array is absent
+            (not empty) when the result produced no image.
+          items:
+            type: object
+            required: [attachmentId, mediaType, bytes, width, height]
+            properties:
+              attachmentId: { type: string }
+              mediaType: { type: string, enum: [image/png, image/jpeg, image/webp, image/gif] }
+              bytes: { type: integer, minimum: 1 }
+              width: { type: integer, minimum: 1 }
+              height: { type: integer, minimum: 1 }
+              name: { type: string }
+    ChatToolDispatch:
+      type: object
+      description: |
+        Realtime **sub-call dispatch** kernel event, `data` passed through
+        **verbatim** (`turn`, `step`, `rootCallId`, `parentCallId`, `subCallId`,
+        `name`, `arguments`, `isError`, `content` — kernel-owned, not a bridge
+        enum). The bridge used to fold these two event types into
+        `chat.session.event`, which dropped the sub-call result (and any image
+        it carried) from the live path; they now have their own event types
+        (`chat.tool.ptc-dispatch` / `chat.tool.code-dispatch`).
+
+        `images` carries the same **persistent attachment references** as
+        `ChatToolResult.images` — bytes are never inlined; the client reads them
+        with the existing `attachment` frame.
+      required: [sessionId, eventType]
+      properties:
+        sessionId: { type: string }
+        eventType: { type: string, enum: [tool/ptc-dispatch, tool/code-dispatch] }
+        seq: { type: integer }
+        turn: { type: integer }
+        step: { type: integer }
+        rootCallId: { type: string }
+        parentCallId: { type: string }
+        subCallId: { type: string }
+        name: { type: string }
+        arguments: { type: string }
+        isError: { type: boolean }
+        content: { type: array, items: { type: object, additionalProperties: true } }
+        error: { type: object, additionalProperties: true }
+        images:
+          type: array
+          description: Persistent attachment references (see `ChatToolResult.images`).
+          items:
+            type: object
+            required: [attachmentId, mediaType, bytes, width, height]
+            properties:
+              attachmentId: { type: string }
+              mediaType: { type: string, enum: [image/png, image/jpeg, image/webp, image/gif] }
+              bytes: { type: integer, minimum: 1 }
+              width: { type: integer, minimum: 1 }
+              height: { type: integer, minimum: 1 }
+              name: { type: string }
     ChatMessageCommitted:
       type: object
       description: |
@@ -620,6 +684,13 @@ components:
         `dsh-mobile-v1` connection they are not part of the negotiated
         vocabulary at all.
 
+        **Device tool frames** (issue IKZX7G, 2026-12-03): `device-tools-register`
+        / `device-tools-status` / `device-tool-result` / `device-tool-cancelled`
+        are shaped by `DeviceToolsRegisterFrame` / `DeviceToolsStatusFrame` /
+        `DeviceToolResultFrame` / `DeviceToolCancelledFrame`. `workspace-changes-summary`
+        / `workspace-changes-diff` are shaped by `WorkspaceChangesSummaryFrame` /
+        `WorkspaceChangesDiffFrame`.
+
         **`file-upload-status` frame** (issue #IKXGYW, 2026-11-24): an
         idempotent result query for a chunked upload, exactly for the case
         where a `file-upload-finish` response was lost to a disconnect.
@@ -823,12 +894,23 @@ components:
             - schedule-history
             - schedule-update
             - schedule-delete
+            # 消息引用（2026-12-03，issue IL00L0）：排队编辑可带 quote 部分。
             # issue #26 阶段 7（MOB-011）：直通内核 schedule/* 的五个记录面帧
             - schedule-create
             - schedule-edit
             - schedule-view
             - schedule-run
             - schedule-delete-inactive
+            # 工作区变更投影（2026-12-03，issue IKZX7G）：复刻移动网关。
+            # summary 返回会话轮次改动摘要，diff 取指定文件的行级差异。
+            - workspace-changes-summary
+            - workspace-changes-diff
+            # 设备工具代理（2026-12-03，issue IKZX7G）：设备 → 桥的注册/查询/
+            # 结果回传；invoke/cancel/permissions 是桥 → 设备的反向帧。
+            - device-tools-register
+            - device-tools-status
+            - device-tool-result
+            - device-tool-cancelled
             # 后台任务拉取帧（2026-11-27，ws-jobs.ts）：与 REST 三条 jobs 端点同义；
             # 状态推送不新增 kind，走 event 帧的 chat.job.updated / chat.job.finished。
             - job-list
@@ -853,6 +935,15 @@ components:
             - plugin-update
             - plugin-versions
             - plugin-registries
+            # 插件管理补齐（issue IL00L0）：按网关 v0.12.2 的 plugin-management-v1 /
+            # plugin-updates-v1 补齐缺帧。既有 `plugin-settings` 保持原义（启用/停用
+            # bundle），故启用类另起与网关同名的 `plugin-bundle-set-enabled`。
+            - plugin-install-cancel
+            - plugin-bundle-set-enabled
+            - plugin-entry-set-enabled
+            - plugin-settings-mutate
+            - plugin-version-exemptions
+            - plugin-version-exemption-set
         requestId:
           type: string
           minLength: 1
@@ -903,6 +994,14 @@ components:
         The `dshrb-v1`-only kinds `kernel-call-result` / `kernel-endpoints` are
         shaped by `KernelCallResultFrame` / `KernelEndpointsFrame`. They never
         carry `data.requestId`: the call plane correlates by its own `callId`.
+
+        **Device tool frames** (issue IKZX7G, 2026-12-03): `device-tools-registered`
+        / `device-tools-status` / `device-tool-invoke` / `device-tool-cancel` /
+        `device-tools-permissions` are shaped by `DeviceToolsRegisteredFrame` /
+        `DeviceToolsStatusResultFrame` / `DeviceToolInvokeFrame` /
+        `DeviceToolCancelFrame` / `DeviceToolsPermissionsFrame`;
+        `workspace-changes-summary` / `workspace-changes-diff` are shaped by
+        `WorkspaceChangesSummaryFrame` / `WorkspaceChangesDiffFrame`.
       required: [kind]
       properties:
         kind:
@@ -1015,6 +1114,15 @@ components:
             - schedule-view
             - schedule-run
             - schedule-delete-inactive
+            # 工作区变更投影应答（2026-12-03，issue IKZX7G，同 kind 回包）
+            - workspace-changes-summary
+            - workspace-changes-diff
+            # 设备工具代理（2026-12-03，issue IKZX7G）：注册应答与反向帧。
+            - device-tools-registered
+            - device-tools-status
+            - device-tool-invoke
+            - device-tool-cancel
+            - device-tools-permissions
             # 后台任务拉取帧应答（2026-11-27，同 kind 回包）
             - job-list
             - job-output
@@ -1030,6 +1138,19 @@ components:
             - plugin-versions
             - plugin-registries
             - plugin-settings
+            # 插件管理补齐的应答（issue IL00L0）：与请求同名，
+            # 外加三帧另有 kind（网关口径）与更新进度推送帧。
+            - plugin-install-cancel
+            - plugin-bundle-set-enabled
+            - plugin-entry-set-enabled
+            - plugin-settings-mutate
+            - plugin-version-exemptions
+            - plugin-version-exemption-set
+            - plugin-inspection
+            - plugin-install-result
+            - plugin-update-result
+            # 更新进度推送（plugin-updates-v1）：内核每换一步推一次。
+            - plugin-update-state
             # 通用内核调用面（issue #26 阶段 5，仅 dshrb-v1 子协议）
             - kernel-call-result
             - kernel-endpoints
@@ -1306,6 +1427,279 @@ components:
             One entry per callable kernel endpoint. Currently
             `{endpoint, scope, stream, summary}`; element shape is implemented
             in a later phase, so treat entries as opaque for now.
+
+    DeviceToolsRegisterFrame:
+      type: object
+      title: device-tools-register (client → server)
+      description: |
+        The phone announces which capability modules its connectors currently
+        expose. Registering **mints a fresh `connectionLeaseId`** — every
+        invocation the server sends afterwards carries that lease, and a
+        result from an older lease is refused (`stale_lease`). Re-registering
+        with a lower `capabilityRevision` is refused (`stale_revision`).
+
+        `modules[].tools` may be omitted: that means "this phone speaks the
+        legacy tool set", and the server falls back to the legacy tool list
+        for the module. An explicit list is filtered against the server-side
+        tool catalog, so a phone cannot invent capabilities.
+      required: [type, version, requestId, capabilityRevision, modules]
+      properties:
+        type: { type: string, const: device-tools-register }
+        version: { type: integer, const: 1 }
+        requestId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        capabilityRevision:
+          type: integer
+          minimum: 1
+          description: Monotonic counter; the server refuses a lower value.
+        platform:
+          type: string
+          enum: [ios, android]
+        modules:
+          type: array
+          maxItems: 7
+          items:
+            type: object
+            required: [id, enabled, available]
+            properties:
+              id:
+                type: string
+                enum: [calendar, reminders, location, photos, music, health, alarms]
+              enabled: { type: boolean }
+              available: { type: boolean }
+              tools:
+                type: array
+                maxItems: 256
+                items: { type: string }
+                description: |
+                  Dot-separated tool names (`module.capability`). Omitted means
+                  the legacy tool set applies to this module.
+        permissionChanges:
+          type: object
+          additionalProperties: { type: boolean }
+          description: |
+            Boolean-only patch over the seven module permissions. Granting a
+            module that is not both enabled and available is refused
+            (`permission_save_failed`); revoking is always allowed.
+
+    DeviceToolsStatusFrame:
+      type: object
+      title: device-tools-status (client → server)
+      description: |
+        Asks whether **this connection** owns a registration. Only the
+        connection that registered owns the lease, so the answer is
+        `registered` only for that connection; other connections see
+        `not-registered` and no module list.
+      required: [type, version, requestId]
+      properties:
+        type: { type: string, const: device-tools-status }
+        version: { type: integer, const: 1 }
+        requestId:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    DeviceToolResultFrame:
+      type: object
+      title: device-tool-result (client → server)
+      description: |
+        The phone's answer to one `device-tool-invoke`. The server correlates
+        by `invocationId` **and** checks the lease: a result from a superseded
+        lease is refused. Results larger than 128 KiB are refused
+        (`result_too_large`).
+      required: [type, version, invocationId, connectionLeaseId, status]
+      properties:
+        type: { type: string, const: device-tool-result }
+        version: { type: integer, const: 1 }
+        invocationId: { type: string, minLength: 1 }
+        connectionLeaseId: { type: string, minLength: 1 }
+        status: { type: string, enum: [success, error] }
+        result: { type: object, additionalProperties: true }
+        error:
+          type: object
+          required: [code]
+          properties:
+            code:
+              type: string
+              pattern: '^[a-z_]{1,64}$'
+
+    DeviceToolCancelledFrame:
+      type: object
+      title: device-tool-cancelled (client → server)
+      description: |
+        The phone acknowledges that it aborted an in-flight invocation (for
+        example because the user dismissed a system dialog).
+      required: [type, version, invocationId, connectionLeaseId]
+      properties:
+        type: { type: string, const: device-tool-cancelled }
+        version: { type: integer, const: 1 }
+        invocationId: { type: string, minLength: 1 }
+        connectionLeaseId: { type: string, minLength: 1 }
+
+    DeviceToolsRegisteredFrame:
+      type: object
+      title: device-tools-registered (server → client)
+      description: |
+        The acknowledgement of a `device-tools-register`: it carries the new
+        `connectionLeaseId` and the effective permission map.
+      required: [kind, version, requestId, connectionLeaseId, capabilityRevision]
+      properties:
+        kind: { type: string, const: device-tools-registered }
+        version: { type: integer, const: 1 }
+        requestId: { type: string }
+        connectionLeaseId: { type: string, minLength: 1 }
+        capabilityRevision: { type: integer, minimum: 1 }
+        permissionSync: { type: boolean }
+        statusQuery: { type: boolean }
+        permissions:
+          type: object
+          additionalProperties: { type: boolean }
+        modules:
+          type: array
+          items:
+            type: object
+            required: [id, enabled, available]
+            properties:
+              id: { type: string }
+              enabled: { type: boolean }
+              available: { type: boolean }
+              tools: { type: array, items: { type: string } }
+
+    DeviceToolsStatusResultFrame:
+      type: object
+      title: device-tools-status (server → client)
+      description: |
+        The answer to a `device-tools-status` query.
+      required: [kind, version, requestId, status]
+      properties:
+        kind: { type: string, const: device-tools-status }
+        version: { type: integer, const: 1 }
+        requestId: { type: string }
+        status: { type: string, enum: [registered, not-registered] }
+        statusQuery: { type: boolean }
+        connectionLeaseId: { type: string }
+        capabilityRevision: { type: integer }
+        permissions:
+          type: object
+          additionalProperties: { type: boolean }
+        modules:
+          type: array
+          items:
+            type: object
+            required: [id, enabled, available]
+            properties:
+              id: { type: string }
+              enabled: { type: boolean }
+              available: { type: boolean }
+              tools: { type: array, items: { type: string } }
+
+    DeviceToolInvokeFrame:
+      type: object
+      title: device-tool-invoke (server → client)
+      description: |
+        Ask the phone to run one capability. The phone answers with
+        `device-tool-result` (or `device-tool-cancelled`). The server gives
+        the invocation 120 seconds, then sends `device-tool-cancel`.
+
+        **Write tools are different**: if the phone disconnects after the
+        invocation was dispatched but before the result arrives, the outcome
+        is `outcome_unknown` — the write may have happened, so it must not be
+        retried blindly with a fresh id.
+      required: [kind, version, invocationId, connectionLeaseId, sessionId, toolCallId, tool, arguments]
+      properties:
+        kind: { type: string, const: device-tool-invoke }
+        version: { type: integer, const: 1 }
+        invocationId: { type: string, minLength: 1 }
+        connectionLeaseId: { type: string, minLength: 1 }
+        sessionId: { type: string, minLength: 1 }
+        toolCallId: { type: string, minLength: 1 }
+        capabilityRevision: { type: integer }
+        tool: { type: string, minLength: 1 }
+        arguments: { type: object, additionalProperties: true }
+        timeoutMs: { type: integer }
+        consentContext:
+          type: object
+          properties:
+            providerId: { type: string }
+            modelId: { type: string }
+            sessionPersistence: { type: boolean }
+
+    DeviceToolCancelFrame:
+      type: object
+      title: device-tool-cancel (server → client)
+      description: |
+        Abort one in-flight `device-tool-invoke`.
+      required: [kind, version, invocationId, connectionLeaseId]
+      properties:
+        kind: { type: string, const: device-tool-cancel }
+        version: { type: integer, const: 1 }
+        invocationId: { type: string, minLength: 1 }
+        connectionLeaseId: { type: string, minLength: 1 }
+
+    DeviceToolsPermissionsFrame:
+      type: object
+      title: device-tools-permissions (server → client)
+      description: |
+        The effective permission map changed (the user revoked a module, or
+        the device was revoked). In-flight invocations of a revoked module are
+        cancelled before this frame is sent.
+      required: [kind, version, connectionLeaseId, permissions]
+      properties:
+        kind: { type: string, const: device-tools-permissions }
+        version: { type: integer, const: 1 }
+        connectionLeaseId: { type: string, minLength: 1 }
+        permissions:
+          type: object
+          additionalProperties: { type: boolean }
+
+    WorkspaceChangesSummaryFrame:
+      type: object
+      title: workspace-changes-summary (client → server)
+      description: |
+        Pull the change summary of one session turn: which files changed, how
+        many lines were added and deleted. `seq` is the sequence number the
+        `workspace/changes` event announced.
+      required: [type, requestId, sessionId, seq]
+      properties:
+        type: { type: string, const: workspace-changes-summary }
+        requestId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        sessionId:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        seq:
+          type: integer
+          minimum: 0
+
+    WorkspaceChangesDiffFrame:
+      type: object
+      title: workspace-changes-diff (client → server)
+      description: |
+        Pull the line-level diff of one changed file. `index` is the position
+        of the file in the summary's `files` array — the array keeps its
+        original order for exactly this purpose.
+      required: [type, requestId, sessionId, seq, index]
+      properties:
+        type: { type: string, const: workspace-changes-diff }
+        requestId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        sessionId:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        seq:
+          type: integer
+          minimum: 0
+        index:
+          type: integer
+          minimum: 0
 
     MobileConnectionLimits:
       type: object

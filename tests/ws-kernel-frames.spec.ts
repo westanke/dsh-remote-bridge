@@ -125,9 +125,19 @@ describe('kernel frame handler (issue #26 stage 7)', () => {
     for (const call of KERNEL_FRAME_CALLS) {
       // 必填载荷键各给一个占位：缺键的拒绝路径由下面单独的用例守。
       const required = Object.fromEntries((call.requiredPayload ?? []).map(key => [key, 'placeholder']))
-      const handled = await handler.handle(ADMIN, { type: call.frame, requestId: `r-${call.frame}`, ...required })
+      // 必填的布尔入参也要给占位，否则会被本地判据先拒掉。
+      const requiredBooleans = Object.fromEntries(
+        (call.requiredBooleanPayload ?? []).map(key => [key, true]),
+      )
+      const handled = await handler.handle(ADMIN, {
+        type: call.frame,
+        requestId: `r-${call.frame}`,
+        ...required,
+        ...requiredBooleans,
+      })
       expect(handled, `${call.frame} must be handled`).toBe(true)
-      expect(sent.at(-1)?.kind).toBe(call.frame)
+      // 三帧另有 kind（网关口径）：应答的 kind 取 responseKind，没有就与请求同名。
+      expect(sent.at(-1)?.kind).toBe(call.responseKind ?? call.frame)
     }
     expect(invoke).toHaveBeenCalledTimes(KERNEL_FRAME_CALLS.length)
   })

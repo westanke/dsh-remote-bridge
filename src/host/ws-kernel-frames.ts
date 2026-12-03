@@ -21,6 +21,16 @@ import type { ClientFrame, SendFrame, ServerFrame, ServerFrameKind } from './ws-
  * `{ok:true, value}` / `{ok:false, error:{code,message}}`，可带 `requestId` 回显。
  */
 export class KernelFrameHandler {
+  /**
+   * 进度推送的归属表：`requestId → 该请求所属连接的发帧函数`。
+   *
+   * 为什么需要它：内核的 `plugin-manager/update-state` 事件只带 `requestId`，
+   * 不带连接信息 —— 谁发起的更新、谁该收进度，只有桥自己知道（网关用
+   * `pluginInstallOwners` 做同一件事）。不记这张表，进度帧就只能广播给所有人，
+   * 而设备 A 的更新进度飘到设备 B 的屏幕上就是信息泄露。
+   */
+  private readonly updateOwners = new Map<string, SendFrame>()
+
   constructor(
     private readonly service: KernelCallService | undefined,
     private readonly sendFrame: SendFrame,
@@ -51,6 +61,29 @@ export class KernelFrameHandler {
       })
       return true
     }
+    // 布尔入参单独判：`enabled: 'false'` 之类不能当合法载荷放给内核。
+    const missingBoolean = (call.requiredBooleanPayload ?? []).find(key => typeof frame[key] !== 'boolean')
+    if (missingBoolean !== undefined) {
+      this.sendFrame({
+        kind: 'error',
+        data: {
+          code: 'BAD_REQUEST',
+          message: `${frame.type} requires a "${missingBoolean}" boolean.`,
+          requestType: frame.type,
+          ...(requestId === undefined ? {} : { requestId }),
+        },
+      })
+      return true
+    }
+    // 记下「谁发起了这次更新」：内核的进度事件按 requestId 回来，靠这张表单发。
+    if (requestId !== undefined && (frame.type === 'plugin-update' || frame.type === 'plugin-install')) {
+      this.updateOwners.set(requestId, this.sendFrame)
+      // 安装任务的内核 requestId 是手机的 installId（与 plugin-install-status 同口径）；
+      // 进度事件带的是它，所以这条连接同时认两个号。
+      const installId = (frame as { installId?: unknown }).installId
+      if (typeof installId === 'string' && installId.length > 0) this.updateOwners.set(installId, this.sendFrame)
+    }
+
     const result = await this.service.invoke(principal, {
       // 每帧都是一次独立调用。`requestId` 只做**可读前缀**，不承担唯一性：
       // 客户端重复用同一个 requestId 时，两帧会落到同一个 callId 上（第二次在飞行中
@@ -63,8 +96,33 @@ export class KernelFrameHandler {
     const data = result.ok
       ? { ok: true, value: result.value, ...echoOf(requestId) }
       : { ok: false, error: result.error, ...echoOf(requestId) }
-    this.sendFrame({ kind: frame.type as ServerFrameKind, data })
+    // 应答帧名：网关给三帧另有 kind（客户端按 kind 找回调），其余与请求同名。
+    this.sendFrame({ kind: (call.responseKind ?? frame.type) as ServerFrameKind, data })
     return true
+  }
+
+  /**
+   * 把内核的更新进度推到发起这次更新的那条连接。
+   *
+   * @param requestId 内核事件里的 requestId（与 `plugin-update` 帧的 requestId 同一个）。
+   * @param step 内核的 PluginUpdateStep：checking / removing / installing / restoring。
+   * @returns 有归属连接就推了并返回 true；没有就 false（调用方不必再管）。
+   */
+  pushUpdateState(requestId: string, step: string): boolean {
+    const owner = this.updateOwners.get(requestId)
+    if (owner === undefined) return false
+    owner({
+      kind: 'plugin-update-state',
+      data: { requestId, step },
+    })
+    return true
+  }
+
+  /** 连接断开时清掉它的归属记录（否则 requestId 会被长期持有）。 */
+  forgetOwners(sendFrame: SendFrame): void {
+    for (const [requestId, owner] of [...this.updateOwners]) {
+      if (owner === sendFrame) this.updateOwners.delete(requestId)
+    }
   }
 
   private notImplemented(frame: ClientFrame): ServerFrame {
@@ -85,7 +143,10 @@ export class KernelFrameHandler {
 function payloadOf(frame: ClientFrame, call: KernelFrameCall): Record<string, unknown> {
   const payload: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(frame)) {
-    if (key === 'type' || key === 'requestId') continue
+    // `type` 只是帧名；`requestId` 要留着 —— 插件更新的进度事件靠它跟这一次更新
+    // 对上号（内核只在 `options.requestId` 存在时 emit `plugin-manager/update-state`）。
+    // 真正传给内核的键由白名单的 `args` 逐帧 pick，不会有 requestId 漏进去。
+    if (key === 'type') continue
     payload[key] = value
   }
   return call.args === undefined ? {} : call.args(payload)

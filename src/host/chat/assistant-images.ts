@@ -113,6 +113,28 @@ export async function registerAssistantImage(
 }
 
 /**
+ * 登记一张**已经落盘**的桥合成图片。
+ *
+ * 与 `registerAssistantImage` 的区别：那个函数从「本地路径」出发，自己算哈希、
+ * 读字节、嗅探类型；这个函数是给**已经知道字节与哈希**的调用方用的
+ * （`phone-photo-store.ts` 的 `photos.select` 兜底：手机已经把图选好了，
+ * 字节就在手上，再读一遍文件是白读）。
+ *
+ * 返回 undefined 表示没登记成（路径不是绝对路径等）。
+ */
+export function rememberAssistantImage(
+  sessionId: string,
+  filePath: string,
+  mediaType: string,
+  bytes: number,
+  attachmentId: string,
+): string | undefined {
+  if (!isAbsolute(filePath) || bytes <= 0) return undefined
+  remember({ path: filePath, mediaType, bytes, sessions: new Set([sessionId]) }, attachmentId)
+  return attachmentId
+}
+
+/**
  * 取一张桥合成附件的字节。
  *
  * `readAttachment` 在调内核之前先问这里：命中就直接回，未命中才走内核

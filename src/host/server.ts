@@ -360,6 +360,17 @@ export class RemoteApiServer implements RemoteControl {
   }
 
   /**
+   * 把内核的插件更新进度转给发起这次更新的那条连接（issue IL00L0）。
+   *
+   * 内核 `plugin-manager/update-state` 事件只带 `requestId`；归属由各连接的
+   * `KernelFrameHandler` 记着（见 ws-kernel-frames.ts 的 `updateOwners`）。
+   * 这里只是把事件转进 ws 层 —— 谁该收由那边判定，不会广播。
+   */
+  forwardPluginUpdateState(requestId: string, step: string): boolean {
+    return this.wsMobile.forwardPluginUpdateState(requestId, step)
+  }
+
+  /**
    * 运行时能力位补充（issue #26 检修）：`capabilities` 是构造期快照，而内核端点
    * 目录要到登记表装好（apply 之后）才读得到。能力位随每次 `connection.ready`
    * 现算，才能如实回答「这台进程**现在**能不能提供」。

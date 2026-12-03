@@ -130,6 +130,33 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // `tests/capabilities.spec.ts` 因此对它们用空依据（既有先例：mobile-tasks-v1 等）。
   'kernel-endpoint-catalog-v1', // 运行时：ctx.typert.local.list() 非空
   'kernel-call-v1', // 运行时：目录非空 + 端点白名单非空（阶段 5 起才可能为真）
+  // —— 复刻移动网关（issue IKZX7G）——
+  // 工作区变更拉取：帧 workspace-changes-summary/workspace-changes-diff，
+  // 依赖内核可选服务 workspaceChanges，缺席时帧回 workspace-changes-unavailable。
+  'workspace-changes-v1', // WS: workspace-changes-summary / workspace-changes-diff
+  // 工具结果图片：工具事件交付时附带持久附件引用（tool/result、tool/ptc-dispatch、
+  // tool/code-dispatch），字节走既有 attachment 帧。位固定声明（不探测），
+  // 依据是 AsyncAPI 的事件帧 images 字段。
+  'tool-result-images-v1', // 事件帧 images 字段
+  // 设备工具（手机端能力）：设备注册模块工具清单，Agent 经 phone_* 工具下发调用。
+  // 依赖内核 tools registry 可选服务，缺席时剔除（见 CAPABILITY_REQUIREMENTS 的 phoneTools 键）。
+  'device-tools-v1', // WS: device-tools-register / device-tools-status / device-tool-invoke / device-tool-result / device-tool-cancel / device-tools-permissions
+  // —— 插件管理补齐（issue IL00L0）——
+  // 帧名与网关 v0.12.2 同名，客户端按同一套 kind 找回调。
+  'plugin-management-v1', // WS: plugin-install-cancel / plugin-bundle-set-enabled / plugin-entry-set-enabled / plugin-settings-mutate / plugin-version-exemptions / plugin-version-exemption-set
+  // 更新进度推送 + 两层结果（外层 PluginUpdateResult + 内层 ChangeResult）。
+  // 位固定声明：进度帧只在「客户端自己发起了更新」时才有内容，没有更新在跑时
+  // 不发这个位等于让客户端以为「这桥不支持看更新进度」。
+  'plugin-updates-v1', // WS: plugin-update-state（进度）+ plugin-update-result（两层结果）
+  // —— 宿主级任务模型（issue IL00L0）——
+  // 与 chat-schedules-v1（REST 对等面）并存：这条说的是 WS 帧面上的宿主级语义
+  // （分页 + CAS 的 expectedUpdatedAt + delete-inactive 的 confirm）。
+  'schedule-management-v2', // WS: schedule-list（active/limit/offset + shown/total）/ schedule-edit（action/expectedUpdatedAt/patch）/ schedule-delete-inactive（confirm）
+  // —— 语音（issue IL00L0）——
+  // 网关用的是 speech-input-v1（覆盖「语音输入」这一整面：目录、订阅、准备、转写）；
+  // 桥此前的 speech-transcription-v1 说的是 REST 那条转写端点。两条并存：
+  // 前者是 WS 帧面，后者是 REST 对等面。
+  'speech-input-v1', // WS: speech-catalog / speech-subscribe / speech-unsubscribe / speech-configure / speech-prepare / speech-cancel-preparation / speech-transcribe / speech-cancel
 ]
 
 /**
@@ -187,6 +214,10 @@ export interface CapabilityFlags {
    * 恒为 `false` —— 声明一个没人能服务的能力面，比不声明更糟。
    */
   kernelCall?: boolean
+  /** 内核 tools registry 在不在（设备工具 phone_* 的注册与下发通道，issue IKZX7G）。 */
+  phoneTools?: boolean
+  /** 内核可选服务 workspaceChanges（dsh-workspace-changes）在场时 workspace-changes-v1 才有效。 */
+  workspaceChanges?: boolean
 }
 
 const CAPABILITY_REQUIREMENTS: Readonly<Partial<Record<string, keyof CapabilityFlags>>> = {
@@ -209,6 +240,10 @@ const CAPABILITY_REQUIREMENTS: Readonly<Partial<Record<string, keyof CapabilityF
   'kernel-endpoint-catalog-v1': 'kernelCatalog',
   // 通用调用面：目录 + 白名单都非空才给位（白名单是阶段 5 的唯一执法点）。
   'kernel-call-v1': 'kernelCall',
+  // 工作区变更：内核可选服务 workspaceChanges 缺席时，帧只回 workspace-changes-unavailable。
+  'workspace-changes-v1': 'workspaceChanges',
+  // 设备工具：内核 tools registry 缺席时 phone_* 工具无法注册，位随之剔除。
+  'device-tools-v1': 'phoneTools',
 }
 
 /**

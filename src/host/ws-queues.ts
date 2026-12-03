@@ -26,6 +26,7 @@ import { isRecord } from './chat-contracts.ts'
 import { ApiError } from './errors.ts'
 import type { HostRemoteHandle } from './ws-host-services.ts'
 import type { ClientFrame, SendFrame } from './ws-protocol.ts'
+import { serializeMessageText } from './chat/message-text.ts'
 import type { Principal } from '../shared/contracts.ts'
 
 /** inbox 的两个槽位：下一轮 vs 下一步（插队）。 */
@@ -166,9 +167,11 @@ export class QueueHandler {
       this.badRequest(frame.type, 'sessionId is required')
       return
     }
-    const itemId = requireString(frame, 'inboxId') ?? requireString(frame, 'requestId')
+    // `itemId` 是网关口径；`inboxId` 是桥原有口径（队列项在桥侧的字段名）。
+    // 两者都收，先到先得，别让客户端因为记错字段名就编不出队列。
+    const itemId = requireString(frame, 'itemId') ?? requireString(frame, 'inboxId') ?? requireString(frame, 'requestId')
     if (itemId === undefined) {
-      this.badRequest(frame.type, 'inboxId is required', sessionId)
+      this.badRequest(frame.type, 'itemId is required', sessionId)
       return
     }
     const action = readAction(frame)
@@ -176,10 +179,21 @@ export class QueueHandler {
       this.badRequest(frame.type, "action must be one of 'remove', 'steer', 'edit'", sessionId)
       return
     }
-    const text = trimmedString(frame, 'text')
-    if (action === 'edit' && text === undefined) {
-      this.badRequest(frame.type, 'text is required for edit', sessionId)
-      return
+    // edit 的正文有两种表达：`text`（整段）或 `textParts`（分段，含引用）。
+    // 两者互斥 —— 网关口径，客户端不能又给 text 又给 textParts。
+    let editText: string | undefined
+    if (action === 'edit') {
+      const raw = frame as unknown as Record<string, unknown>
+      try {
+        editText = serializeMessageText(raw.text, raw.textParts)
+      } catch (cause) {
+        this.badRequest(frame.type, cause instanceof Error ? cause.message : 'text is invalid', sessionId)
+        return
+      }
+      if (editText.trim() === '') {
+        this.badRequest(frame.type, 'text or textParts is required for edit', sessionId)
+        return
+      }
     }
 
     try {
@@ -205,7 +219,7 @@ export class QueueHandler {
 
       const kernelAction =
         action === 'edit'
-          ? { kind: 'edit', content: [{ type: 'text', text: text as string }] }
+          ? { kind: 'edit', content: [{ type: 'text', text: editText as string }] }
           : { kind: action }
       await remote.invoke('session', 'updateQueue', {
         request: { sessionId, itemId, action: kernelAction },

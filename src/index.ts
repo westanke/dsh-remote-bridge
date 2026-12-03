@@ -25,7 +25,14 @@ import {
   type RemoteToolRegistry,
 } from './host/remote-command.ts'
 import { JobAdapter } from './host/job-adapter.ts'
+import type { WorkspaceChangesService } from './host/ws-workspace-changes.ts'
+import { createDeviceToolBroker, type DeviceToolBroker } from './host/device-tools.ts'
+import { createPhoneTools, type PhoneToolsHandle } from './host/phone-tools.ts'
+import { PhoneRequestSources } from './host/phone-request-sources.ts'
+import { savePhonePhoto, type PhonePhotoStoreOptions } from './host/phone-photo-store.ts'
 import { createImageRouteHandler, IMAGE_ROUTE, readHandoffSubdir } from './host/image-handoff.ts'
+import { timeoutSignal, SESSION_DIR_LOOKUP_TIMEOUT_MS } from './host/bridge/rpc.ts'
+import { wireRelative } from './host/path-policy.ts'
 import { defaultRemoteHost, normalizeListenerPort, resolveListenerHost } from './host/listener-config.ts'
 import { ApiRouter } from './host/router.ts'
 import { attachEmbeddedRoutes, RemoteApiServer } from './host/server.ts'
@@ -286,6 +293,35 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   const jobs = jobControllerAvailable && reflect?.get
     ? new JobAdapter({ jobController: reflect.get('jobController', false) as never })
     : undefined
+  // 工作区变更服务（issue IKZX7G）：内核可选服务 workspaceChanges，
+  // 不进 inject（随内核 dsh-workspace-changes 插件提供，缺失时帧回
+  // workspace-changes-unavailable）。结构面只需 summary/diff 两个方法。
+  const workspaceChanges = reflect?.get?.('workspaceChanges', false) as WorkspaceChangesService | undefined
+  // 设备工具 broker（issue IKZX7G）：设备侧连接器注册与工具调用的中转。
+  //
+  // 设备权限落库在 `device_tool_permissions` 表（7 模块布尔），经 DevicesTable 适配成
+  // broker 需要的 registry 接口。**手机的授权是持续授权**：手机端 register 时带
+  // permissionChanges 补丁，桥侧校验后落库，撤权即刻生效（changed() 取消在途调用）。
+  const deviceToolRegistry = {
+    list: () => database.listDevices().map(device => ({
+      id: device.id,
+      permissions: database.getToolPermissions(device.id),
+    })),
+    setPermissions: (deviceId: string, patch: Record<string, boolean>) => {
+      database.setToolPermissions(deviceId, patch, { requestId: 'device-tool-permissions' })
+      // 权限变了：在途调用按网关语义取消，并给手机推一帧权限同步。
+      deviceTools?.changed(deviceId)
+    },
+  }
+  let deviceTools: DeviceToolBroker | undefined
+  // phone_* 工具面：需要内核 tools registry（可选服务）。缺席时**不注册工具、
+  // 也不声明 device-tools-v1** —— 声称一个没人能调的工具面比没有更糟。
+  const phoneToolRegistry = reflect?.get?.('tools', false) as
+    | Parameters<typeof createPhoneTools>[0]['registry']
+    | undefined
+  const phoneAttachments = reflect?.get?.('attachments', false) as
+    | Parameters<typeof createPhoneTools>[0]['attachments']
+    | undefined
   const capabilities = {
     jobs: jobControllerAvailable,
     // `chat-schedules-v1` 随 typertGateway Remote 同生死（DSH 0.2.2 起 create/edit
@@ -298,6 +334,61 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     // 内核端点目录 / 通用调用面**不在这里**：目录要到登记表装好才读得到，
     // 放进构造期快照会让这两位永远缺失（真机实测，见 resolveKernelCatalog）。
     // 它们走 `capabilityResolver`，每次 `connection.ready` 现算。
+    // 设备工具面（issue IKZX7G）：随内核 tools registry 缺席而剔除。
+    phoneTools: phoneToolRegistry !== undefined,
+    // 工作区变更面：随内核 workspaceChanges 可选服务缺席而剔除。
+    workspaceChanges: workspaceChanges !== undefined,
+  }
+  if (phoneToolRegistry !== undefined) {
+    deviceTools = createDeviceToolBroker({ registry: deviceToolRegistry })
+  }
+  // phone_* 工具注册：工具面是**模型可见**的东西，注册失败必须能被看见，
+  // 所以这里跟 /tunnel 工具同样走 ctx.effect（失败只降级，不让 apply 抛错）。
+  let phoneTools: PhoneToolsHandle | undefined
+  // 消息来源登记簿（issue IL00L0）：手机发消息 → 记会话 → 设备；
+  // `phone_*` 工具据此隐式选设备，模型不必显式给 deviceId。
+  const phoneSources = new PhoneRequestSources()
+  if (phoneToolRegistry !== undefined && deviceTools !== undefined) {
+    // `photos.select` 的兜底存图：内核附件服务缺席时用（attachments 是可选服务）。
+    const photoStore: PhonePhotoStoreOptions = {
+      resolveSessionDir: async (sessionId: string) => {
+        try {
+          const list = await ctx.sessionController.list({}, timeoutSignal(SESSION_DIR_LOOKUP_TIMEOUT_MS))
+          const item = (list.items as readonly { sessionId?: unknown; cwd?: unknown }[] | undefined)
+            ?.find(entry => entry.sessionId === sessionId)
+          const cwd = typeof item?.cwd === 'string' ? item.cwd : undefined
+          if (cwd === undefined) return undefined
+          for (const root of database.listRoots()) {
+            const relative = wireRelative(root.realPath, cwd)
+            if (relative !== undefined) return path.join(root.realPath, relative)
+          }
+          return undefined
+        } catch {
+          return undefined
+        }
+      },
+      fallbackDir: imageHandoffDir,
+      subdir: readHandoffSubdir(database),
+    }
+    try {
+      ctx.effect(
+        () => {
+          const handle = createPhoneTools({
+            registry: phoneToolRegistry,
+            broker: deviceTools as DeviceToolBroker,
+            ...(phoneAttachments === undefined ? {} : { attachments: phoneAttachments }),
+            savePhonePhoto: (sessionId, data, mediaType, name) =>
+              savePhonePhoto(photoStore, sessionId, data, mediaType, name),
+            permissionsOf: (deviceId: string) => database.getToolPermissions(deviceId),
+            originOf: (sessionId: string) => phoneSources.originOf(sessionId),
+          })
+          return () => handle.dispose()
+        },
+        'dsh-remote-bridge phone_* tools',
+      )
+    } catch (error) {
+      ctx.logger.warn(new Error(`dsh-remote-bridge: phone_* tool registration failed (ignored): ${String(error)}`))
+    }
   }
   const remote = new RemoteApiServer({
     port,
@@ -327,8 +418,32 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     files,
     maxUploadBytes,
     ...(jobs === undefined ? {} : { jobs }),
+    ...(workspaceChanges === undefined ? {} : { workspaceChanges }),
+    ...(deviceTools === undefined ? {} : { deviceTools }),
+    // 插件设置命名空间的写侧（issue IL00L0）：复用桥既有的命名空间写入路径，
+    // 所以这里直接把 settings adapter 的那一个方法递下去，不另写一套校验。
+    pluginSettings: {
+      mutateNamespace: (ns, ops, expectedRevision) =>
+        settings.mutateNamespace(ns, ops, expectedRevision),
+    },
+    phoneSources,
   })
   remote.attachMobileRemoteServices(hostRemote.services, resolveKernelCatalog)
+  // 插件更新进度（issue IL00L0）：内核 `plugin-manager/update-state` 事件只带
+  // requestId，归属由 ws 层按 requestId 判定 —— 谁发起的更新谁收进度。
+  // 订阅失败只降级（没有进度帧而已），不能让 apply 抛错把整个插件拆掉。
+  try {
+    const disposeUpdateState = ctx.on('plugin-manager/update-state', (...args: unknown[]) => {
+      const progress = args[0] as { requestId?: unknown; step?: unknown } | undefined
+      if (typeof progress?.requestId !== 'string' || typeof progress?.step !== 'string') return
+      remote.forwardPluginUpdateState(progress.requestId, progress.step)
+    })
+    ctx.effect(() => disposeUpdateState, 'dsh-remote-bridge plugin update state relay')
+  } catch (error) {
+    ctx.logger.warn(
+      new Error(`dsh-remote-bridge: plugin update state relay failed (ignored): ${String(error)}`),
+    )
+  }
   remote.setCapabilityResolver(() => kernelCapabilityFlags(resolveKernelCatalog()))
   router = new ApiRouter({
     database,

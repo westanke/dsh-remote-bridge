@@ -1,6 +1,95 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · 复刻移动网关独有能力：设备工具 / 工作区变更投影 / 工具结果图片（2026-12-03）
+
+**为什么**：与 `dsh-plugin-mobile-gateway`（v0.12.2）逐项对标后，网关侧有 3 组能力桥没有：
+① 手机设备工具（29 个能力 + 租约制注册 + 写操作断线降级）；② 工作区变更投影（按轮次取
+改动摘要与行级差异）；③ 工具结果里的图片（子调用产出的图此前在实时路径上直接丢失）。
+本次按 AGENTS.md §1.1 落成**帧 + 能力位**，REST 一行未增。issue `IKZX7G`。
+
+**做法**
+- `src/host/device-tool-validation.ts`：从网关逐条移植 29 个设备工具的入参/出参严格键集
+  校验（含 health.daily-summary v2 的 13 项指标、calendar 的 31 天上界与 UTC 偏移、
+  marker 的成对经纬度、photos.select 的单图 base64 往返），并给出写入类工具清单 `WRITES`。
+- `src/host/device-tools.ts`：设备工具 broker —— 租约制注册（每次登记换新的
+  `connectionLeaseId`，旧租约的回包按 `stale_lease` 拒）、`capabilityRevision` 单调、
+  权限补丁只收布尔且授权须模块同时 enabled+available、invoke 的完整错误链
+  （`invalid_request` / `device_not_bound` / `connector_not_ready` / `device_offline` /
+  `tool_disabled` / `tool_unsupported` / `busy` / `cancelled` / `device_disconnected`）。
+  **写入类工具**在手机于结果回来前断开时降级为 `outcome_unknown` —— 写可能已落地，
+  不得换新 operationId 盲目重试。
+- `src/host/ws-device-tools.ts`：设备侧四帧（register/status/result/cancelled）转 broker；
+  每条连接 attach 一个句柄，断开即清理该连接的租约。
+- `src/host/phone-tools.ts`：25 个 `phone_*` 工具（发现 / 通用 / 读取 / 写入 / 地图 / 音乐），
+  身份取 `sessionId`+`toolCallId`+`deviceId`；结果塑形出地图卡片（`whaleness-map://`）与
+  音乐卡片（`#dsh-music-card=`）。`src/host/phone-photo-store.ts` 是 `photos.select` 的
+  兜底存图（内核附件服务缺席时落到会话 cwd 的交接子目录）。
+- `src/host/ws-workspace-changes.ts`：`workspace-changes-summary` / `workspace-changes-diff`
+  两帧代理内核可选服务 `workspaceChanges`；摘要**不返回 cwd 与快照 ID**（协议明示），
+  `files` 保留原始数组下标供 diff 定位；缺服务回 `workspace-changes-unavailable`。
+- `src/host/tool-images.ts`：从 `tool/result` 与子调用派发事件里取持久附件引用；
+  配套在 `src/host/chat/access.ts` 补了 `tool/ptc-dispatch` / `tool/code-dispatch` 的
+  规范化分支 —— 这两个事件类型此前落进默认分支被并成 `chat.session.event`，
+  子调用结果在实时路径上根本到不了手机。
+
+**wire 影响**：新增 6 个客户端帧（`workspace-changes-summary` / `workspace-changes-diff` /
+`device-tools-register` / `device-tools-status` / `device-tool-result` /
+`device-tool-cancelled`）、7 个服务端帧（同名二条 + `device-tools-registered` /
+`device-tools-status` / `device-tool-invoke` / `device-tool-cancel` /
+`device-tools-permissions`）、3 个能力位（`workspace-changes-v1` /
+`tool-result-images-v1` / `device-tools-v1`）。REST 路由零新增。
+
+**与网关的有意差异**：桥无「消息来源绑定」也不做多网关路由，因此设备工具的 `deviceId`
+由调用方显式给（缺失报 `invalid_request`）；`timeZone` 不做来源兜底；不注入手机连接器的
+系统提示词。
+
+**测试**：`tests/device-tool-validation.spec.ts`（20）、`tests/device-tools-broker.spec.ts`（20）、
+`tests/workspace-changes-frame.spec.ts`（8）、`tests/phone-tools.spec.ts`（18）、
+`tests/tool-images.spec.ts`（29）；`tests/capabilities.spec.ts` 补三条能力位依据。
+
+## 未发布 · 对齐移动网关的任务模型、排队编辑与插件管理（2026-12-03）
+
+**为什么**：上一条把网关的「设备工具 / 工作区变更 / 工具结果图片」搬了过来，这一条补齐
+剩下的四处差异：① 排队消息只能改纯文本，网关支持 `textParts`（引用块）；② 定时任务只有
+会话维度，没有网关的**宿主级任务模型**（分页、状态机、编辑 CAS）；③ 插件管理缺取消安装、
+开关包/条目、设置写入、版本豁免，也没有**更新进度**与**两层结果**；④ 手机侧工具的
+`deviceId` 只能显式给，而网关靠**消息来源绑定**隐式确定。issue `IL00L0`。
+
+**做法**
+- `src/host/chat/message-text.ts`：移植网关的文本分段。`textParts`（1–100 个 `text`/`quote`）
+  与 `text` 互斥；`quote` 以 `> ` 前缀落成 Markdown 段落，空行分隔；反向解析保留代码围栏。
+- `src/host/ws-queues.ts`：`queue-update` 的 itemId 改以 `itemId` 为准（`inboxId`/`requestId` 仍作别名）；
+  edit 正文走 `serializeMessageText`，`text` 与 `textParts` 都为空即拒。
+- `src/host/ws-schedule.ts`：`schedule-list` 支持**宿主级分页**（`active`/`limit`/`offset`，
+  回 `{items, shown, total, limit, offset}`，与 `sessionId` 互斥）；`schedule-delete-inactive`
+  改为必须带 `confirm:true`（全局清理不该无提示就发生）。
+- `src/host/phone-request-sources.ts`：**消息来源绑定**。手机发的消息在会话上留一条
+  「这条会话来自哪台设备」的记录（按会话聚合，刻意不用全局 Symbol —— 宿主进程可能装多份桥，
+  全局槽会跨插件互相看见对方的来源）。`src/host/phone-tools.ts` 里 `deviceId` 变成**可选覆盖项**：
+  缺省取本会话的来源设备；同一会话有多个来源时**不猜**（回 `request_source_ambiguous`）。
+- `src/host/ws-plugin-settings.ts`：`plugin-settings-mutate` 帧走桥**既有**的命名空间写入路径
+  （不另写一份校验）；`expectedRevision` 是必填的非负安全整数（CAS，缺省即拒）。
+- `src/host/ws-kernel-frames.ts` + `src/host/bridge/kernel-allowlist.ts`：插件管理补齐 6 帧
+  （`plugin-install-cancel` / `plugin-bundle-set-enabled` / `plugin-entry-set-enabled` /
+  `plugin-settings-mutate` / `plugin-version-exemptions` / `plugin-version-exemption-set`）；
+  `plugin-inspect`/`plugin-install`/`plugin-update` 的应答 kind 改用网关的另名
+  （`plugin-inspection`/`plugin-install-result`/`plugin-update-result`）；`plugin-update` 的
+  `requestId` 透传给内核 `updateBundle` 的 `options.requestId`，**内核只在带这个 requestId 时
+  才 emit 更新进度**。进度帧 `plugin-update-state` 只发给发起这次更新的那条连接
+  （归属表在 ws 层，跨连接不广播）。
+
+**wire 影响**：新增 6 个客户端帧（`plugin-install-cancel` / `plugin-bundle-set-enabled` /
+`plugin-entry-set-enabled` / `plugin-settings-mutate` / `plugin-version-exemptions` /
+`plugin-version-exemption-set`）、同名 6 个服务端帧 + `plugin-update-state` +
+`plugin-inspection`/`plugin-install-result`/`plugin-update-result` 三个另名 kind；
+新增 4 个能力位（`schedule-management-v2` / `plugin-management-v1` / `plugin-updates-v1` /
+`speech-input-v1`）。REST 路由零新增。
+
+**测试**：`tests/ws-plugin-settings.spec.ts`（9：越权 scope 拒、CAS 必填、布尔入参严格、
+系统错误不回显绝对路径、ApiError 的 code+details 保留）、`tests/plugin-management-frames.spec.ts`
+（11：三个另名 kind、requestId 透传、非布尔 `enabled` 拒、六个新帧的端点映射、进度只发发起方）。
+
 ## v2.20.0 · 助手消息里的图片 + 会话/模型清单短缓存（2026-12-01）
 
 **为什么**：两件事都源自手机端的实地反馈。① 用户在会话里贴本地路径的图片时，手机端只看到

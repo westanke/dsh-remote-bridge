@@ -182,6 +182,54 @@ export class DevicesTable {
   }
 
   /**
+   * 读取设备工具（手机端能力）的模块权限。
+   *
+   * 数据源是 `device_tool_permissions` 表（移植自 dsh-plugin-mobile-gateway 的
+   * device-tools 注册机制，issue IKZX7G）：7 个模块的布尔映射，
+   * 无行时返回空映射（等价「全部未授权」）。设备撤销时级联清理。
+   */
+  getToolPermissions(deviceId: string): Record<string, boolean> {
+    const row = this.db.prepare('SELECT permissions_json FROM device_tool_permissions WHERE device_id = ?').get(deviceId) as unknown as { permissions_json: string } | undefined
+    if (row === undefined) return {}
+    const value: unknown = JSON.parse(row.permissions_json)
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
+    const out: Record<string, boolean> = {}
+    for (const [key, flag] of Object.entries(value)) if (typeof flag === 'boolean') out[key] = flag
+    return out
+  }
+
+  /**
+   * 合并写入设备工具的模块权限（仅布尔补丁），返回合并后的完整映射。
+   *
+   * 与 `updateDevice` 同纪律：合并写入用 IMMEDIATE 事务；权限变化会触发
+   * broker 侧的在途调用取消与权限同步帧（见 device-tools.ts 的 changed()）。
+   */
+  setToolPermissions(
+    deviceId: string,
+    patch: Record<string, boolean>,
+    options: { requestId?: string } = {},
+  ): Record<string, boolean> {
+    for (const flag of Object.values(patch)) {
+      if (typeof flag !== 'boolean') throw new ApiError(400, 'BAD_REQUEST', 'Tool permission patch must be boolean.')
+    }
+    const merged: Record<string, boolean> = { ...this.getToolPermissions(deviceId) }
+    for (const [key, flag] of Object.entries(patch)) merged[key] = flag
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      this.db.prepare('INSERT INTO device_tool_permissions(device_id, permissions_json) VALUES(?, ?) ' +
+        'ON CONFLICT(device_id) DO UPDATE SET permissions_json = excluded.permissions_json')
+        .run(deviceId, JSON.stringify(merged))
+      this.audit('admin', 'loopback-admin', 'device.tool-permissions', undefined, undefined, { deviceId, patch }, options.requestId)
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+    this.bumpRevision()
+    return merged
+  }
+
+  /**
    * 改一台设备的 scope 与 root 授权。
    *
    * 审计**在事务内**写（FUNC-5）：它是「谁的权限被扩大了」的唯一留痕。

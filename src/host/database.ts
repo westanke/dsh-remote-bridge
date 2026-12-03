@@ -315,6 +315,16 @@ export class WorkspaceDatabase {
     return this.devices.isDeviceActive(id)
   }
 
+  /** 设备工具权限（7 模块布尔映射；无行等价全未授权，见 devices.ts）。 */
+  getToolPermissions(id: string): Record<string, boolean> {
+    return this.devices.getToolPermissions(id)
+  }
+
+  /** 合并式更新设备工具权限；审计在事务内（FUNC-5）。 */
+  setToolPermissions(id: string, patch: Record<string, boolean>, options: { requestId: string }): Record<string, boolean> {
+    return this.devices.setToolPermissions(id, patch, options)
+  }
+
   /** 改一台设备的 scope 与 root 授权。审计在事务内（FUNC-5）。 */
   updateDevice(
     id: string,

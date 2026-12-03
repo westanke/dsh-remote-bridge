@@ -24,6 +24,7 @@ import type { AuthService } from './auth.ts'
 import type { WorkspaceEventBus } from './event-bus.ts'
 import { ApiError } from './errors.ts'
 import { errorFrameRetryable } from './error-codes.ts'
+import { applyToolImages } from './tool-images.ts'
 import { availableCapabilities, type CapabilityFlags } from './capabilities.ts'
 import {
   WS_PATH,
@@ -54,6 +55,7 @@ import type { FilesDomainService } from './ws-files.ts'
 import { FileTransferHandler } from './ws-file-transfer.ts'
 import { SettingsHandler } from './ws-settings.ts'
 import { HostHandler } from './ws-host.ts'
+import { PluginSettingsHandler } from './ws-plugin-settings.ts'
 import { TeamHandler } from './ws-team.ts'
 import { ScheduleHandler } from './ws-schedule.ts'
 import { KernelCallHandler } from './ws-kernel-call.ts'
@@ -62,10 +64,15 @@ import { createKernelCallService } from './bridge/kernel-call.ts'
 import type { KernelEndpointCatalog } from './bridge/kernel-endpoints.ts'
 import { SpeechHandler } from './ws-speech.ts'
 import { MobileBasicFrames, type MobileDeviceView } from './ws-basic.ts'
+import type { PhoneRequestSources } from './phone-request-sources.ts'
 import { MobileConnectionPolicy } from './ws-connection-policy.ts'
 import { QueueHandler } from './ws-queues.ts'
 import { SessionPushes, type PushTarget } from './ws-pushes.ts'
 import type { JobAdapter } from './job-adapter.ts'
+import { WorkspaceChangesHandler } from './ws-workspace-changes.ts'
+import type { WorkspaceChangesService } from './ws-workspace-changes.ts'
+import { DeviceToolFrameHandler } from './ws-device-tools.ts'
+import type { DeviceToolBroker } from './device-tools.ts'
 import { JobsHandler, JobWatchers } from './ws-jobs.ts'
 import type { HostRemoteHandle } from './ws-host-services.ts'
 import { MobileEventBridge, makeEventAuthorizer, makeSessionFilter } from './ws-event-bridge.ts'
@@ -150,6 +157,12 @@ interface MobileSocketState {
     settings?: SettingsHandler
     host: HostHandler
     schedule: ScheduleHandler
+    /** 工作区变更拉取帧（issue IKZX7G）；始终存在，缺内核服务时回 workspace-changes-unavailable。 */
+    workspaceChanges: WorkspaceChangesHandler
+    /** 设备工具帧（issue IKZX7G）；始终存在，缺 broker 时回结构化错误。 */
+    deviceTools: DeviceToolFrameHandler
+    /** 插件设置命名空间写入（issue IL00L0）；始终存在，缺写入服务时回结构化错误。 */
+    pluginSettings: PluginSettingsHandler
     /** 后台任务拉取帧（job-list / job-output / job-kill）；adapter 缺席时回结构化 404。 */
     jobs?: JobsHandler
     /** 通用内核调用面：只有协商到 `dshrb-v1` 且内核服务齐全时才存在。 */
@@ -255,6 +268,31 @@ export class MobileGatewayWsHandler {
    */
   private capabilityResolver: (() => CapabilityFlags) | undefined
 
+  /**
+   * 把内核的插件更新进度转给发起这次更新的那条连接（issue IL00L0）。
+   *
+   * 内核事件只带 `requestId`；归属由各连接的 `KernelFrameHandler` 记着
+   * （见 ws-kernel-frames.ts 的 `updateOwners`）。这里逐连接问一遍，
+   * 只有一个连接答得出「这是我发起的」，于是进度不会串到别的设备上。
+   */
+  forwardPluginUpdateState(requestId: string, step: string): boolean {
+    let delivered = false
+    for (const state of this.sockets.values()) {
+      if (state.handlers.kernelFrames?.pushUpdateState(requestId, step) === true) delivered = true
+    }
+    return delivered
+  }
+
+  /** 插件设置命名空间的写侧（issue IL00L0）；缺席时相关帧回结构化 unavailable。 */
+  private pluginSettings:
+    | {
+        mutateNamespace?: (
+          ns: string,
+          ops: unknown,
+          expectedRevision?: number,
+        ) => Promise<unknown>
+      }
+    | undefined
   /** 语音管理器：跨连接共享（全局转写并发计数需要进程级单一实例）。 */
   private speech: SpeechHandler
   /** 文件分块下载/上传管理器：跨连接共享（每连接并发计数 + spool 落盘需要进程级状态）。 */
@@ -280,10 +318,40 @@ export class MobileGatewayWsHandler {
     maxUploadBytes?: number
     /** 后台任务 adapter；缺席时 job-* 帧回结构化 404（与 REST 未挂载一致）。 */
     jobs?: JobAdapter
+    /**
+     * 工作区变更服务（内核可选服务 workspaceChanges）；缺席时
+     * workspace-changes-* 帧回 workspace-changes-unavailable，处理器仍挂载。
+     */
+    workspaceChanges?: WorkspaceChangesService
+    /** 设备工具 broker（可选服务）；缺席时 device-tool 帧仍被识别并回结构化错误。 */
+    deviceTools?: DeviceToolBroker
+    /**
+     * 插件设置命名空间的写侧（issue IL00L0）。
+     *
+     * 复用桥既有的命名空间写入路径（`PATCH /settings/namespaces/{ns}` 那一套判据：
+     * 白名单 → ops 校验 → CAS → 审计只记路径），所以这里只给「能写」的那一个方法；
+     * 缺席时 plugin-settings-mutate 帧回 PLUGIN_SETTINGS_UNAVAILABLE。
+     */
+    pluginSettings?: {
+      mutateNamespace?: (
+        ns: string,
+        ops: unknown,
+        expectedRevision?: number,
+      ) => Promise<unknown>
+    }
+    /**
+     * 消息来源登记簿（issue IL00L0）：会话 → 手机的绑定表，
+     * `phone_*` 工具据此隐式选中设备。缺席时工具必须显式传 deviceId。
+     */
+    phoneSources?: PhoneRequestSources
   }): void {
     this.settingsService = services.settings
     this.filesService = services.files
     this.fileWriteMaxBytes = services.maxUploadBytes
+    this.workspaceChanges = services.workspaceChanges
+    this.deviceTools = services.deviceTools
+    this.pluginSettings = services.pluginSettings
+    this.phoneSources = services.phoneSources
     if (services.jobs !== undefined) {
       this.jobsAdapter = services.jobs
       this.jobWatchers ??= new JobWatchers(this.chat, services.jobs, this.events)
@@ -363,7 +431,9 @@ export class MobileGatewayWsHandler {
         // 队列/目标状态另有**快照**推送（issue IKX1ZM）：事件本身照旧透传，
         // 推送器在授权之后、投递之前顺手把「这次变化后的整份队列/目标」扇出一次。
         this.pushes.onEvent(event)
-        this.sendFrame(conn, { kind: 'event', data: event })
+        // 工具结果图片（issue IKZX7G）：tool/result、tool/ptc-dispatch、
+        // tool/code-dispatch 三类事件注入持久附件引用，字节走既有 attachment 帧。
+        this.sendFrame(conn, { kind: 'event', data: applyToolImages(event) })
       },
     )
     // 语音处理器在构造期就存在：缺内核服务时也能回结构化 unavailable，服务后到时再 setRemote。
@@ -381,6 +451,19 @@ export class MobileGatewayWsHandler {
   private readonly eventBridge: MobileEventBridge<WebSocket>
   /** 后台任务 adapter（attachHostServices 注入；缺席时 job-* 帧回结构化 404）。 */
   private jobsAdapter: JobAdapter | undefined
+  /**
+   * 工作区变更服务（attachHostServices 注入；可选服务，随内核
+   * dsh-workspace-changes 提供）。缺席时 workspace-changes-* 帧回
+   * workspace-changes-unavailable，处理器仍挂载。
+   */
+  private workspaceChanges: WorkspaceChangesService | undefined
+  /**
+   * 设备工具 broker（attachHostServices 注入；可选服务。无 broker 时
+   * device-tool 帧仍被帧处理器识别并回结构化错误，而不是 UNKNOWN_TYPE）。
+   */
+  private deviceTools: DeviceToolBroker | undefined
+  /** 消息来源登记簿（issue IL00L0）：手机发过消息的会话 → 设备。 */
+  private phoneSources: PhoneRequestSources | undefined
   /** 会话级后台任务 roster watcher（只有存在 JobAdapter 时创建）。 */
   private jobWatchers: JobWatchers | undefined
   /** 队列/目标快照推送（issue IKX1ZM）。 */
@@ -650,7 +733,15 @@ export class MobileGatewayWsHandler {
       subscribed: undefined,
       pushTarget,
       handlers: {
-        basic: new MobileBasicFrames(this.chat, frame => this.sendFrame(webSocket, frame), principal, deviceView),
+        basic: new MobileBasicFrames(
+          this.chat,
+          frame => this.sendFrame(webSocket, frame),
+          principal,
+          deviceView,
+          this.phoneSources === undefined
+            ? undefined
+            : (sessionId, deviceId) => { this.phoneSources?.capture(sessionId, deviceId) },
+        ),
         sessions: new SessionHandler(this.chat, (frame) => this.sendFrame(webSocket, frame), this.database),
         hitl: new HitlHandler(this.chat, (frame) => this.sendFrame(webSocket, frame)),
         models: new ModelsHandler(this.chat, (frame) => this.sendFrame(webSocket, frame)),
@@ -676,6 +767,25 @@ export class MobileGatewayWsHandler {
         team: new TeamHandler(this.chat, (frame) => this.sendFrame(webSocket, frame)),
         // 定时任务处理器始终存在：缺内核服务时由其内部回 schedule/unavailable。
         schedule: new ScheduleHandler(this.hostRemote, (frame) => this.sendFrame(webSocket, frame)),
+        // 工作区变更处理器始终存在：缺内核服务时回 workspace-changes-unavailable
+        // （issue IKZX7G，可选服务 workspaceChanges）。
+        workspaceChanges: new WorkspaceChangesHandler(
+          this.chat,
+          this.workspaceChanges,
+          (frame) => this.sendFrame(webSocket, frame),
+        ),
+        // 始终存在：无 broker 时 device-tool 帧仍被识别并回结构化错误（不是 UNKNOWN_TYPE）。
+        deviceTools: new DeviceToolFrameHandler(
+          this.deviceTools,
+          // broker 发出的帧恒带 kind（结构化帧），按 ServerFrame 形状上送。
+          (frame) => this.sendFrame(webSocket, frame as unknown as ServerFrame),
+          () => webSocket.readyState,
+        ),
+        // 始终存在：缺写入服务时 plugin-settings-mutate 仍被识别并回结构化错误。
+        pluginSettings: new PluginSettingsHandler(
+          frame => this.sendFrame(webSocket, frame),
+          this.pluginSettings ?? {},
+        ),
         // 始终存在：adapter 缺席时三帧仍能识别并回 NOT_FOUND（不是 UNKNOWN_TYPE）。
         jobs: new JobsHandler(this.chat, this.jobsAdapter, (frame) => this.sendFrame(webSocket, frame)),
         ...(this.filesService === undefined ? {} : {
@@ -697,6 +807,9 @@ export class MobileGatewayWsHandler {
       },
     }
 
+    // 设备工具：设备连接建 broker 句柄（非设备连接（回环管理）不接入）。
+    if (state.principal.kind === 'device') state.handlers.deviceTools.attach(state.principal.id)
+
     this.sockets.set(webSocket, state)
     this.eventBridge.attach(webSocket, state.principal)
     // 心跳惰性启动：没有连接时不留定时器（`unref()` 之外的第二道保险）。
@@ -716,6 +829,8 @@ export class MobileGatewayWsHandler {
       void this.fileTransfer?.closeConnection(state.connectionKey)
       // 通用内核调用：中止该连接上在飞行中的调用（不要让它们挂到超时）。
       state.handlers.kernelCall?.dispose()
+      // 设备工具 broker：结算该连接在途调用（写类调用按网关语义降级 outcome_unknown）。
+      state.handlers.deviceTools?.close()
       // 后台任务 watcher：把该连接持有的会话引用全部释放，最后一条引用撤掉时 abort 内核流。
       this.jobWatchers?.releaseAll(state.connectionKey)
     }
@@ -929,6 +1044,9 @@ export class MobileGatewayWsHandler {
     if (await handlers.team.handle(state.principal, clientFrame)) return
     if (await handlers.host.handle(state.principal, clientFrame)) return
     if (await handlers.schedule.handle(state.principal, clientFrame)) return
+    if (await handlers.workspaceChanges.handle(state.principal, clientFrame)) return
+    if (await handlers.deviceTools.handle(state.principal, clientFrame)) return
+    if (await handlers.pluginSettings.handle(state.principal, clientFrame)) return
     if (handlers.jobs !== undefined && await handlers.jobs.handle(state.principal, clientFrame)) return
     if (handlers.files !== undefined && await handlers.files.handle(state.principal, clientFrame)) return
     // 文件分块下载/上传（跨连接共享，按 connectionKey 隔离归属）+ file-resolve 预览元数据。

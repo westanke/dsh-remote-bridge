@@ -237,11 +237,32 @@ export type ClientFrameType =
   | 'plugin-update'
   | 'plugin-versions'
   | 'plugin-registries'
+  // 插件管理补齐（issue IL00L0）：按网关 v0.12.2 的 plugin-management-v1 /
+  // plugin-updates-v1 补齐缺帧。既有 `plugin-settings` 保持原义（启用/停用
+  // bundle），故启用类另起 `plugin-bundle-set-enabled` 与网关同名。
+  | 'plugin-install-cancel'
+  | 'plugin-bundle-set-enabled'
+  | 'plugin-entry-set-enabled'
+  | 'plugin-settings-mutate'
+  | 'plugin-version-exemptions'
+  | 'plugin-version-exemption-set'
   | 'schedule-create'
   | 'schedule-edit'
   | 'schedule-view'
   | 'schedule-run'
   | 'schedule-delete-inactive'
+  // 工作区变更投影（2026-12-03，issue IKZX7G）：复刻移动网关
+  // workspace-changes-summary / workspace-changes-diff。只读面，
+  // 摘要来自内核 workspaceChanges 服务的会话快照，diff 取指定文件的行级差异。
+  | 'workspace-changes-summary'
+  | 'workspace-changes-diff'
+  // 设备工具代理（2026-12-03，issue IKZX7G）：复刻移动网关 device-tool 帧族。
+  // 这六帧由已配对设备发向桥：注册/查询设备工具能力，回传工具调用结果或取消。
+  // invoke/cancel/permissions 是反向帧（桥 → 设备），见 ServerFrameKind。
+  | 'device-tools-register'
+  | 'device-tools-status'
+  | 'device-tool-result'
+  | 'device-tool-cancelled'
   // 后台任务拉取帧（2026-11-27）：与 REST 三条 jobs 端点同义。
   // 状态推送不新增 kind，走 `event` 帧的 chat.job.updated / chat.job.finished。
   | 'job-list'
@@ -283,8 +304,15 @@ export const CLIENT_FRAME_TYPES: readonly ClientFrameType[] = [
   'schedule-catalog', 'schedule-list', 'schedule-history', 'schedule-update',
   'schedule-delete', 'kernel-call', 'kernel-call-cancel', 'plugin-detail',
   'plugin-install-status', 'plugin-remove', 'plugin-update', 'plugin-versions',
-  'plugin-registries', 'schedule-create', 'schedule-edit', 'schedule-view',
-  'schedule-run', 'schedule-delete-inactive', 'job-list', 'job-output',
+  'plugin-registries', 'plugin-install-cancel', 'plugin-bundle-set-enabled',
+  'plugin-entry-set-enabled', 'plugin-settings-mutate',
+  'plugin-version-exemptions', 'plugin-version-exemption-set',
+  'schedule-create', 'schedule-edit', 'schedule-view',
+  'schedule-run', 'schedule-delete-inactive',
+  'workspace-changes-summary', 'workspace-changes-diff',
+  'device-tools-register', 'device-tools-status',
+  'device-tool-result', 'device-tool-cancelled',
+  'job-list', 'job-output',
   'job-kill',
 ]
 
@@ -377,6 +405,19 @@ export type ServerFrameKind =
   | 'plugin-versions'
   | 'plugin-registries'
   | 'plugin-settings'
+  // 插件管理补齐的应答（与请求同名），外加更新进度推送帧。
+  | 'plugin-install-cancel'
+  | 'plugin-bundle-set-enabled'
+  | 'plugin-entry-set-enabled'
+  | 'plugin-settings-mutate'
+  | 'plugin-version-exemptions'
+  | 'plugin-version-exemption-set'
+  // 更新进度推送（plugin-updates-v1）：内核每换一步推一次。
+  | 'plugin-update-state'
+  // 三帧另有 kind（网关口径，客户端按 kind 找回调）。
+  | 'plugin-inspection'
+  | 'plugin-install-result'
+  | 'plugin-update-result'
   | 'session-cancelled'
   | 'session-created'
   | 'fork'
@@ -416,6 +457,18 @@ export type ServerFrameKind =
   | 'kernel-call-result'
   | 'kernel-endpoints'
   | 'connection-resync-required'
+  // 工作区变更投影应答（2026-12-03，issue IKZX7G）：对应客户端帧
+  // workspace-changes-summary / workspace-changes-diff。
+  | 'workspace-changes-summary'
+  | 'workspace-changes-diff'
+  // 设备工具代理（2026-12-03，issue IKZX7G）：桥 → 设备的反向帧与应答。
+  // registered/status 对应客户端 device-tools-register/status；invoke/cancel 是
+  // Agent 调设备工具时桥发往设备的调用帧与超时取消帧；permissions 是授权变更推送。
+  | 'device-tools-registered'
+  | 'device-tools-status'
+  | 'device-tool-invoke'
+  | 'device-tool-cancel'
+  | 'device-tools-permissions'
 
 // ───────────────────────── 帧载荷类型 ─────────────────────────
 

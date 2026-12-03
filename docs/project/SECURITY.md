@@ -552,6 +552,77 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
 - **能力面**：未协商 `dshrb-v1`（或宿主无该服务）时这十帧回 `NOT_IMPLEMENTED`，
   老客户端行为逐字不变。
 
+## 设备工具帧（issue IKZX7G，2026-12-03 起）：把手机的能力变成宿主可调的能力
+
+手机设备工具帧（`device-tools-register` / `device-tools-status` / `device-tool-result` /
+`device-tool-cancelled`）让**手机侧的连接器**变成宿主 Agent 可调的能力。这条面能读到
+日历、待办、位置、照片、曲库与健康摘要，也能写入闹钟、日程、待办与地图标记。约束如下：
+
+- **权限**：设备工具的模块权限存在设备表（`device_tool_permissions`，随设备撤销级联
+  清理），七个模块各自一个布尔，默认**全关**。授权只能由手机侧在 `device-tools-register`
+  的 `permissionChanges` 里做布尔补丁，且**只能给已同时 `enabled` 且 `available` 的模块**；
+  越权授权回 `permission_save_failed` 且不落库。撤销随时可做，撤销时先取消该模块在飞调用。
+- **能力面**：能力位 `device-tools-v1` 绑内核可选服务 `tools`（工具注册表）；宿主无该
+  服务时能力位被剔除，工具也不注册 —— 桥不会凭空造出手机能力。
+- **租约**：每次登记换新的 `connectionLeaseId`，回包必须同时匹配 `invocationId` 与租约；
+  旧租约的回包按 `stale_lease` 拒。`capabilityRevision` 必须单调递增，回退按
+  `stale_revision` 拒 —— 防止旧版连接器降级后仍主张旧能力。
+- **写操作不盲目重试**：写入类工具（13 个）一旦派发、结果未回而连接断开，结果降级为
+  `outcome_unknown`，含义是「可能已写入」。Agent 侧**不得换新 operationId 重试**
+  （会产生重复写入）。
+- **入参严格键集**：29 个工具的入参/出参都按严格键集校验（`device-tool-validation.ts`），
+  越界键直接 `invalid_request`；出参超 128 KiB 按 `result_too_large` 拒。
+- **不扩大宿主权限**：设备工具是**宿主调用手机**（出站），不是手机调用宿主；它不碰
+  授权根、不读文件、不调内核端点。`photos.select` 的存图只落会话 cwd 的交接子目录，
+  文件名是内容摘要，且走的是与助手图片同一套交接路由（免令牌只读路由的守门条件不变）。
+
+## 工作区变更投影（issue IKZX7G，2026-12-03 起）：只回摘要，不回宿主路径
+
+`workspace-changes-summary` / `workspace-changes-diff` 两帧读内核可选服务
+`workspaceChanges` 的会话改动投影：
+
+- **权限**：两帧都要 `chat.read` scope，且会话必须对该设备可见（否则回
+  `SESSION_NOT_FOUND`，不泄露会话存在性）。
+- **不回显宿主绝对路径**：摘要**不返回 cwd 与快照 ID**，差异里的路径是根内相对路径；
+  响应体不得出现宿主绝对路径（`tests/workspace-changes-frame.spec.ts` 有断言）。
+- **体积预算**：摘要 1 MiB、差异 4 MiB，超出回 `workspace-changes-response-too-large`；
+  差异查询 30 秒超时。差异按摘要 `files` 数组的**原始下标**定位，服务端不重排。
+
+## 插件管理补齐帧与更新进度（issue IL00L0，2026-12-03 起）
+
+**可证伪的断言**（每条都有测试认领）：
+
+- **写面必须有 settings.write**：六个新增插件帧里，`plugin-install-cancel` /
+  `plugin-bundle-set-enabled` / `plugin-entry-set-enabled` / `plugin-settings-mutate` /
+  `plugin-version-exemption-set` 需要 `settings.write`；`plugin-version-exemptions` 只需
+  `settings.read`。缺 scope 的设备拿到的**只有** `FORBIDDEN_SCOPE`，看不到端点是否存在、
+  参数对不对（授权先于业务分支）。
+- **布尔入参不做隐式转换**：`enabled` 必须是真正的布尔。`"false"` 这类字符串在进内核前
+  就被拒（`BAD_REQUEST`），否则会把「关掉」当成「打开」。
+- **设置写入必须带 CAS token**：`plugin-settings-mutate` 的 `expectedRevision` 是必填的
+  非负安全整数 —— 缺省即拒。并发两次改同一命名空间时，后到的那次因版本不符被拒，
+  不会静默覆盖前一次。
+- **系统错误不回显宿主路径**：设置写入失败时，响应体只给一句人话 + 稳定错误码，
+  **不得**出现宿主绝对路径或配置目录名（`tests/ws-plugin-settings.spec.ts` 有断言）。
+- **更新进度只发给发起方**：内核的 `plugin-manager/update-state` 事件只带 `requestId`；
+  桥按 requestId 查归属表，**只**把 `plugin-update-state` 发给发起这次更新的那条连接，
+  别的连接收不到（同一进程里的其他手机不该看到别人装插件的进度）。
+- **进度事件依赖 requestId 透传**：桥把帧的 `requestId` 透传给内核 `updateBundle` 的
+  `options.requestId` —— 内核**只在带这个 requestId 时**才 emit 进度事件。不透传的后果
+  是「更新永远没有进度」，静默失败，所以这是必检项。
+
+## 消息来源绑定与隐式 deviceId（issue IL00L0，2026-12-03 起）
+
+- **来源按会话聚合，不进全局槽**：手机发的消息在**会话**上留一条「来自哪台设备」的记录。
+  刻意不用 `globalThis` 的 Symbol 槽 —— 宿主进程可能同时装多份桥，全局槽会跨插件互相
+  看见对方的来源，进而把 A 手机的会话认成 B 手机的设备。
+- **多来源不猜**：一个会话里出现两个及以上来源设备时，手机工具**不选任何一个**，回
+  `request_source_ambiguous`。让模型拿错设备的工具结果去回答，比明说「说不清」更坏。
+- **显式 deviceId 仍然优先**：调用方给了 `deviceId` 就用它（这是有意覆盖）；没给才回落
+  到会话来源设备；两者都没有回 `device_not_bound`。
+- **来源可清除**：会话轮次结束或会话关闭时清掉来源记录，避免陈旧来源让后续轮次绑到
+  已经不在的设备上。
+
 ## 路径威胁
 
 wire path 拒绝绝对路径、盘符、UNC、反斜杠、空字节、空段、`.` 和 `..`。服务从已解析的真实根开始逐段 `lstat`；中间 symlink/junction 一律拒绝，末端链接不能读取内容，删除时只处理链接本身。

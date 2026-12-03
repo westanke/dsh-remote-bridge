@@ -260,6 +260,15 @@
   的 `kernelCapabilityFlags` 用例与 `tests/capabilities.spec.ts` 两侧钉住：
   **目录非空才给目录位**；调用面要等端点白名单（阶段 5），在此之前恒不给。
 - 最高频的新增动作：加帧 → 加能力位 → 写依据 → 跑 `capabilities.spec`（**新能力不再加 REST 路由**，见 [AGENTS.md](../../AGENTS.md) §1.1）。
+- **2026-12-03 新增三位（issue IKZX7G，复刻移动网关独有能力）**：
+  - `workspace-changes-v1`：依据 = AsyncAPI 帧 `workspace-changes-summary` / `workspace-changes-diff`；
+    运行时绑内核可选服务 `workspaceChanges`，服务缺席时该位被剔除（`CAPABILITY_REQUIREMENTS`）。
+  - `tool-result-images-v1`：依据 = AsyncAPI 的 `tool/result` 与 `tool/ptc-dispatch` /
+    `tool/code-dispatch` 事件携带 `images`（持久附件引用）；固定声明，不探测。
+  - `device-tools-v1`：依据 = AsyncAPI 帧 `device-tools-register` / `device-tools-status` /
+    `device-tool-result` / `device-tool-cancelled`（客户端向）与 `device-tools-registered` /
+    `device-tools-status` / `device-tool-invoke` / `device-tool-cancel` /
+    `device-tools-permissions`（服务端向）；运行时绑内核可选服务 `tools`（工具注册表），缺席时剔除。
 
 ### 3.5 移动端网关 WebSocket (/ws/mobile)
 
@@ -707,6 +716,11 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export class TeamHandler` | `src/host/ws-team.ts` | class |
 | `export class GoalsHandler` | `src/host/ws-goals.ts` | class（投影读 + goals Remote 写；goals-get 读 activation，goal-clear 回墓碑 ref） |
 | `export type GoalChangeNotice` | `src/host/ws-goals.ts` | type（目标变更回调：clear 带墓碑，其余不带） |
+| `export interface MessageTextPart` | `src/host/chat/message-text.ts` | interface（type: 'text' \| 'quote'，text） |
+| `export function serializeMessageText` | `src/host/chat/message-text.ts` | function（text 与 textParts 互斥、1..100 项、quote 段 `> ` Markdown 化 → 规范化文本） |
+| `export function messageTextParts` | `src/host/chat/message-text.ts` | function（规范化文本 → MessageTextPart[] \| undefined，反向解析保留代码围栏） |
+| `export class PhoneRequestSources` | `src/host/phone-request-sources.ts` | class（capture/originOf/has/clear：会话 → 来源设备） |
+| `export class PluginSettingsHandler` | `src/host/ws-plugin-settings.ts` | class（plugin-settings-mutate 帧：白名单 → ops 校验 → CAS → 审计只记路径） |
 | `export class QueueHandler` | `src/host/ws-queues.ts` | class（session-queues 读 inbox 投影，queue-update 代理内核 session/updateQueue） |
 | `export function queueEntriesFromInbox` | `src/host/ws-queues.ts` | function（inbox 投影值 → QueueEntry[]，坏项丢弃） |
 | `export interface QueueEntry` | `src/host/ws-queues.ts` | interface（inboxId/requestId/slot/mode/text/resendable/sourceKind） |

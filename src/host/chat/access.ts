@@ -337,6 +337,19 @@ export function normalizeDshEvent(
         }
       }
     }
+    if (eventType === 'tool/ptc-dispatch' || eventType === 'tool/code-dispatch') {
+      // 子调用派发事件（issue IKZX7G）：内核在「一个工具调用派生出子调用」时发这两个
+      // 类型。它们**原先落进末尾默认分支**，被规范化成 `chat.session.event` ——
+      // 子调用的结果（其中可能带图片，见 tool-result-images-v1）在实时路径上就丢了。
+      // 这里单独成类：data 原样透传（子调用名/参数/耗时都是内核口径）。
+      const eventData = isRecord(event.data) ? event.data : {}
+      return {
+        id: frame.rpcId,
+        type: eventType === 'tool/ptc-dispatch' ? 'chat.tool.ptc-dispatch' : 'chat.tool.code-dispatch',
+        time,
+        data: { ...base, ...eventData },
+      }
+    }
     if (eventType === 'tool/call' || eventType === 'tool/result') {
       // 工具调用的实时事件。此前这两个类型落进末尾默认分支，`event.data` 整段被丢
       // （只剩 sessionId/eventType/seq）—— 实时路径上客户端拿不到工具名、参数与结果，

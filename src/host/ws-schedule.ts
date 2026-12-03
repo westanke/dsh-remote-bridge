@@ -72,12 +72,12 @@ const SCHEDULE_WRITE_TYPES = new Set([
  * 形状折算）。响应统一是**同 kind** 帧，`data` 为 `{ok:true, value}` 或
  * `{ok:false, error:{code,message}}` —— 与插件帧同一套信封，客户端一个解包函数通吃。
  */
-const SCHEDULE_PASSTHROUGH: ReadonlyMap<string, { method: string; withRequest: boolean }> = new Map([
+const SCHEDULE_PASSTHROUGH: ReadonlyMap<string, { method: string; withRequest: boolean; confirm?: boolean }> = new Map([
   ['schedule-create', { method: 'create', withRequest: true }],
   ['schedule-edit', { method: 'edit', withRequest: true }],
   ['schedule-view', { method: 'view', withRequest: true }],
   ['schedule-run', { method: 'run', withRequest: true }],
-  ['schedule-delete-inactive', { method: 'deleteInactive', withRequest: false }],
+  ['schedule-delete-inactive', { method: 'deleteInactive', withRequest: false, confirm: true }],
 ])
 
 /** 定时任务处理器。 */
@@ -124,15 +124,50 @@ export class ScheduleHandler {
         return true
       }
 
+      // schedule-list 有两种口径（issue IL00L0，对齐网关 schedule-management-v2）：
+      // 宿主级分页（active/limit/offset，**不带** sessionId）与旧口径（带 sessionId）。
+      // 两者互斥：同时给会报错，避免「按会话过滤 + 又要分页」这种算不清的语义。
+      const hasPaging = frame.active !== undefined || frame.limit !== undefined || frame.offset !== undefined
       const sessionId = typeof frame.sessionId === 'string' ? frame.sessionId : ''
-      if (sessionId === '') {
+      if (frame.type === 'schedule-list') {
+        if (hasPaging && sessionId !== '') {
+          throw new ApiError(400, 'BAD_REQUEST', 'schedule-list takes either sessionId or active/limit/offset, not both.')
+        }
+        if (!hasPaging && sessionId === '') {
+          throw new ApiError(400, 'BAD_REQUEST', 'schedule-list needs sessionId or active/limit/offset.')
+        }
+      } else if (sessionId === '') {
         throw new ApiError(400, 'BAD_REQUEST', `${frame.type} needs sessionId.`)
       }
 
       if (frame.type === 'schedule-list') {
-        // 0.2.2 的 list 是全量分页视图、没有 sessionId 过滤 —— 用 catalog 取全量后桥侧过滤。
+        // 宿主级分页视图（issue IL00L0，对齐网关 schedule-management-v2）：
+        // 给 active/limit/offset 就走内核 `schedule/list`（内核自带分页与总数），
+        // 只给 sessionId 走旧口径（catalog 全量后桥侧过滤该会话的 active 任务）。
+        const paging = pagingOf(frame)
+        if (paging !== undefined) {
+          const request: Record<string, unknown> = {}
+          if (paging.active !== undefined) request['active'] = paging.active
+          if (paging.limit !== undefined) request['limit'] = paging.limit
+          if (paging.offset !== undefined) request['offset'] = paging.offset
+          const result = asObject(await this.remote?.invoke('schedule', 'list', { request }))
+          const items = Array.isArray(result?.['items']) ? result?.['items'] as unknown[] : []
+          this.sendFrame({
+            kind: 'schedule-list',
+            data: {
+              items: items.filter(item => typeof item === 'object' && item !== null).map(item => toAppRecord(item as Record<string, unknown>)),
+              shown: numberOr(result?.['shown'], items.length),
+              total: numberOr(result?.['total'], items.length),
+              limit: numberOr(result?.['limit'], paging.limit ?? 100),
+              offset: numberOr(result?.['offset'], paging.offset ?? 0),
+              ...echo,
+            },
+          })
+          return true
+        }
+        // 旧口径：0.2.2 的 list 没有 sessionId 过滤 —— 用 catalog 取全量后桥侧过滤。
         const items = await this.catalogItems()
-        const scoped = items.map(toAppRecord).filter(record => record['sessionId'] === sessionId)
+        const scoped = items.map(toAppRecord).filter(record => record['sessionId'] === sessionId && record['status'] === 'active')
         this.sendFrame({ kind: 'schedule-list', data: { items: scoped, sessionId, ...echo } })
         return true
       }
@@ -180,9 +215,14 @@ export class ScheduleHandler {
    */
   private async passthrough(
     frame: ClientFrame,
-    call: { method: string; withRequest: boolean },
+    call: { method: string; withRequest: boolean; confirm?: boolean },
     echo: Record<string, unknown>,
   ): Promise<void> {
+    // `schedule-delete-inactive` 是**破坏性**的全局清理：网关要求客户端显式
+    // `confirm: true`，桥同样要求 —— 少这一步，一个误触就能清掉全部已结束任务。
+    if (call.confirm === true && frame.confirm !== true) {
+      throw new ApiError(400, 'BAD_REQUEST', `${frame.type} requires confirm: true.`)
+    }
     let args: Record<string, unknown> = {}
     if (call.withRequest) {
       const request = asObject(frame.request)
@@ -326,6 +366,41 @@ function updateOutcome(id: string, result: unknown): Record<string, unknown> {
   if (record['deleted'] === true) return { id, updated: false, code: 'schedule_not_found' }
   const code = typeof record['code'] === 'string' ? record['code'] : 'schedule_not_found'
   return { id: typeof record['id'] === 'string' ? record['id'] : id, updated: false, code }
+}
+
+/**
+ * 宿主级分页参数（issue IL00L0，对齐网关 schedule-management-v2）。
+ *
+ * `active` 是布尔；`limit` 是 1..500 的安全整数（内核默认 100）；`offset` 是 ≥0 的
+ * 安全整数（内核默认 0）。三者都不给 → 返回 undefined（走旧的 sessionId 口径）。
+ * 给了就必须是合法值 —— 越界要报错，不能悄悄回退到默认值。
+ */
+function pagingOf(frame: ClientFrame): { active?: boolean; limit?: number; offset?: number } | undefined {
+  const hasActive = frame.active !== undefined
+  const hasLimit = frame.limit !== undefined
+  const hasOffset = frame.offset !== undefined
+  if (!hasActive && !hasLimit && !hasOffset) return undefined
+  const active = frame.active
+  if (hasActive && typeof active !== 'boolean') {
+    throw new ApiError(400, 'BAD_REQUEST', 'schedule-list active must be a boolean.')
+  }
+  const limit = frame.limit
+  if (hasLimit && (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 500)) {
+    throw new ApiError(400, 'BAD_REQUEST', 'schedule-list limit must be an integer 1..500.')
+  }
+  const offset = frame.offset
+  if (hasOffset && (!Number.isSafeInteger(offset) || (offset as number) < 0)) {
+    throw new ApiError(400, 'BAD_REQUEST', 'schedule-list offset must be an integer >= 0.')
+  }
+  return {
+    ...(hasActive ? { active: active as boolean } : {}),
+    ...(hasLimit ? { limit: limit as number } : {}),
+    ...(hasOffset ? { offset: offset as number } : {}),
+  }
+}
+
+function numberOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
 function asObject(value: unknown): Record<string, unknown> | null {

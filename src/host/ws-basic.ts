@@ -30,6 +30,13 @@ export class MobileBasicFrames {
     private readonly send: MobileFrameSink,
     private readonly principal: Principal,
     private readonly device: MobileDeviceView | undefined,
+    /**
+     * 「这条消息来自哪台手机」的登记钩子（issue IL00L0）。
+     *
+     * 手机发起的消息要把会话与设备绑起来，`phone_*` 工具才能隐式选中设备。
+     * 缺省不登记（管理面连接没有设备身份）。
+     */
+    private readonly onMessageOrigin?: ((sessionId: string, deviceId: string | undefined) => void) | undefined,
   ) {}
 
   /**
@@ -60,6 +67,9 @@ export class MobileBasicFrames {
       clientTimeZone,
       locale as import('./dsh-0.2-bridge.ts').HandoffLocale | undefined,
     )
+
+    // 登记消息来源：会话 → 设备。`phone_*` 工具据此隐式选设备（issue IL00L0）。
+    this.onMessageOrigin?.(sessionId, this.device?.id)
 
     this.send({
       kind: 'sent',
