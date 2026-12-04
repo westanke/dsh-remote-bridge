@@ -100,6 +100,11 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // 事件里每个超长字符串压到「首 512 + 标记 + 尾 512」，响应带 `compact: true` 标明
   // 「这批是摘要、别当全文缓存」。纯服务端投影，`beforeSeq` 翻页照旧可用。
   'history-compact-v1', // 见 history-budget.ts compactHistoryEvents：AsyncAPI history 帧 description
+  // 「只列每轮用户提问」的窄口帧（2026-12-02，用户报「读取全部轮次很慢」）：服务端自己翻页
+  // 抽 `user/message`（滤掉 runtime-context / skill-catalog 等注入变体），回一份扁平清单。
+  // 为什么必须是独立一位：老桥没有这一帧，会回 UNKNOWN_TYPE；客户端要靠这个位区分
+  // 「服务端能直接给目录」与「只能拿 compact 历史自己逐页扫」——两者的等待时间差一个量级。
+  'history-questions-v1', // AsyncAPI 帧 history-questions（见 history-questions.ts）
   'interaction-replay-v1', // 见 chat-adapter.replayPending*：新连接会补推仍待处理的审批/提问
   'session-snapshot-v1', // chat.session.snapshot：订阅基线（持久 seq 的切点），供断档检测
   // —— /ws/mobile 会话投影读取（2026-10-28）：都读 session/projections，不需额外内核服务 ——

@@ -76,7 +76,7 @@ dsh-remote-bridge/
     image-handoff.ts            识图路径设置 + 只读图片路由
     cloudflared.ts              Cloudflare 隧道进程管理
     config-text.ts              DSH1: 配置文本编解码
-    path-policy.ts / root-resolver.ts / history-budget.ts / wire-json.ts / errors.ts / error-codes.ts
+    path-policy.ts / root-resolver.ts / history-budget.ts / history-questions.ts / wire-json.ts / errors.ts / error-codes.ts
     host-service-probe.ts       注入面探针（观测，不参与业务）
 ```
 
@@ -145,6 +145,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `path-policy.ts` | 相对路径校验（拒绝绝对路径/盘符/UNC/`..`/Windows 保留名） |
 | `root-resolver.ts` | 绝对路径 → 「属于哪个授权根 + 相对路径」（文件路径侧 `matchAuthorizedRoot*`；会话侧 `matchRoot`/`matchRootResolved`，取最长匹配 + realpath 归一） |
 | `history-budget.ts` | 历史响应的字节预算与从最旧端裁剪（防手机端 OOM） |
+| `history-questions.ts` | 只列每轮用户提问的窄口（抽取判据 + 桥内翻页，配 `history-questions-v1`） |
 | `listener-config.ts` | 监听地址/端口归一化 |
 | `config-text.ts` | `DSH1:` 配置文本编解码与端点分类 |
 | `image-handoff.ts` | 识图路径设置、文件名词白名单、媒体类型嗅探、只读图片路由 handler |
@@ -331,6 +332,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/event-bus.ts` | file | 进程内事件总线 |
 | `src/host/file-service.ts` | file | 授权根文件服务 |
 | `src/host/history-budget.ts` | file | 历史字节预算与裁剪 |
+| `src/host/history-questions.ts` | file | `history-questions` 帧的抽取与分页扫描（只列每轮用户提问；判据与客户端正文目录逐字对齐） |
 | `src/host/host-service-probe.ts` | file | 宿主服务注入面探针 |
 | `src/host/image-handoff.ts` | file | 识图路径设置与只读图片路由 |
 | `src/host/im-command.ts` | file | IM `/tunnel` 命令：开隧道并回传 DSH1 配置文本（门禁依赖 IM 插件白名单，见 SECURITY.md） |

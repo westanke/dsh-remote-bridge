@@ -41,8 +41,8 @@ export interface SessionsMethods {
   history(
     principal: Principal,
     sessionId: string,
-    options: { beforeSeq?: number; maxMessages?: number },
-): Promise<{ events: unknown[]; hasMore: boolean; projections?: unknown; bytes?: number; truncated?: boolean; historyFormatVersion?: number }>
+    options: { beforeSeq?: number; maxMessages?: number; compact?: boolean },
+): Promise<{ events: unknown[]; hasMore: boolean; projections?: unknown; bytes?: number; truncated?: boolean; compact?: boolean; historyFormatVersion?: number }>
   subagentHistory(
     principal: Principal,
     leadSessionId: string,

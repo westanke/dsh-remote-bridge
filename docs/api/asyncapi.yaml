@@ -850,6 +850,24 @@ components:
         and must not cache it as full text. Pure server-side projection:
         `beforeSeq` paging keeps working, and without `compact` the response
         is byte-identical to previous servers.
+
+        **`history-questions` frame** (`history-questions-v1`, 2026-12-02): a
+        narrow read-only frame that returns one line per **user question**
+        instead of the whole event stream. The server pages back through
+        `sessions.history` itself (200 messages per internal page, `compact`
+        projection) and keeps only `user/message` events whose
+        `data.source.kind` is absent or `user` — the injected
+        `runtime-context` / `skill-catalog` / `time-context` /
+        `agent-instructions` turns are also `user/message` and would otherwise
+        look like a question each. Each item is
+        `{seq, time, text, images?, truncated?}`: `text` keeps internal
+        whitespace, is trimmed and cut at 200 characters (`truncated: true`
+        when it was longer), `images` counts `image` / `media` parts. Messages
+        with neither text nor images produce no item (the client's own
+        transcript hides them too). The answer is ascending (old → new) with
+        `hasMore` and `nextBeforeSeq` for paging further back; no `turn`
+        number is sent because turn numbering is the client's display order
+        after merging pages.
       required: [type]
       properties:
         type:
@@ -869,6 +887,8 @@ components:
             - sessions
             - history
             - attachment
+            # 「只列每轮用户提问」的目录窄口（history-questions-v1，2026-12-02）
+            - history-questions
             # 会话生命周期（ws-sessions.ts）
             - session-create
             - session-cancel
@@ -1061,6 +1081,13 @@ components:
         recently pinned first. It is always present — old kernels that expose
         no pin getter answer `[]`.
 
+        `history-questions` answers
+        `data: {sessionId, questions: [{seq, time, text, images?, truncated?}],
+        hasMore, nextBeforeSeq?, scannedPages}`: the ascending per-turn user
+        questions of that session (see the `history-questions` client frame for
+        the extraction rules) plus the cursor for paging further back. It is a
+        request answer and echoes `requestId`.
+
         The file-management replies (`file-written`, `file-renamed`,
         `file-deleted`, `trash-list`, `trash-restored`), the workspace-lifecycle
         replies (`workspace-updated`, `workspace-deleted`) and
@@ -1103,6 +1130,8 @@ components:
             - sessions
             - history
             - attachment
+            # 目录窄口应答（history-questions-v1）：questions[] + hasMore + nextBeforeSeq?
+            - history-questions
             # 文件
             - file-list
             - directory-create

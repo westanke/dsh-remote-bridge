@@ -1118,6 +1118,9 @@ export class MobileGatewayWsHandler {
       case 'history':
         await state.handlers.basic.history(clientFrame)
         return
+      case 'history-questions':
+        await state.handlers.basic.historyQuestions(clientFrame)
+        return
       case 'attachment':
         await state.handlers.basic.attachment(clientFrame)
         return

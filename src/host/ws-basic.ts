@@ -1,17 +1,22 @@
 /**
- * /ws/mobile 的五个基础帧：message / workspaces / sessions / history / attachment。
+ * /ws/mobile 的基础帧：message / workspaces / sessions / history / history-questions / attachment。
  *
  * 与 13 个域处理器（ws-sessions / ws-hitl / ws-models / …）同构：**每条连接一个实例**，
  * 构造时注入 chat 适配器与发帧回调，自己不持连接表、不读全局状态。抽出来是 issue #4 的
- * 三刀之一 —— 这五个帧「不依赖域处理器」，却一直和鉴权 / 分发 / 发送队列挤在同一个类里。
+ * 三刀之一 —— 这几个帧「不依赖域处理器」，却一直和鉴权 / 分发 / 发送队列挤在同一个类里。
+ *
+ * （`history-questions` 是 2026-12-02 加的第六个：只列每轮用户提问的窄口，抽取与分页
+ * 规则在 `history-questions.ts`，本文件只做参数校验、授权与发帧。）
  *
  * 线协议不变：帧名、载荷形状、错误码与拆分前逐字一致（`docs/api/asyncapi.yaml` 与 Kotlin
  * SDK 是跨仓契约）。拆出来的只是「谁持有这段逻辑」，不是「这段逻辑说什么」。
  */
 import type { DeviceScope, Principal } from '../shared/contracts.ts'
 import type { DshChatAdapter } from './chat-adapter.ts'
+import { ApiError } from './errors.ts'
+import { QUESTIONS_PAGE_SIZE, scanUserQuestions } from './history-questions.ts'
 import { queueEntriesFromInbox } from './ws-queues.ts'
-import type { ClientFrame, SendFrame } from './ws-protocol.ts'
+import type { ClientFrame, HistoryQuestionsData, SendFrame } from './ws-protocol.ts'
 
 /** 发帧回调：与 ws-handler 的 `sendFrame` 同签名（连接由闭包捕获，本类不持 socket）。 */
 export type MobileFrameSink = SendFrame
@@ -135,6 +140,58 @@ export class MobileBasicFrames {
         ...(compact ? { compact: true } : {}),
       },
     })
+  }
+
+  /**
+   * 处理 `history-questions` 帧：只列每轮的**用户提问**（能力位 `history-questions-v1`）。
+   *
+   * 抽取与分页规则都在 {@link scanUserQuestions}（老客户端不认这一帧，会退回
+   * `history` + `compact: true` 自己扫）。这里只做三件事：参数校验、授权、发帧。
+   *
+   * 为什么带 `chat.read` 而 `history` 帧没带：`history` 是 0.x 时代的老帧，当时只有
+   * 「会话可见性」一种判据；后来加的读类帧（`subagent-history` / `job-list`）都补了 scope。
+   * 新帧跟新的先例 —— 不给一个**新增**的读面开「只凭会话可见性」的口子。
+   */
+  async historyQuestions(frame: ClientFrame): Promise<void> {
+    const requested = (frame as { sessionId?: unknown }).sessionId
+    const sessionId = typeof requested === 'string' ? requested.trim() : ''
+    if (sessionId === '') {
+      this.send({
+        kind: 'error',
+        data: { code: 'MISSING_PARAMS', message: 'history-questions needs sessionId.' },
+      })
+      return
+    }
+    if (!this.principal.scopes.has('chat.read')) {
+      throw new ApiError(403, 'FORBIDDEN_SCOPE', 'history-questions needs chat.read scope.')
+    }
+
+    const raw = frame as { beforeSeq?: unknown; maxQuestions?: unknown; maxPages?: unknown }
+    const result = await scanUserQuestions(
+      async cursor => {
+        const page = await this.chat.history(this.principal, sessionId, {
+          ...(cursor === undefined ? {} : { beforeSeq: cursor }),
+          maxMessages: QUESTIONS_PAGE_SIZE,
+          // 摘要投影：只为抽前 200 个字，没必要把工具输出整段读进内存再丢掉。
+          compact: true,
+        })
+        return { events: page.events, hasMore: page.hasMore }
+      },
+      {
+        ...(typeof raw.beforeSeq === 'number' ? { beforeSeq: raw.beforeSeq } : {}),
+        ...(typeof raw.maxQuestions === 'number' ? { maxQuestions: raw.maxQuestions } : {}),
+        ...(typeof raw.maxPages === 'number' ? { maxPages: raw.maxPages } : {}),
+      },
+    )
+
+    const data: HistoryQuestionsData = {
+      sessionId,
+      questions: result.questions,
+      hasMore: result.hasMore,
+      ...(result.nextBeforeSeq === undefined ? {} : { nextBeforeSeq: result.nextBeforeSeq }),
+      scannedPages: result.scannedPages,
+    }
+    this.send({ kind: 'history-questions', data })
   }
 
   async attachment(frame: ClientFrame): Promise<void> {

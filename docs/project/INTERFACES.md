@@ -314,6 +314,7 @@
   是真帧（反压溢出后提示全量重同步）。
 - `message` 帧：`sessionId` 可选（省略自动建会话）、`mode:'queue'|'steer'`、`content`（PromptContentPart[]，图片 Base64 无 `data:` 前缀）、`clientTimeZone`、`workspaceId`/`cwd`。
 - `history` 帧：`beforeSeq`/`maxMessages`（`maxBytes`/`view` 虽在类型里声明但**服务端不读**，字节上限是服务端固定的 2 MiB，见 `API.md` 的 `history` 帧脚注）；响应带 `hasMore`，**不带** `nextBeforeSeq`。
+- `history-questions` 帧（2026-12-02，能力位 `history-questions-v1`，`history-questions.ts`）：**只列每轮的用户提问**，回 `{sessionId, questions(升序), hasMore, nextBeforeSeq?, scannedPages}`，条目 `{seq,time,text,images?,truncated?}`。抽取判据（`source.kind` 缺省或 `user`、`{event:{…}}` 双层包装、parts 里的 `image`/`media` 只计数）与客户端 `dsh-Chat` 的正文目录逐字对齐；分页在桥内完成（内部每页 200 条 + `compact` 投影，默认 32 页 / 上限 200 页，默认 1000 条 / 上限 2000 条），要 `chat.read`。
 - HITL：`question-answer` / `question-cancel` / `approval-response` 由客户端发起；`questions`（只读，2026-11-27）拉会话待处理提问的**并集**（本桥前台接管 + 内核 `continued`），与 REST `GET /chat/sessions/{id}/questions` 同一实现，供重连后补齐、替掉那条 3.0.0 要删的 REST；**待处理项的推送走 `event` 帧**（`chat.userQuestions/*` / `chat.approval.*` 载荷），`outcome: 'allowed-once'|'rejected'`，**不支持始终允许**；重放待处理项 `replayed=true`，客户端按 `approvalId`/`callId` 去重。
 - 后台任务（2026-11-27，`ws-jobs.ts`）：`job-list` / `job-output` / `job-kill` 三条拉取帧，应答**与请求同名**：`{sessionId,jobs}`、`{jobId,output,nextCursor,truncated}`、`{jobId,killed}`。字段与 REST 三条 jobs 端点等价，但做了归一（`output`=REST `text`，`nextCursor`=REST `next`，`truncated`=REST `lossy`；`killed`=REST `requested`）。`job-list`/`job-output` 要 `chat.read`，`job-kill` 要 `chat.write`，三者都要 `isSessionAuthorized`；未注入 `jobController` 时回 `error NOT_FOUND`。**状态推送不新增 kind**：`subscribe` 后桥为该会话启动 `JobWatchers`（按连接引用计数），消费内核 `list` 流的后续帧，变化发 `event` 帧 `chat.job.updated` / `chat.job.finished`（载荷 `{sessionId,jobId,status,progress?,finishedAt?}`）；只对已订阅且授权通过的连接推送，无回放，重连后先 `job-list` 拉基线。
 - 背压与关闭：同 §3.1（单帧 1 MiB、发送队列 512 帧、30s ping、连续错过 2 周期 terminate、设备撤销 close(4001)）；`connection.resyncRequired` 通知客户端改走 REST 重取基线。
@@ -828,6 +829,9 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export async function matchRootResolved` | `src/host/root-resolver.ts` | function（会话侧授权根匹配，realpath 归一 + 解析最深已存在祖先） |
 | `export function clampHistoryEvents` | `src/host/history-budget.ts` | function |
 | `export function compactHistoryEvents` | `src/host/history-budget.ts` | function |
+| `export function questionsFromEvents` | `src/host/history-questions.ts` | function（一页事件 → 提问清单，纯函数） |
+| `export async function scanUserQuestions` | `src/host/history-questions.ts` | function（往前翻页拼出升序清单 + `nextBeforeSeq` 游标） |
+| `export interface UserQuestion` | `src/host/history-questions.ts` | interface（`{seq,time,text,images?,truncated?}`） |
 | `export function createImageRouteHandler` | `src/host/image-handoff.ts` | function |
 | `export class CloudflaredTunnelManager` | `src/host/cloudflared.ts` | class |
 | `export function composeCandidates` | `src/host/config-text.ts` | function |

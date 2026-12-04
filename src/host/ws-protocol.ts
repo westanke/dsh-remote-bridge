@@ -10,6 +10,7 @@
  * 服务端主帽头：{ id, kind, time, data } —— 方便与现有事件流复用基础设施。
  */
 
+import type { UserQuestion } from './history-questions.ts'
 import type { JobView } from './job-adapter.ts'
 import { parseWireJson } from './wire-json.ts'
 
@@ -149,6 +150,9 @@ export type ClientFrameType =
   | 'workspaces'
   | 'sessions'
   | 'history'
+  // 「只列每轮用户提问」的窄口（能力位 history-questions-v1，2026-12-02）：服务端翻页抽
+  // `user/message` 再回一份扁平清单，客户端不必为了目录把整段历史（助手正文/工具载荷）拉下来。
+  | 'history-questions'
   | 'attachment'
   // 图片二进制通道（能力位 image-binary-v1，issue IL00L0）。图片属会话语境
   // （会话归属 + files.read），与「文件属授权根」是两条授权面，所以帧分开放。
@@ -304,7 +308,7 @@ export type ClientFrameType =
  */
 export const CLIENT_FRAME_TYPES: readonly ClientFrameType[] = [
   'ping', 'subscribe', 'unsubscribe', 'message',
-  'workspaces', 'sessions', 'history', 'attachment',
+  'workspaces', 'sessions', 'history', 'history-questions', 'attachment',
   'image-upload-open', 'image-upload-finish', 'image-upload-cancel',
   'image-download-open', 'image-download-read',
   'file-download-open', 'file-download-read', 'file-download-cancel', 'file-resolve',
@@ -364,6 +368,8 @@ export type ServerFrameKind =
   | 'workspaces'
   | 'sessions'
   | 'history'
+  // 目录窄口应答（history-questions-v1）：`{sessionId, questions[], hasMore, nextBeforeSeq?}`。
+  | 'history-questions'
   | 'models'
   | 'default-model'
   | 'providers'
@@ -604,6 +610,44 @@ export interface HistoryFrame extends ClientFrame {
    * 纯服务端投影，`beforeSeq` 翻页照旧可用；不带/`false` 与改动前逐字节一致。
    */
   compact?: boolean
+}
+
+/**
+ * `history-questions` 客户端帧：只列每轮的**用户提问**（能力位 `history-questions-v1`）。
+ *
+ * 为什么不用 `history` 帧加个开关：客户端要的是**另一种东西**（一轮一行、没有事件体、
+ * 没有助手正文与工具载荷），而不只是「同一份事件的另一个投影」。给 `history` 加参数会让
+ * 「拿这个帧就要按事件消费」的既有契约分叉成两种形状；独立帧的能力位也能单独探测
+ * （老桥回 `UNKNOWN_TYPE`，客户端据此退回 `compact: true` 的逐页扫描）。
+ *
+ * 全部可选参数缺省时：从最新一页往前扫，最多 32 页 × 200 条，返回最多 1000 条提问。
+ */
+export interface HistoryQuestionsFrame extends ClientFrame {
+  type: 'history-questions'
+  sessionId: string
+  /** 从这条 seq 之前开始扫（上一页响应的 `nextBeforeSeq`）。 */
+  beforeSeq?: number
+  /** 最多返回多少条提问（默认 1000，硬上限 2000）。 */
+  maxQuestions?: number
+  /** 最多往内核翻多少页（默认 32，硬上限 200）。 */
+  maxPages?: number
+}
+
+/**
+ * `history-questions` 应答的 `data`（升序清单 + 续页游标）。
+ *
+ * 不带 `turn`（第几轮）：轮次号是客户端拼装后的展示顺序，服务端只给 `seq` 与顺序。
+ */
+export interface HistoryQuestionsData {
+  sessionId: string
+  /** 升序（旧 → 新）的提问清单。 */
+  questions: UserQuestion[]
+  /** 更早的历史还没扫到 —— 客户端可带 `nextBeforeSeq` 再要一页。 */
+  hasMore: boolean
+  /** 续页游标：本次见到的最小 seq（`hasMore` 为 false 时不出现）。 */
+  nextBeforeSeq?: number
+  /** 本次实际向内核要了几页（诊断用）。 */
+  scannedPages: number
 }
 
 /** 审批决定客户端帧。 */

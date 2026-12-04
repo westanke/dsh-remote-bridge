@@ -1,6 +1,28 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · 新增 `history-questions` 帧：只列每轮用户提问（2026-12-04）
+
+手机端「正文目录」只想每轮那句提问，历史里却只有整段事件流（助手正文、工具入参、
+工具输出、思考过程）。客户端为此逐页往前扫 32 页 × 200 条、只为抽一行，用户报
+「读取全部轮次很慢」。桥侧把这件事做掉：新帧 `history-questions`（能力位
+`history-questions-v1`）由服务端自己翻页（内部每页 200 条 + `compact` 投影），
+只留 `user/message` 且 `data.source.kind` 缺省或 `user` 的事件 ——
+`runtime-context` / `skill-catalog` / `time-context` / `agent-instructions` 这些注入内容
+同为 `user/message`，不滤掉就会把每条回复前的上下文当成一轮提问。
+
+- 独立帧而不是给 `history` 加参数：客户端要的是**另一种形状**（一轮一行、没有事件体）；
+  独立帧的能力位也能单独探测，老桥回 `UNKNOWN_TYPE`，客户端据此退回 `compact` 逐页扫。
+- 默认 32 页 / 1000 条，硬上限 200 页 / 2000 条；要 `chat.read`（跟 `subagent-history`、
+  `job-list` 的先例，不给新增读面开「只凭会话可见性」的口子）。
+- 状态 `data`：`{sessionId, questions(升序), hasMore, nextBeforeSeq?, scannedPages}`，
+  条目 `{seq, time, text, images?, truncated?}`。**不带 `turn`** —— 轮次号是客户端拼装后的
+  展示顺序，服务端分页子集按自己顺序数会与整段历史对不上。
+- 契约五处同步：`docs/api/asyncapi.yaml`（两个 enum + 两段说明）、`API.md` 帧表、
+  `INTERFACES.md` §3 + 导出符号表、`STRUCTURE.md`、`capabilities.ts`。
+- 回归：`tests/history-questions.spec.ts`（18 例：抽取判据含双层包装与注入过滤、
+  分页游标与「内核不认 beforeSeq 不能死循环」、缺参回 error 帧、缺 scope 抛 403）。
+
 ## 未发布 · 定为「图片走桥侧字节，不引入媒体块投影」（2026-12-04）
 
 社区分支另有一套媒体块投影（只在文本层把路径改写成 `{type:'media', path, name}`，不碰文件系统，
