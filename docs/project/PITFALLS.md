@@ -2011,3 +2011,27 @@ props。之后面板再刷新（定时轮询、或别的卡改了这台设备）
 `[props.device, editing]` 依赖的 `useEffect`，里面先 `if (editing) return`，
 再逐个 `setScopes(props.device.scopes)` / `setRootIds(props.device.rootIds)` /
 `setName(props.device.name)`。
+
+### 历史事件是包装过的：只认扁平形状就一个图都长不出来
+
+**症状**：助手正文里的图片在手机端显示不出来（markdown 渲染器把它当坏图），但正文里
+明明有 `[Image: source: …]` 或 `![](…)` 标记，桥的 `assistant-images.ts` 也在跑。
+
+**为什么**：历史里每条事件是**包装过的**：`{event:{type:'assistant/message', …}}`
+（REST `/chat/sessions/{id}/messages` 与 WS history 同构；dsh-Chat 的
+`history_page.dart` 就是按 `e['event']` 解的，还留了一句「容错：直接给事件体也收」）。
+WS 事件流那一路还多一层 `type:'event'`。而 `expandEvent` 早先只认**扁平**形状
+（`{type:'assistant/message', …}`）—— 判据 `event.type !== 'assistant/message'` 在
+包装形状上恒不成立，于是整条历史一条图片块都长不出来。
+同一处还有第二个洞：内核历史里 `content` 有时是**纯字符串**而不是块数组
+（`hasReplyContentOf` 就是为这个形状留的分支），那个分支同样只字不换。
+
+**正确做法**：「剥一层、投影、再包回去」—— 外层字段（`type`/`event`）原样保留，客户端
+继续按 `event.event` 解，所以这是纯加性的。包装判据是「内层是对象且它的 `type` 是
+字符串」，扁平形状没有 `event` 字段，自然走不到这条分支。字符串正文统一转成
+「一个 text 块 + 追加的图片块」，形状与数组分支一致。
+
+**怎么验**：`tests/assistant-images.spec.ts` 的「包装形状」与「纯字符串正文」两节 ——
+四种形状（扁平 / `{event:{…}}` / `{type:'event',event:{…}}` / 字符串正文）各一例，
+且「包装里没有可换的图时原样返回」钉住「不白改一遍形状」。回退验证：拿旧实现跑，
+三条用例必红。

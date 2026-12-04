@@ -34,6 +34,17 @@ function assistantEvent(text: string): Record<string, unknown> {
 }
 
 /**
+ * 真机上的历史事件是**包装过的**：`{event:{type:'assistant/message', …}}`。
+ *
+ * dsh-Chat 的 `history_page.dart` 就是按 `e['event']` 解的（「REST 返回 {event:{...}}
+ * 包装；WS history 同构。容错：直接给事件体也收」），WS 事件流那一路还多一层
+ * `type:'event'`。
+ */
+function wrappedAssistantEvent(text: string): Record<string, unknown> {
+  return { event: assistantEvent(text) }
+}
+
+/**
  * 助手消息里的图片。
  *
  * 背景：手机端只认两种图片源（附件 REST + 用户发图回显），模型输出只有文本，
@@ -97,5 +108,82 @@ describe('assistant image blocks', () => {
     }
     const [expanded] = (await expandAssistantImages('sess-1', [event])) as [Record<string, unknown>]
     expect(expanded).toBe(event)
+  })
+
+  /**
+   * 真机上的历史事件是**包装过的**：`{event:{type:'assistant/message', …}}`。
+   *
+   * dsh-Chat 的 `history_page.dart` 就是按 `e['event']` 解的（「REST 返回 {event:{...}}
+   * 包装；WS history 同构。容错：直接给事件体也收」）。早先 `expandEvent` 只认扁平
+   * 形状，于是真机上一个图片块都长不出来：助手正文里的 `[Image: source: …]` 只能被
+   * markdown 渲染器当成坏图（2026-11-30 真机复现）。
+   */
+  describe('包装形状（真机历史实际形状）', () => {
+    it('`{event:{…}}` 包装里也能长出图片块，外层字段原样保留', async () => {
+      const file = await tempImage()
+      const event = wrappedAssistantEvent(`结果如下：\n\n[Image: source: ${file}]`)
+      const [expanded] = (await expandAssistantImages('sess-1', [event])) as [Record<string, unknown>]
+      // 外层仍是包装：客户端按 `event.event` 解，不能被我们拆平。
+      expect(expanded).toHaveProperty('event')
+      const inner = (expanded as { event: { data: { message: { content: unknown[] } } } }).event
+      const content = inner.data.message.content
+      expect(content).toHaveLength(2)
+      expect((content[0] as { text: string }).text).toBe('结果如下：')
+      const image = content[1] as { type: string; attachment: { attachmentId: string } }
+      expect(image.type).toBe('image')
+      expect(image.attachment.attachmentId).toMatch(/^sha256:[0-9a-f]{64}$/)
+      // 登记后的字节能从桥侧索引取回。
+      expect(lookupSyntheticAttachment('sess-1', image.attachment.attachmentId)?.path).toBe(file)
+    })
+
+    it('WS 事件流那一路的多一层 `type:"event"` 也认（剥两层）', async () => {
+      const file = await tempImage()
+      const event = { type: 'event', event: assistantEvent(`看这个：[Image: source: ${file}]`) }
+      const [expanded] = (await expandAssistantImages('sess-1', [event])) as [Record<string, unknown>]
+      // 两层都在：外层 `type:'event'`，内层才是消息体。
+      expect((expanded as { type?: unknown }).type).toBe('event')
+      const inner = (expanded as { event: { data: { message: { content: unknown[] } } } }).event
+      const content = inner.data.message.content
+      expect(content).toHaveLength(2)
+      expect((content[0] as { text: string }).text).toBe('看这个：')
+      expect((content[1] as { type: string }).type).toBe('image')
+    })
+
+    it('包装里没有可换的图时**原样返回**（不白改一遍形状）', async () => {
+      const event = wrappedAssistantEvent('没有图的普通回答')
+      const [expanded] = (await expandAssistantImages('sess-1', [event])) as [Record<string, unknown>]
+      expect(expanded).toBe(event)
+    })
+  })
+
+  /**
+   * 内核历史里 `content` 有时是**纯字符串**（不是块数组）—— `hasReplyContentOf`
+   * 就是为这个形状留了分支（`access.ts` 的 `typeof content === 'string'`）。
+   * 早先 `expandEvent` 只认数组，于是这类消息一个图片块都长不出来。
+   */
+  describe('纯字符串正文', () => {
+    it('字符串正文里的图片标记也换成图片块', async () => {
+      const file = await tempImage()
+      const event = {
+        type: 'assistant/message',
+        data: { message: { role: 'assistant', content: `看这个：[Image: source: ${file}]` } },
+      }
+      const [expanded] = (await expandAssistantImages('sess-1', [event])) as [Record<string, unknown>]
+      const content = (expanded.data as { message: { content: unknown[] } }).message.content
+      expect(Array.isArray(content)).toBe(true)
+      const blocks = content as unknown[]
+      expect(blocks).toHaveLength(2)
+      expect((blocks[0] as { text: string }).text).toBe('看这个：')
+      expect((blocks[1] as { type: string }).type).toBe('image')
+    })
+
+    it('字符串正文里没有图时原样返回', async () => {
+      const event = {
+        type: 'assistant/message',
+        data: { message: { role: 'assistant', content: '纯文字' } },
+      }
+      const [expanded] = (await expandAssistantImages('sess-1', [event])) as [Record<string, unknown>]
+      expect(expanded).toBe(event)
+    })
   })
 })

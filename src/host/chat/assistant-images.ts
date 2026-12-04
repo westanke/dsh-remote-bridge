@@ -167,11 +167,46 @@ export function splitImageMarkers(text: string): { text: string; paths: string[]
 }
 
 async function expandEvent(sessionId: string, event: unknown): Promise<unknown> {
-  if (!record(event) || event.type !== 'assistant/message') return event
+  if (!record(event)) return event
+  // 历史里每条事件是**包装过的**：`{event:{type:'assistant/message', …}}`
+  // （REST `/chat/sessions/{id}/messages` 与 WS history 同构；dsh-Chat 的
+  // `history_page.dart` 就是按 `e['event']` 解的），WS 事件流那一路还多一层
+  // `type:'event'`。早先这里只认扁平形状，于是真机上一个图片块都长不出来：
+  // 助手正文里的 `[Image: source: …]` / `![](…)` 只能被 markdown 渲染器当成坏图。
+  //
+  // 处理方式是「剥一层、投影、再包回去」—— 外层字段（`type`/`event`）原样保留，
+  // 客户端继续按 `event.event` 解，所以这是纯加性的。
+  //
+  // 判据是「内层像一条事件」：内层是对象且它的 `type` 是字符串。扁平形状
+  // （`{type:'assistant/message', …}`）没有 `event` 字段，自然走不到这里。
+  const inner = event.event
+  if (record(inner) && typeof inner.type === 'string') {
+    const expanded = await expandEvent(sessionId, inner)
+    return expanded === inner ? event : { ...event, event: expanded }
+  }
+  if (event.type !== 'assistant/message') return event
   const data = event.data
   if (!record(data)) return event
   const message = data.message
-  if (!record(message) || !Array.isArray(message.content)) return event
+  if (!record(message)) return event
+  // 内核历史里 `content` 有时是**纯字符串**（不是块数组）—— `hasReplyContentOf`
+  // 就是为这个形状留了分支。早先这里只认数组，于是这类消息一个图片块都长不出来。
+  // 统一转成「一个 text 块 + 追加的图片块」，形状与数组分支一致。
+  if (typeof message.content === 'string') {
+    const split = splitImageMarkers(message.content)
+    if (split.paths.length === 0) return event
+    const ids: string[] = []
+    for (const path of split.paths) {
+      const id = await registerAssistantImage(sessionId, path)
+      if (id !== undefined) ids.push(id)
+    }
+    if (ids.length === 0) return event
+    const content: unknown[] = []
+    if (split.text !== '') content.push({ type: 'text', text: split.text })
+    for (const attachmentId of ids) content.push({ type: 'image', attachment: { attachmentId } })
+    return { ...event, data: { ...data, message: { ...message, content } } }
+  }
+  if (!Array.isArray(message.content)) return event
 
   let changed = false
   const content: unknown[] = []
