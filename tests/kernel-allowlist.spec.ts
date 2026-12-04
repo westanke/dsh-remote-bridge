@@ -34,7 +34,7 @@ function adminPrincipal(): KernelPrincipal {
 
 /** 手机设备主体；真正的放行判定由假 authorizer 的 `granted` 决定。 */
 function devicePrincipal(granted: readonly DeviceScope[] = []): KernelPrincipal {
-  return { kind: 'device', id: 'device-1', name: 'Pixel', scopes: new Set(granted), rootIds: new Set(['root-1']) }
+  return { kind: 'device', id: 'device-1', name: 'Pixel', scopes: new Set(granted), rootIds: new Set(['root-1']), allowAllPaths: false }
 }
 
 type ScopeCheck = { readonly principal: KernelPrincipal; readonly scope: DeviceScope }

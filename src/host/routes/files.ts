@@ -4,6 +4,7 @@ import path from 'node:path'
 import { type Principal } from '../../shared/contracts.ts'
 import { type StoredRoot } from '../database.ts'
 import { ApiError } from '../errors.ts'
+import { allowAllPathsFor, rootsForPrincipal, syntheticRootFor } from '../all-paths.ts'
 import { imageHandoffView, saveHandoffSubdir } from '../image-handoff.ts'
 import { inspectResolvedPath, matchAuthorizedRootResolved } from '../root-resolver.ts'
 import { readJson, readBytes, sendJson, optionalInteger, etagMatches, parseRange, decodePathSegment, audit, type ApiRouteCtx, type RouteCtx } from './shared.ts'
@@ -65,7 +66,7 @@ export async function rootsApi(ctx: ApiRouteCtx): Promise<boolean> {
 
   if (method === 'GET' && pathname === '/api/v1/trash') {
     options.auth.requireScope(principal, 'files.read')
-    const rootIds = principal.rootIds === 'all' ? undefined : principal.rootIds
+    const rootIds = principal.rootIds === 'all' || allowAllPathsFor(principal) ? undefined : principal.rootIds
     sendJson(res, 200, { items: options.files.listTrash(rootIds) })
     return true
   }
@@ -280,8 +281,21 @@ export async function manageFiles(ctx: RouteCtx): Promise<boolean> {
   return false
 }
 
-/** 校验 principal 对 rootId 的授权并返回 root（原 ApiRouter.requireRoot，issue #3 搬移）。 */
+/**
+ * 校验 principal 对 rootId 的授权并返回 root（原 ApiRouter.requireRoot，issue #3 搬移）。
+ *
+ * 两个来源：已登记的根（走 `auth.requireRoot` 的逐根授权判据），以及
+ * 「授权全部路径」打开时才会被引用的**合成盘符根**（`all-paths:D`，不落 roots 表，
+ * 见 `all-paths.ts`）。合成根没有登记行，所以对它只能判授权位本身。
+ */
 export function requireRoot(ctx: RouteCtx, principal: Principal, rootId: string): StoredRoot {
+    const synthetic = syntheticRootFor(rootId)
+    if (synthetic !== undefined) {
+      if (!allowAllPathsFor(principal)) {
+        throw new ApiError(403, 'ROOT_FORBIDDEN', 'This device is not authorized for the requested root.')
+      }
+      return synthetic
+    }
     ctx.options.auth.requireRoot(principal, rootId)
     const root = ctx.options.database.getRoot(rootId)
     if (root === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'The authorized root does not exist.')
@@ -290,8 +304,7 @@ export function requireRoot(ctx: RouteCtx, principal: Principal, rootId: string)
 
 /** principal 可见的 root 列表（原 ApiRouter.authorizedRoots，issue #3 搬移）。 */
 export function authorizedRoots(ctx: RouteCtx, principal: Principal): StoredRoot[] {
-    const roots = ctx.options.database.listRoots()
-    return principal.rootIds === 'all' ? roots : roots.filter(root => principal.rootIds.has(root.id))
+    return rootsForPrincipal(ctx.options.database, principal)
   }
 
 /** 图片交接降级目录（原 ApiRouter.imageFallbackDir，issue #3 搬移）。 */

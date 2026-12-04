@@ -29,6 +29,8 @@ export async function deviceSelf(ctx: ApiRouteCtx): Promise<boolean> {
         ...(stored?.platform === undefined ? {} : { platform: stored.platform }),
         ...(stored?.model === undefined ? {} : { model: stored.model }),
         ...(stored?.nameSource === undefined ? {} : { nameSource: stored.nameSource }),
+        // 这台设备是否被「授权全部路径」（逐设备授权位，见 all-paths.ts）。
+        allowAllPaths: stored?.allowAllPaths === true,
       })
     }
     return true
@@ -146,10 +148,23 @@ export async function manageDevicesAndAccess(ctx: RouteCtx): Promise<boolean> {
     // 两者同时给时的顺序：**先校验全部入参，再改名，最后改权限**。改名是幂等的
     // 装饰性操作，改权限是「谁的权限被扩大了」的敏感操作；万一后者失败，留下一个
     // 已改的名字无害，反过来则是「权限已变但界面报错」。
-    const onlyRename = body.scopes === undefined && body.rootIds === undefined
-    if (onlyRename) {
-      if (body.name === undefined) {
-        throw new ApiError(400, 'BODY_INVALID', 'Either name or the scopes/rootIds pair is required.')
+    // 「授权全部路径」是第三种可改项：`allowAllPaths` 只给这一项也算一次完整请求
+    // （运维临时放开一台手机，不该被迫把整套根授权读出来再原样写回去）。
+    if (body.allowAllPaths !== undefined && typeof body.allowAllPaths !== 'boolean') {
+      throw new ApiError(400, 'BODY_INVALID', 'allowAllPaths must be a boolean.')
+    }
+    const allowAllPaths = body.allowAllPaths as boolean | undefined
+    const onlyAllowAllPaths = body.scopes === undefined && body.rootIds === undefined
+    if (onlyAllowAllPaths) {
+      if (body.name === undefined && allowAllPaths === undefined) {
+        throw new ApiError(400, 'BODY_INVALID', 'Either name, allowAllPaths, or the scopes/rootIds pair is required.')
+      }
+      if (typeof body.name === 'string') options.database.renameDevice(deviceId, body.name, { requestId })
+      if (allowAllPaths !== undefined) {
+        // 审计动作单独一条（`device.allow_all_paths`）：扩大可见范围是「谁的权限被
+        // 放开了」的主要事件，混进普通 `device.update` 里事后就翻不出来。
+        sendJson(res, 200, options.database.setDeviceAllowAllPaths(deviceId, allowAllPaths, { requestId }))
+        return true
       }
       sendJson(res, 200, options.database.renameDevice(deviceId, body.name as string, { requestId }))
       return true
@@ -157,7 +172,10 @@ export async function manageDevicesAndAccess(ctx: RouteCtx): Promise<boolean> {
     const scopes = validateScopes(body.scopes)
     const rootIds = validateStringArray(body.rootIds, 'rootIds')
     if (typeof body.name === 'string') options.database.renameDevice(deviceId, body.name, { requestId })
-    sendJson(res, 200, options.database.updateDevice(deviceId, scopes, rootIds, { requestId }))
+    sendJson(res, 200, options.database.updateDevice(deviceId, scopes, rootIds, {
+      requestId,
+      ...(allowAllPaths === undefined ? {} : { allowAllPaths }),
+    }))
     return true
   }
 

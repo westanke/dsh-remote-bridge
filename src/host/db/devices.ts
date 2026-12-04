@@ -18,6 +18,8 @@ export interface DeviceRow {
   platform: string | null
   model: string | null
   name_source: string | null
+  /** 迁移前的库没有这一列，读出来是 undefined。 */
+  allow_all_paths: number | null
 }
 
 export interface AuthenticatedDevice extends DeviceView {
@@ -73,6 +75,7 @@ export class DevicesTable {
       createdAt: row.created_at,
       ...(touchLastSeen ? { lastSeenAt: now } : row.last_seen_at === null ? {} : { lastSeenAt: row.last_seen_at }),
       ...identityFields(row),
+      allowAllPaths: row.allow_all_paths === 1,
     }
   }
 
@@ -174,6 +177,7 @@ export class DevicesTable {
       ...(row.last_seen_at === null ? {} : { lastSeenAt: row.last_seen_at }),
       ...(row.revoked_at === null ? {} : { revokedAt: row.revoked_at }),
       ...identityFields(row),
+      allowAllPaths: row.allow_all_paths === 1,
     }))
   }
 
@@ -242,7 +246,7 @@ export class DevicesTable {
     id: string,
     scopes: DeviceScope[],
     rootIds: string[],
-    options: { requestId?: string } = {},
+    options: { requestId?: string; allowAllPaths?: boolean } = {},
   ): DeviceView {
     assertScopes(scopes)
     for (const rootId of rootIds) {
@@ -255,7 +259,15 @@ export class DevicesTable {
       if (changed.changes === 0) throw new ApiError(404, 'DEVICE_NOT_FOUND', 'The active device does not exist.')
       this.db.prepare('DELETE FROM device_roots WHERE device_id = ?').run(id)
       this.grantRoots(id, rootIds)
-      this.audit('admin', 'loopback-admin', 'device.update', undefined, undefined, { deviceId: id, scopes, rootIds }, options.requestId)
+      // 「授权全部路径」是权限里最敏感的一项：**不给就保持原值**，
+      // 不能让一次「只调 scope」的调用顺手把它带回默认。
+      if (options.allowAllPaths !== undefined) this.writeAllowAllPaths(id, options.allowAllPaths)
+      this.audit('admin', 'loopback-admin', 'device.update', undefined, undefined, {
+        deviceId: id,
+        scopes,
+        rootIds,
+        ...(options.allowAllPaths === undefined ? {} : { allowAllPaths: options.allowAllPaths }),
+      }, options.requestId)
       this.db.exec('COMMIT')
     } catch (error) {
       this.db.exec('ROLLBACK')
@@ -265,6 +277,39 @@ export class DevicesTable {
     const device = this.listDevices().find(item => item.id === id)
     if (device === undefined) throw new ApiError(404, 'DEVICE_NOT_FOUND', 'The device does not exist.')
     return device
+  }
+
+  /**
+   * 单独改一台设备的「授权全部路径」。
+   *
+   * 为什么不并进 `updateDevice`：界面上它和 scope/根勾选在同一块编辑区，客户端会一起提交；
+   * 但**接口层面**它必须能单独改 —— 否则运维想临时放开一台手机，还得先把整套根授权
+   * 原样读出来再写回去，读改写之间的任何一次误操作都会顺手改掉别的权限。
+   *
+   * 审计动作刻意区别于 `device.update`：扩大可见范围是「谁的权限被放开了」的主要事件，
+   * 混进普通权限更新里，事后翻审计就看不出来了。
+   */
+  setDeviceAllowAllPaths(id: string, enabled: boolean, options: { requestId?: string } = {}): DeviceView {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      this.writeAllowAllPaths(id, enabled)
+      this.audit('admin', 'loopback-admin', 'device.allow_all_paths', undefined, undefined, { deviceId: id, enabled }, options.requestId)
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+    this.bumpRevision()
+    const device = this.listDevices().find(item => item.id === id)
+    if (device === undefined) throw new ApiError(404, 'DEVICE_NOT_FOUND', 'The device does not exist.')
+    return device
+  }
+
+  /** 写列本体（不带事务、不审计）：两个公开入口共用，避免两处写同一列的 SQL 漂移。 */
+  private writeAllowAllPaths(id: string, enabled: boolean): void {
+    const changed = this.db.prepare('UPDATE devices SET allow_all_paths = ? WHERE id = ? AND revoked_at IS NULL')
+      .run(enabled ? 1 : 0, id)
+    if (changed.changes === 0) throw new ApiError(404, 'DEVICE_NOT_FOUND', 'The active device does not exist.')
   }
 
   /**

@@ -280,6 +280,11 @@ const zh = {
   deviceRenameHint: '手动改过的名字不会被自动覆盖',
   deviceNameSaved: '设备名已保存',
   deviceDetectedName: '自动识别',
+  // 「授权全部路径」逐设备授权位（2026-12-04）
+  deviceAllowAllPaths: '授权全部路径',
+  deviceAllowAllPathsHint: '打开后这台设备不再按根目录过滤：整台机器的会话与文件都可见。只影响这一台，随时可关回去',
+  deviceAllowAllPathsConfirm: '给「{name}」打开「授权全部路径」？打开后这台手机能看到整台机器上的所有会话与文件，不再受根目录白名单限制。',
+  deviceAllowAllPathsOn: '全部路径',
   // 识图灯箱（UI-14）
   imageLoadFailed: '图片加载失败',
   prevImage: '上一张',
@@ -549,6 +554,11 @@ const en: Messages = {
   deviceRenameHint: 'A name you set is never overwritten automatically',
   deviceNameSaved: 'Device name saved',
   deviceDetectedName: 'Detected',
+  // Per-device "all paths" authorization (2026-12-04)
+  deviceAllowAllPaths: 'All paths',
+  deviceAllowAllPathsHint: 'When on, this device is no longer filtered by roots: every session and file on the machine is visible. Only this device is affected, and it can be turned off again at any time',
+  deviceAllowAllPathsConfirm: 'Give "{name}" access to all paths? The phone will then see every session and file on this machine, no longer limited to the root allowlist.',
+  deviceAllowAllPathsOn: 'All paths',
   // Image handoff lightbox (UI-14)
   imageLoadFailed: 'Image failed to load',
   prevImage: 'Previous image',

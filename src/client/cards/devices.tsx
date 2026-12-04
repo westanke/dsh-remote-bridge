@@ -84,6 +84,8 @@ function DeviceRow(props: { device: DeviceView }): JSX.Element {
   const [editing, setEditing] = useState(false)
   const [scopes, setScopes] = useState<DeviceScope[]>(props.device.scopes)
   const [rootIds, setRootIds] = useState<string[]>(props.device.rootIds)
+  // 「授权全部路径」：缺省当 false（老桥不下发这个字段，不给等于不给）。
+  const [allowAllPaths, setAllowAllPaths] = useState(props.device.allowAllPaths === true)
   const [name, setName] = useState(props.device.name)
   // 草稿态只在**没在编辑**时跟着服务端走（2026-12-04）。
   //
@@ -96,6 +98,7 @@ function DeviceRow(props: { device: DeviceView }): JSX.Element {
     if (editing) return
     setScopes(props.device.scopes)
     setRootIds(props.device.rootIds)
+    setAllowAllPaths(props.device.allowAllPaths === true)
     setName(props.device.name)
   }, [props.device, editing])
   const toggle = <T extends string>(list: T[], value: T): T[] => list.includes(value) ? list.filter(item => item !== value) : [...list, value]
@@ -114,7 +117,7 @@ function DeviceRow(props: { device: DeviceView }): JSX.Element {
     const rename = trimmed !== '' && trimmed !== props.device.name
     const renameCall = rename ? api.renameDevice(props.device.id, trimmed) : Promise.resolve()
     void renameCall
-      .then(() => api.updateDevice(props.device.id, scopes, rootIds))
+      .then(() => api.updateDevice(props.device.id, scopes, rootIds, allowAllPaths))
       .then(() => refresh())
       .then(() => {
         setEditing(false)
@@ -128,6 +131,7 @@ function DeviceRow(props: { device: DeviceView }): JSX.Element {
         {props.device.name}
         {props.device.revokedAt !== undefined && <span className="daw-pill">{t('revoked')}</span>}
         {autoNamed && <span className="daw-pill" title={t('deviceRenameHint')}>{t('deviceDetectedName')}</span>}
+        {props.device.allowAllPaths === true && <span className="daw-pill" title={t('deviceAllowAllPathsHint')}>{t('deviceAllowAllPathsOn')}</span>}
       </div>
       <div className="daw-list-meta">
         <span title={props.device.id}>{shortId}</span>
@@ -149,6 +153,21 @@ function DeviceRow(props: { device: DeviceView }): JSX.Element {
         </label>
         <div className="daw-scope-grid">{DEVICE_SCOPES.map(scope => <label className="daw-check" key={scope}><input type="checkbox" checked={scopes.includes(scope)} onChange={() => setScopes(current => toggle(current, scope))} />{scopeLabel(locale, scope)}</label>)}</div>
         <div className="daw-scope-grid">{roots.map(root => <label className="daw-check" key={root.id}><input type="checkbox" checked={rootIds.includes(root.id)} onChange={() => setRootIds(current => toggle(current, root.id))} />{root.label}</label>)}</div>
+        <label className="daw-check" title={t('deviceAllowAllPathsHint')}>
+          <input
+            type="checkbox"
+            checked={allowAllPaths}
+            // 打开是一次「不再按根过滤」的放开：确认一次再勾，取消（收窄）不需要确认。
+            onChange={() => {
+              if (allowAllPaths) {
+                setAllowAllPaths(false)
+                return
+              }
+              if (confirm(t('deviceAllowAllPathsConfirm', { name: props.device.name }))) setAllowAllPaths(true)
+            }}
+          />
+          {t('deviceAllowAllPaths')}
+        </label>
       </>}
     </div>
     {props.device.revokedAt === undefined && <div>

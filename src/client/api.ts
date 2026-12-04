@@ -269,10 +269,29 @@ export class WorkspaceApi {
     return this.manageJson('/config/text', { method: 'POST', body: JSON.stringify(draft) })
   }
 
-  async updateDevice(deviceId: string, scopes: DeviceScope[], rootIds: string[]): Promise<void> {
+  /**
+   * 改一台设备的 scope / 根授权，`allowAllPaths` 给了就一并改。
+   *
+   * 「授权全部路径」必须**显式**才提交：不给等于保持原值（服务端同口径），
+   * 免得一次只调 scope 的调用顺手把最敏感的那一位带回默认。
+   */
+  async updateDevice(
+    deviceId: string,
+    scopes: DeviceScope[],
+    rootIds: string[],
+    allowAllPaths?: boolean,
+  ): Promise<void> {
     await this.manageJson(`/devices/${encodeURIComponent(deviceId)}`, {
       method: 'PATCH',
-      body: JSON.stringify({ scopes, rootIds }),
+      body: JSON.stringify({ scopes, rootIds, ...(allowAllPaths === undefined ? {} : { allowAllPaths }) }),
+    })
+  }
+
+  /** 只改「授权全部路径」（服务端落审计 `device.allow_all_paths`）。 */
+  async setDeviceAllowAllPaths(deviceId: string, enabled: boolean): Promise<void> {
+    await this.manageJson(`/devices/${encodeURIComponent(deviceId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ allowAllPaths: enabled }),
     })
   }
 

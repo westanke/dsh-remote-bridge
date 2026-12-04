@@ -94,6 +94,14 @@ export function runMigrations(db: DatabaseSync): void {
   if (!hasDeviceColumn(db, 'name_source')) {
     db.exec('ALTER TABLE devices ADD COLUMN name_source TEXT')
   }
+  // `devices.allow_all_paths`：「授权全部路径」是**逐设备**的授权位（见 all-paths.ts）。
+  //
+  // 一台手机被放开，不该让另一台也跟着看到整台机器；撤销设备时这一位随行消失。
+  // 默认 0（关）：这是本仓第一条「一键取消白名单」的授权，必须显式打开、可追溯、
+  // 可立刻关回去。
+  if (!hasDeviceColumn(db, 'allow_all_paths')) {
+    db.exec('ALTER TABLE devices ADD COLUMN allow_all_paths INTEGER NOT NULL DEFAULT 0')
+  }
   // 去掉 `real_path` 上的 UNIQUE。
   //
   // 起因：用户要求内置的「DSH 工作区」根**不可删除**，但他自己先加的那条同目录根

@@ -139,7 +139,7 @@ describe('权限与根的边界（SECURITY.md §外部文件操作）', () => {
     const auth = new AuthService({} as never)
     const device = {
       kind: 'device' as const, id: 'd1', name: 'phone',
-      scopes: new Set(DEVICE_SCOPES), rootIds: new Set(['r1']),
+      scopes: new Set(DEVICE_SCOPES), rootIds: new Set(['r1']), allowAllPaths: false,
     }
     expect(() => auth.requireRoot(device, 'r1')).not.toThrow()
     expect(() => auth.requireRoot(device, 'r2')).toThrowError(/not authorized/)

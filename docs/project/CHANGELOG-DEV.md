@@ -1,6 +1,27 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · 「授权全部路径」改为逐设备授权位（2026-12-04）
+
+桥的默认模型是白名单：用户登记授权根、设备再逐根授权，文件与会话面都在这份交集里过滤。
+但 agent 常在根外干活（`D:\Programs\...` 这种），手机端于是既看不到那个会话、也点不开它
+产出的图。给一个显式的放开位比让用户去改根简单，**但它不能是全局开关**：一台手机被放开，
+不该让另一台也跟着看到整台机器。
+
+- 列与判据：新增 `devices.allow_all_paths`（默认 0），判据只有 `allowAllPathsFor(principal)`
+  —— 设备读认证那一刻的 principal 快照（admin 恒真，靠 `rootIds === 'all'`）。改它会让设备
+  版本号递增，已连着的 WS 在下一帧前重建 principal。
+- 合成根：打开后 `/api/v1/roots` 多出**盘符合成根**（Windows 每盘一条、POSIX 一条，
+  `all-paths:D` / `all-paths:root`，**不落 roots 表**）。文件与会话面不再按根过滤；越界与
+  符号链接校验不变；已登记的具体根仍按最长匹配优先，客户端拿到的 `rootId` 因此更具体。
+- 解析与授权分离：`rootsForResolution()` **永远**含合成根且不读授权位（它的结论按会话 id
+  缓存给所有设备复用），放不放行只由 `rootsForPrincipal()` / `allowAllPathsFor()` 判。
+- 入口：`PATCH /manage/devices/{id}` 的 `allowAllPaths`（可单独给、可合并；缺省保持原值）。
+  单独改落审计 `device.allow_all_paths`，随 scope/根一起改则进 `device.update` 载荷。
+- 面板：设备卡每台一行给出开关（打开前确认、打开状态常驻徽标）；`DeviceView.allowAllPaths`
+  可缺省（老桥不下发 = 关）。
+- 安全：`SECURITY.md` 新增六条可证伪断言，回归锚 `tests/all-paths.spec.ts`（8 用例）。
+
 ## 未发布 · 新增 `history-questions` 帧：只列每轮用户提问（2026-12-04）
 
 手机端「正文目录」只想每轮那句提问，历史里却只有整段事件流（助手正文、工具入参、

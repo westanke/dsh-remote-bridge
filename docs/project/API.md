@@ -284,6 +284,27 @@ curl "http://192.168.1.20:3090/api/v1/roots/resolve?path=%2Fmedia%2Fdata%2Fproje
 
 安全校验复用文件接口的同一套逻辑（逐段 `lstat`、拒绝路径中的符号链接），因此字符串前缀匹配的局限不会导致越权读取。拿到 `rootId` 与相对路径后，读取内容仍走上面的 `/roots/{rootId}/content`。
 
+### 「授权全部路径」（逐设备，2026-12-04）
+
+默认模型是白名单：用户登记授权根，设备再逐根授权，所有文件与会话面都在这份交集里过滤。
+**逐设备**的 `allowAllPaths` 位被打开时，那台设备不再按根过滤（换来的便利是 agent 在根外
+干活时手机也看得到那些会话与产物）。它是本仓第一条「一键取消白名单」的授权，所以三条纪律：
+
+- **默认关**，只能由回环管理员在「📱 手机设置」的设备卡里逐台打开（保存前确认）；
+- **只影响被点的那台手机**：判据是认证那一刻取下的 `principal.allowAllPaths` 快照，
+  改它会让设备版本号递增，已连着的 WS 在下一帧前重建 principal；
+- **可追溯、可立刻关回去**：单独改这一位落审计 `device.allow_all_paths`；随 scope/根
+  一起改则进 `device.update` 的载荷。撤销设备时这一位随行一起消失。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `PATCH` | `/manage/devices/{deviceId}` | 请求体可给 `{name?, scopes?, rootIds?, allowAllPaths?}`。只给 `allowAllPaths` 是合法请求（单独改授权位）；只给 `scopes`/`rootIds` 时**缺省的 `allowAllPaths` 保持原值**（不会被顺手带回默认）。响应是改后的 `DeviceView` |
+
+打开后 `/api/v1/roots` 会多出**合成盘符根**（Windows 每个存在的盘一条、POSIX 一条），
+id 形如 `all-paths:D` / `all-paths:root`。它们**不落 roots 表**、不能删不能改，
+`/roots/{id}/entries|content` 与 `/roots/resolve` 对它们照常可用（越界与符号链接校验不变）。
+已登记的具体根仍然**优先**：最长匹配先命中具体根，客户端拿到的 `rootId` 因此更具体。
+
 ## 创建 DSH 会话
 
 `GET /chat/workspaces` 返回当前设备授权根内、由 DSH WebUI 登记的工作区；它与插件文件管理的 `/roots` 是两个不同概念。响应只包含不透明 `workspaceId`、标题、所属 `rootId` 和根内相对路径，不返回服务器绝对路径。没有获准的 DSH 工作区时返回空列表，客户端不得拿文件根标签代替。

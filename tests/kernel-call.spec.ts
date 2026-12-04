@@ -57,7 +57,7 @@ function authorizerOf(granted: readonly DeviceScope[] = DEVICE_SCOPES): {
 
 /** 手机设备主体；放行与否由传入的假 authorizer 决定。 */
 function devicePrincipal(scopes: readonly DeviceScope[] = DEVICE_SCOPES): KernelPrincipal {
-  return { kind: 'device', id: 'device-1', name: 'Pixel', scopes: new Set(scopes), rootIds: new Set(['root-1']) }
+  return { kind: 'device', id: 'device-1', name: 'Pixel', scopes: new Set(scopes), rootIds: new Set(['root-1']), allowAllPaths: false }
 }
 
 /** 管理员主体：scope 全给。 */

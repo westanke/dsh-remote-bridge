@@ -15,6 +15,7 @@
  */
 import type { Principal } from '../shared/contracts.ts'
 import type { WorkspaceEvent } from '../shared/contracts.ts'
+import { allowAllPathsFor } from './all-paths.ts'
 import type { WorkspaceEventBus } from './event-bus.ts'
 import type { DshChatAdapter } from './chat-adapter.ts'
 import { channelAcceptsEvent, type MobileChannel } from './mobile-channel.ts'
@@ -55,7 +56,7 @@ export function makeEventAuthorizer(chat: DshChatAdapter): EventAuthorizer {
     if (event.type.startsWith('chat.') && !principal.scopes.has('chat.read')) return false
     const data = event.data ?? {}
     const rootId = typeof data.rootId === 'string' ? data.rootId : undefined
-    if (rootId !== undefined && principal.rootIds !== 'all' && !principal.rootIds.has(rootId)) return false
+    if (rootId !== undefined && principal.rootIds !== 'all' && !allowAllPathsFor(principal) && !principal.rootIds.has(rootId)) return false
     const sessionId = typeof data.sessionId === 'string' ? data.sessionId : undefined
     if (sessionId !== undefined) return chat.isSessionAuthorized(principal, sessionId)
     return rootId !== undefined || principal.kind === 'admin'

@@ -44,7 +44,8 @@ function device(scopes: readonly DeviceScope[] = ALL_SCOPES): Principal {
     name: 'phone',
     scopes: new Set<DeviceScope>(scopes),
     rootIds: new Set<string>(),
-  }
+  allowAllPaths: false,
+}
 }
 
 /** 内核那一侧记下来的东西。 */

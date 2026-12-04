@@ -27,6 +27,7 @@
  */
 
 import type { Principal } from '../../shared/contracts.ts'
+import { allowAllPathsFor } from '../all-paths.ts'
 import type { ChatSessionView, SessionModelsView } from '../chat-contracts.ts'
 
 /** 会话列表缓存窗口。比一次抽屉开合的间隔长，比「用户发现没刷新」短。 */
@@ -47,7 +48,10 @@ const sessions = new Map<string, Map<boolean, Entry<ChatSessionView[]>>>()
 const models = new Map<string, Entry<SessionModelsView>>()
 
 function principalKey(principal: Principal): string {
-  const roots = principal.rootIds === 'all' ? '*' : [...principal.rootIds].sort().join(',')
+  // 「授权全部路径」必须进键：授权位一关，同一台设备的可见根集合立刻变了，
+  // 键里不带这一位就会在 TTL 窗口内继续返回「全部根」那份结果。
+  const all = principal.rootIds === 'all' || allowAllPathsFor(principal)
+  const roots = all ? '*' : [...principal.rootIds].sort().join(',')
   return `${principal.kind}:${principal.id}:${roots}`
 }
 

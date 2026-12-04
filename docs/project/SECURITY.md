@@ -694,6 +694,34 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
     `fallback:'inline-base64'`，由客户端决定怎么改；桥不在服务端悄悄换协议。
     断言：同文件的回落用例。
 
+## 「授权全部路径」逐设备位（2026-12-04 起）
+
+白名单是这个仓的默认安全模型。逐设备的 `allowAllPaths` 是**唯一**能整份取消它的授权，
+因此可证伪的断言如下（回归锚 `tests/all-paths.spec.ts`）：
+
+1. **默认关**：授权位没开的设备，根列表、`/roots/resolve`、`/roots/{id}/content` 的行为与
+   没有这个功能时逐字相同（根外路径仍是 `PATH_OUTSIDE_ROOTS`）。
+   断言：`is off by default` / `rejects an outside path for a device without the bit`。
+2. **只对那一台生效**：同一个库里、同一条根外路径，开了位的设备解析得到、没开的设备仍是
+   404/403。断言：`serves an outside path to the authorized device, and only to it`。
+3. **越界校验不因放权而消失**：合成盘符根只放宽「哪些根算你的」，路径内部的 `..` 逃逸、
+   中间段符号链接仍被拒（走的还是 `resolveAuthorizedPath` 那套逐段 `lstat`）。
+   断言：`still refuses .. escapes through a synthetic root`。
+4. **授权位进缓存键**：可见性缓存（2s）与会话清单缓存（3s）的键都带这一位，关掉后不会在
+   TTL 窗口内继续返回「全部根」那份结果。
+5. **解析与授权分离**：`rootsForResolution()` 永远含合成根且不读授权位 —— 它的结论按会话 id
+   缓存给所有设备复用；按设备算会把答案钉死给先连上的那台。
+   断言：`lets the authorized device see a root it was never granted` 与
+   `is off by default` 的「合成根只进解析、不进列表」两条。
+6. **改它必留痕**：单独改这一位落审计 `device.allow_all_paths`；随 scope/根一起改时进
+   `device.update` 载荷；缺省不给时保持原值（不会被一次 scope 更新顺手带回默认）。
+   断言：`flips the bit through PATCH /manage/devices/:id and audits device.allow_all_paths` /
+   `keeps the bit when a scope update omits it`。
+
+已知残余风险（如实记录）：打开后那台设备能读整台机器上的文件与会话，等价于把白名单换成
+「用户自己知道自己在干什么」。所以它只能由**回环管理员**打开、只影响被点的那台、可立刻关回、
+留审计，且撤销设备时随行消失。
+
 ## 路径威胁
 
 wire path 拒绝绝对路径、盘符、UNC、反斜杠、空字节、空段、`.` 和 `..`。服务从已解析的真实根开始逐段 `lstat`；中间 symlink/junction 一律拒绝，末端链接不能读取内容，删除时只处理链接本身。

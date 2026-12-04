@@ -30,6 +30,7 @@ import { resolve as resolvePath } from 'node:path'
 import type { Principal } from '../shared/contracts.ts'
 import type { StoredRoot, WorkspaceDatabase } from './database.ts'
 import type { ClientFrame, SendFrame } from './ws-protocol.ts'
+import { allowAllPathsFor, rootById, rootsForPrincipal } from './all-paths.ts'
 import { matchAuthorizedRootResolved } from './root-resolver.ts'
 import { ApiError } from './errors.ts'
 import { parentWirePath } from './path-policy.ts'
@@ -158,7 +159,7 @@ export class FilesHandler {
     requestedPath: string,
   ): Promise<{ root: StoredRoot; relative: string }> {
     const allRoots = this.database.listRoots()
-    const roots = principal.rootIds === 'all' ? allRoots : allRoots.filter(root => principal.rootIds.has(root.id))
+    const roots = rootsForPrincipal(this.database, principal)
     const absolute = isHostAbsolutePath(requestedPath)
 
     if (rootIdHint !== undefined) {
@@ -208,7 +209,7 @@ export class FilesHandler {
         throw new ApiError(400, 'PATH_INVALID', 'path must be a nonempty relative path inside a root.')
       }
       const allRoots = this.database.listRoots()
-      const roots = principal.rootIds === 'all' ? allRoots : allRoots.filter(root => principal.rootIds.has(root.id))
+      const roots = rootsForPrincipal(this.database, principal)
 
       // 安全模型：只能在某个授权根内创建目录（不接受宿主绝对路径，避免越权落到根外）。
       // 叶子目标尚不存在，无法对它双侧 realpath，交 FileService.createEntry 内部
@@ -351,7 +352,7 @@ export class FilesHandler {
       }
       limit = Math.min(frame.limit, MAX_TRASH_LIST_LIMIT)
     }
-    const rootIds = principal.rootIds === 'all' ? undefined : new Set(principal.rootIds)
+    const rootIds = allowAllPathsFor(principal) ? undefined : new Set(principal.rootIds)
     const entries = this.files
       .listTrash(rootIds)
       .slice(0, limit)
@@ -387,10 +388,10 @@ export class FilesHandler {
     if (record === undefined) {
       throw new ApiError(404, 'TRASH_NOT_FOUND', 'The trash item does not exist.')
     }
-    if (principal.rootIds !== 'all' && !principal.rootIds.has(record.rootId)) {
+    if (principal.rootIds !== 'all' && !allowAllPathsFor(principal) && !principal.rootIds.has(record.rootId)) {
       throw new ApiError(403, 'ROOT_FORBIDDEN', 'This device is not authorized for the requested root.')
     }
-    const root = this.database.getRoot(record.rootId)
+    const root = rootById(this.database, record.rootId)
     if (root === undefined) {
       throw new ApiError(404, 'ROOT_NOT_FOUND', 'The root no longer exists.')
     }
@@ -416,7 +417,7 @@ export class FilesHandler {
    */
   private selectRoot(principal: Principal, hint: unknown): StoredRoot {
     const allRoots = this.database.listRoots()
-    const roots = principal.rootIds === 'all' ? allRoots : allRoots.filter(root => principal.rootIds.has(root.id))
+    const roots = rootsForPrincipal(this.database, principal)
     if (typeof hint === 'string' && hint !== '') {
       const selected = roots.find(root => root.id === hint)
       if (selected === undefined) {

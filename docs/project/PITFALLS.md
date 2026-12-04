@@ -1945,6 +1945,18 @@ ubuntu 与本机全绿。首个失败断言是 `expected [] to include 'sess-1'`
 
 ---
 
+
+### 授权位塞进解析：先解析、后授权，缓存里留下空结论
+
+`rootsForResolution()`（会话落在哪个根）**必须与授权位无关**：它的结论按会话 id 缓存给所有
+设备复用。曾经（host 级开关时代）解析跟着开关走，于是「先解析、后开开关」的会话带着
+`undefined` 的 rootId 留在缓存里，开了也看不见；反过来「开了又关」会把已缓存的结论钉死。
+
+**判据**：`rootsForResolution()` 永远含合成根、不读任何授权位；放不放行只由
+`allowAllPathsFor(principal)` 判（`rootsForPrincipal()`）。同一个洞还有一个性能面：
+合成根不落 `roots` 表，`sessionRootId` 若只用 `getRoot(cached) !== undefined` 判缓存有效，
+每次可见性判断都会重打一次内核 `sessions.list` —— 要把 `isAllPathsRootId(cached)` 一并认。
+
 ### 订阅不补推轮状态
 
 **症状**：手机端发完消息，正文都出来了，「思考中」胶囊一直不消失；

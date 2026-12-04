@@ -76,7 +76,7 @@ dsh-remote-bridge/
     image-handoff.ts            识图路径设置 + 只读图片路由
     cloudflared.ts              Cloudflare 隧道进程管理
     config-text.ts              DSH1: 配置文本编解码
-    path-policy.ts / root-resolver.ts / history-budget.ts / history-questions.ts / wire-json.ts / errors.ts / error-codes.ts
+    path-policy.ts / root-resolver.ts / all-paths.ts / history-budget.ts / history-questions.ts / wire-json.ts / errors.ts / error-codes.ts
     host-service-probe.ts       注入面探针（观测，不参与业务）
 ```
 
@@ -144,6 +144,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `error-codes.ts` | mobile WS `error` 帧错误码语义表：五组分组 + `retryable` 判定（`sendFrame` 出口统一注入，未知码不写字段） |
 | `path-policy.ts` | 相对路径校验（拒绝绝对路径/盘符/UNC/`..`/Windows 保留名） |
 | `root-resolver.ts` | 绝对路径 → 「属于哪个授权根 + 相对路径」（文件路径侧 `matchAuthorizedRoot*`；会话侧 `matchRoot`/`matchRootResolved`，取最长匹配 + realpath 归一） |
+| `all-paths.ts` | 「授权全部路径」逐设备授权位 + 合成盘符根（`all-paths:D`，不落 roots 表）；`rootsForResolution` 与 `rootsForPrincipal` 分工见文件头 |
 | `history-budget.ts` | 历史响应的字节预算与从最旧端裁剪（防手机端 OOM） |
 | `history-questions.ts` | 只列每轮用户提问的窄口（抽取判据 + 桥内翻页，配 `history-questions-v1`） |
 | `listener-config.ts` | 监听地址/端口归一化 |
@@ -346,6 +347,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/plugin-inventory.ts` | file | 插件清单与启停 |
 | `src/host/rate-limit.ts` | file | 固定窗口限流 |
 | `src/host/root-resolver.ts` | file | 绝对路径到授权根的解析：文件路径侧 `matchAuthorizedRoot`/`matchAuthorizedRootResolved`/`inspectResolvedPath` + **会话侧** `matchRoot`（取最长匹配）/`matchRootResolved`（realpath 归一 + 解析最深已存在祖先） |
+| `src/host/all-paths.ts` | file | 「授权全部路径」逐设备授权位（`devices.allow_all_paths`）与它派生的**合成盘符根**：`allowAllPathsFor(principal)`（唯一判据，设备看 principal 快照、admin 恒真）/`isAllPathsRootId`/`allPathsRoots`（Windows 每盘一条、POSIX 一条，30s 缓存）/`syntheticRootFor`（`all-paths:D` 不落 roots 表）/`rootById`/`rootsForResolution`（**永远**含合成根、与授权位无关，「路径属于哪个根」是设备无关的事实，按会话 id 缓存）/`rootsForPrincipal`（可见根的唯一来源，授权位开着时整份忽略设备根授权） |
 | `src/host/router.ts` | file | 唯一路由分派点（组合根：healthz / 配对兑换 / `/manage` 门 + routes 循环） |
 | `src/host/routes/` | dir | 路由按 capability 拆的模块（2026-10-31 自 router.ts 拆出，issue #3） |
 | `src/host/routes/chat.ts` | file | chat 域路由块：workspaces/presets/sessions/幂等回放/会话动作/schedules/speech |

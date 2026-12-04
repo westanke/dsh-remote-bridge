@@ -18,6 +18,7 @@ const DEVICE_WITH_WRITE: Principal = {
   name: 'phone',
   scopes: new Set<DeviceScope>(['settings.read', 'settings.write']),
   rootIds: new Set<string>(),
+allowAllPaths: false,
 }
 
 const DEVICE_READ_ONLY: Principal = {
@@ -26,6 +27,7 @@ const DEVICE_READ_ONLY: Principal = {
   name: 'phone-readonly',
   scopes: new Set<DeviceScope>(['settings.read']),
   rootIds: new Set<string>(),
+allowAllPaths: false,
 }
 
 const ADMIN: Principal = {

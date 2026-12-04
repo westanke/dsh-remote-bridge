@@ -11,6 +11,7 @@ import { ApiError } from '../errors.ts'
 import { randomUUID } from 'node:crypto'
 import type { Principal, WorkspaceEvent } from '../../shared/contracts.ts'
 import type { StoredRoot } from '../database.ts'
+import { allowAllPathsFor, isAllPathsRootId, rootById, rootsForPrincipal, rootsForResolution } from '../all-paths.ts'
 import { SESSION_VISIBILITY_CACHE_LIMIT, SESSION_VISIBILITY_TTL_MS, approvalRisk, isRecord, matchRootResolved, principalKey, unwrapDsh } from '../chat-contracts.ts'
 import type { ChatAdapterInternals, ChatSessionView, ChatWorkspaceView, DshWorkspaceSummary } from '../chat-contracts.ts'
 
@@ -44,7 +45,7 @@ export const accessMethods = {
     const now = Date.now()
     if (cached !== undefined && now - cached.visibleAt < SESSION_VISIBILITY_TTL_MS) return cached.visible
     const rootId = await this.sessionRootId(sessionId)
-    const allowed = rootId !== undefined && (principal.rootIds === 'all' || principal.rootIds.has(rootId))
+    const allowed = rootId !== undefined && (principal.rootIds === 'all' || allowAllPathsFor(principal) || principal.rootIds.has(rootId))
     this.rememberVisibility(key, allowed)
     return allowed
   },
@@ -172,23 +173,27 @@ export const accessMethods = {
   },
 
   requireAuthorizedRoot(this: ChatAdapterInternals, principal: Principal, rootId: string): StoredRoot {
-    if (principal.rootIds !== 'all' && !principal.rootIds.has(rootId)) {
+    if (principal.rootIds !== 'all' && !allowAllPathsFor(principal) && !principal.rootIds.has(rootId)) {
       throw new ApiError(403, 'ROOT_FORBIDDEN', 'This device is not authorized for the requested root.')
     }
-    const root = this.database.getRoot(rootId)
+    // 合成盘符根（`all-paths:D`）不落 roots 表，`getRoot` 必然查不到 —— 那不是
+    // 「根不存在」，而是它本来的样子；对它的放行判据只有上面那道授权位。
+    const root = rootById(this.database, rootId)
     if (root === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'The authorized root does not exist.')
     return root
   },
 
   authorizedRoots(this: ChatAdapterInternals, principal: Principal): StoredRoot[] {
-    const all = this.database.listRoots()
-    return principal.rootIds === 'all' ? all : all.filter(root => principal.rootIds.has(root.id))
+    return rootsForPrincipal(this.database, principal)
   },
 
   async sessionRootId(this: ChatAdapterInternals, sessionId: string): Promise<string | undefined> {
     const cached = this.sessionRootIds.get(sessionId)
     if (cached !== undefined) {
-      if (this.database.getRoot(cached) !== undefined) return cached
+      // 合成根（`all-paths:D`）不落 roots 表，`getRoot` 必然查不到 —— 那不是
+      // 「缓存过期」而是它本来的样子。不认这一点，热路径每次都要重打内核
+      // `sessions.list` 才能得到同一个答案。
+      if (this.database.getRoot(cached) !== undefined || isAllPathsRootId(cached)) return cached
       this.sessionRootIds.delete(sessionId)
     }
     const pending = this.sessionRootLookups.get(sessionId)
@@ -197,7 +202,9 @@ export const accessMethods = {
       const value = unwrapDsh(await this.api.sessions.list({ rpcId: randomUUID(), payload: {} }))
       const session = value.items.find(item => item.sessionId === sessionId)
       if (session?.cwd === undefined) return undefined
-      const match = await matchRootResolved(this.database.listRoots(), session.cwd)
+      // 解析用「全部根 + 合成根」：这条结论按会话 id 缓存、与 principal 无关，
+      // 若按设备算，先连上的那台手机就会把答案钉死给所有人（放不放行另判）。
+      const match = await matchRootResolved(rootsForResolution(this.database), session.cwd)
       if (match === undefined) return undefined
       this.sessionRootIds.set(sessionId, match.root.id)
       return match.root.id

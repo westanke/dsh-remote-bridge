@@ -617,6 +617,7 @@ export class MobileGatewayWsHandler {
       name: device.name,
       scopes: new Set(device.scopes),
       rootIds: new Set(device.rootIds),
+      allowAllPaths: device.allowAllPaths === true,
     }
 
     this.acceptSocket(webSocket, principal, req, {
@@ -954,11 +955,15 @@ export class MobileGatewayWsHandler {
     const current = state.principal
     const scopes = new Set(device.scopes)
     const rootIds = new Set(device.rootIds)
+    const allowAllPaths = device.allowAllPaths === true
     const unchanged = device.name === current.name
       && scopes.size === current.scopes.size
       && [...scopes].every(scope => current.scopes.has(scope))
       && rootIds.size === current.rootIds.size
       && [...rootIds].every(rootId => current.rootIds.has(rootId))
+      // 「授权全部路径」也在快照里：漏掉这一项的比较，改完授权位已连着的
+      // 那条 WS 会一直用旧快照，直到日志里出现「以为没变」。
+      && allowAllPaths === current.allowAllPaths
     if (!unchanged) {
       state.principal = {
         kind: 'device',
@@ -966,6 +971,7 @@ export class MobileGatewayWsHandler {
         name: device.name,
         scopes,
         rootIds,
+        allowAllPaths,
       }
     }
     return true

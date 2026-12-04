@@ -273,7 +273,7 @@ export class WorkspaceDatabase {
       // 设备集合变了 → 版本号 +1（广播缓存失效）。
       // 放在 COMMIT 之后：回滚时不该留下一个「以为变了」的版本号。
       this.devicesRevisionCounter += 1
-      const device: DeviceView = { id, name, scopes, rootIds, createdAt: now, nameSource }
+      const device: DeviceView = { id, name, scopes, rootIds, createdAt: now, nameSource, allowAllPaths: false }
       return { token, device }
     } catch (error) {
       this.db.exec('ROLLBACK')
@@ -330,9 +330,14 @@ export class WorkspaceDatabase {
     id: string,
     scopes: DeviceScope[],
     rootIds: string[],
-    options: { requestId?: string } = {},
+    options: { requestId?: string; allowAllPaths?: boolean } = {},
   ): DeviceView {
     return this.devices.updateDevice(id, scopes, rootIds, options)
+  }
+
+  /** 单独改一台设备的「授权全部路径」（审计动作 `device.allow_all_paths`）。 */
+  setDeviceAllowAllPaths(id: string, enabled: boolean, options: { requestId?: string } = {}): DeviceView {
+    return this.devices.setDeviceAllowAllPaths(id, enabled, options)
   }
 
   /** 撤销设备 = 直接删除设备行（审计先留痕再删，同事务）。 */

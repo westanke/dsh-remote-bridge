@@ -24,6 +24,7 @@ import { open as fsOpen, mkdir, rm, stat, type FileHandle } from 'node:fs/promis
 import { constants, createReadStream } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import type { Principal } from '../shared/contracts.ts'
+import { allowAllPathsFor, rootsForPrincipal } from './all-paths.ts'
 import type { StoredRoot, WorkspaceDatabase } from './database.ts'
 import type { ClientFrame, SendFrame } from './ws-protocol.ts'
 import {
@@ -399,7 +400,7 @@ export class FileTransferHandler {
     const rootId = session?.rootId
     if (rootId === undefined) throw Object.assign(new Error('session has no authorized root'), { code: 'session-not-found' })
     const allRoots = this.database.listRoots()
-    const roots = principal.rootIds === 'all' ? allRoots : allRoots.filter(root => principal.rootIds.has(root.id))
+    const roots = rootsForPrincipal(this.database, principal)
     const root = roots.find(item => item.id === rootId)
     if (root === undefined) throw Object.assign(new Error('authorized root missing'), { code: 'file-transfer-not-found' })
 
