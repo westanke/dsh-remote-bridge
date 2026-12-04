@@ -113,11 +113,6 @@ const zh = {
   // files.delete / settings.write 的最小权限。这是有意的最小权限默认，得说清楚，
   // 否则用户会以为「我勾了删除怎么没生效」。
   remoteAccess: '远程访问',
-  bindIp: '绑定 IP（IPv4/IPv6）',
-  bindPort: '端口',
-  saveListener: '保存监听设置',
-  disableToEditListener: '请先关闭远程访问，再修改绑定 IP 或端口。',
-  saveBeforeEnable: '请先保存监听设置，再启用远程访问。',
   addRootBeforeRemote: '至少添加一个授权根目录后，才可以启用远程访问并创建配对码。',
   disableRemote: '关闭远程访问',
   enablePairing: '启用并创建配对',
@@ -128,7 +123,8 @@ const zh = {
   candidateScopeWan: '外网 + 虚拟网',
   candidateScopeTun: '隧道 + IPv6',
   candidateScopeAll: '全部地址',
-  listenerMismatch: '实际监听 {actual}，与已配置的 {configured} 不一致 —— 通常是端口被占用后的回退；点「保存监听设置」可重试。',
+  disableToEditListener: '请先关闭远程访问，再修改监听设置。',
+  listenerMismatch: '实际监听 {actual}，与已配置的 {configured} 不一致 —— 通常是端口被占用后的回退。要改绑定地址或端口，先关闭远程访问再改插件配置。',
   // Cloudflare 隧道（公网连入兜底通道）
   tunnelTitle: 'Cloudflare 隧道（公网）',
   tunnelRunning: '隧道运行中',
@@ -166,8 +162,6 @@ const zh = {
   pluginsProblems: '{count} 项需要留意',
   pluginsCheckUpdates: '检查更新',
   pluginsChecking: '正在检查…',
-  pluginsOpenList: '打开插件列表',
-  pluginsOpenListUnavailable: '当前 DSH 版本还不支持直接跳转插件列表。',
   pluginsEnable: '启用',
   pluginsDisable: '停用',
   pluginsEnabled: '已启用',
@@ -265,7 +259,6 @@ const zh = {
   remoteDisabled: '远程访问已关闭',
   permissionsSaved: '权限已保存',
   deviceRevoked: '设备已吊销',
-  listenerSaved: '监听设置已保存',
   tunnelStarted: '云隧道已开启',
   // 停止成功的通知复用状态键 tunnelStopped（「隧道已停止」），不再另立同义键。
   // 审计列表（UI-12）
@@ -393,11 +386,6 @@ const en: Messages = {
   scopeGrantNoticeEmpty: 'No permission selected yet. Tick at least one, otherwise the pairing code will carry no scopes at all.',
   scopeGrantNoticeExisting: 'Changing this only affects new pairing codes. To change an already paired device, open Devices and use its Permissions button.',
   remoteAccess: 'Remote access',
-  bindIp: 'Bind IP (IPv4/IPv6)',
-  bindPort: 'Port',
-  saveListener: 'Save listener',
-  disableToEditListener: 'Disable remote access before changing the bind IP or port.',
-  saveBeforeEnable: 'Save the listener settings before enabling remote access.',
   addRootBeforeRemote: 'Add at least one authorized root before enabling remote access or creating a pairing code.',
   disableRemote: 'Disable remote access',
   enablePairing: 'Enable and create pairing',
@@ -408,7 +396,8 @@ const en: Messages = {
   candidateScopeWan: 'WAN + private net',
   candidateScopeTun: 'Tunnel + IPv6',
   candidateScopeAll: 'Every address',
-  listenerMismatch: 'Actually listening on {actual}, which differs from the configured {configured} — usually a fallback after the port was taken. Press "Save listener" to retry.',
+  disableToEditListener: 'Disable remote access before changing the listener settings.',
+  listenerMismatch: 'Actually listening on {actual}, which differs from the configured {configured} — usually a fallback after the port was taken. To change the bind address or port, disable remote access first and edit the plugin config.',
   // Cloudflare tunnel (public reachability fallback)
   tunnelTitle: 'Cloudflare tunnel (public)',
   tunnelRunning: 'Tunnel running',
@@ -444,8 +433,6 @@ const en: Messages = {
   pluginsProblems: '{count} need attention',
   pluginsCheckUpdates: 'Check for updates',
   pluginsChecking: 'Checking…',
-  pluginsOpenList: 'Open plugin list',
-  pluginsOpenListUnavailable: 'This DSH version cannot jump to the plugin list yet.',
   pluginsEnable: 'Enable',
   pluginsDisable: 'Disable',
   pluginsEnabled: 'enabled',
@@ -539,7 +526,6 @@ const en: Messages = {
   remoteDisabled: 'Remote access disabled',
   permissionsSaved: 'Permissions saved',
   deviceRevoked: 'Device revoked',
-  listenerSaved: 'Listener settings saved',
   tunnelStarted: 'Tunnel started',
   // Stop-success notice reuses the status key tunnelStopped; no second synonym key.
   // Audit list (UI-12)

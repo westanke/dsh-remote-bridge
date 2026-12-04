@@ -45,31 +45,8 @@ interface ClientScope extends ClientContext {
   }
 }
 
-/** `pluginNavigation` 里我们真正用到的部分；rc.2 只有 `openBundle`。 */
-interface PluginNavigationLike {
-  openList?: () => void
-  openBundle?: (packageName: string) => void
-}
-
 const DEFAULT_SECTION: PanelSection = DEFAULT_PANEL_SECTION
 const api = new WorkspaceApi('/dsh-workspace-api/api/v1', '/dsh-workspace-api/manage', undefined, true)
-
-/**
- * 打开 DSH 自己的插件主列表。
- *
- * **特性检测，不是版本判断**：`pluginNavigation.openList` 是 DSH 0.2.1-rc.3 才加的
- * （rc.2 只有 `openBundle`），而服务本身在更早的版本就有了。写死版本号会在
- * 自定义构建 / 未来版本上误判，直接看方法在不在更可靠。
- *
- * 返回 `false` 让调用方知道「这次没跳成」，卡片据此给出提示 —— 静默失败是最糟的
- * 交互，用户会以为按钮坏了。
- */
-function openPluginList(ctx: ClientContext): boolean {
-  const navigation = ctx.get?.('pluginNavigation', false) as PluginNavigationLike | undefined
-  if (typeof navigation?.openList !== 'function') return false
-  navigation.openList()
-  return true
-}
 
 export const inject = ['slots', 'uiConversation']
 
@@ -169,12 +146,9 @@ function makeSettingsSection(ctx: ClientContext): (props: any) => JSX.Element | 
   return function SettingsSection(): JSX.Element {
     const { t } = useWorkspaceI18n()
     const [section, setSection] = useState<PanelSection>(DEFAULT_SECTION)
-    // 每次点击都现读服务，而不是在 `apply` 时把函数抓下来：`pluginNavigation` 由另一个插件
-    // 提供，可能比桥晚就绪；抓早了会拿到 undefined 并一直用那个 undefined。
-    const openList = useCallback(() => openPluginList(ctx), [ctx])
     return <div className="daw-settings-section">
       <p className="daw-list-meta">{t('phoneSettingsHint')}</p>
-      <PhoneSettingsBody api={api} section={section} onSection={setSection} onOpenPluginList={openList} />
+      <PhoneSettingsBody api={api} section={section} onSection={setSection} />
     </div>
   }
 }

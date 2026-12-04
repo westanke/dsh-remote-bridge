@@ -71,8 +71,6 @@ export function RemoteCard(props: { open: boolean; onToggle(): void }): JSX.Elem
 
   // 监听器草稿与配对码属于这一张卡：它们不需要跨卡共享，提上 context 只会让
   // 「这张卡正在编辑什么」泄漏到全局（判据见 cards/context.ts）。
-  const [listenerHost, setListenerHost] = useState('0.0.0.0')
-  const [listenerPort, setListenerPort] = useState('3090')
   const [pairing, setPairing] = useState<{ code: string; expiresAt?: number; urls?: string[] }>()
   // 地址范围（issue #3）：与 `/tunnel [lan|wan|tun|all]` 同一套口径。默认 all ——
   // 与 2.18.0 之前的行为一致，老用户不该因为升级而少拿到地址。
@@ -85,14 +83,6 @@ export function RemoteCard(props: { open: boolean; onToggle(): void }): JSX.Elem
     const timer = window.setInterval(() => setNow(Date.now()), 30000)
     return () => window.clearInterval(timer)
   }, [])
-
-  // 监听器表单跟着服务端配置走：status 一到就把输入框对齐到「已配置」的值，
-  // 否则用户看到的是写死的 0.0.0.0:3090，与实际监听地址不一致。
-  useEffect(() => {
-    if (status === undefined) return
-    setListenerHost(status.configuredHost)
-    setListenerPort(String(status.configuredPort))
-  }, [status?.configuredHost, status?.configuredPort])
 
   // 「启用远程访问」时授予的权限 —— **由用户在这里勾选**。
   //
@@ -124,12 +114,6 @@ export function RemoteCard(props: { open: boolean; onToggle(): void }): JSX.Elem
   // 实际监听与已配置不一致（端口被占用回退、或配置写进去了但重绑失败）。
   // 只在这一态提示；其余时候把两行常驻展示等于重复用户已知的信息。
   const listenerMismatch = status !== undefined && (status.host !== status.configuredHost || status.port !== status.configuredPort)
-  const parsedListenerPort = Number(listenerPort)
-  const listenerPortValid = Number.isInteger(parsedListenerPort) && parsedListenerPort >= 1 && parsedListenerPort <= 65535
-  const listenerDirty = status !== undefined && (
-    listenerHost.trim() !== status.configuredHost || parsedListenerPort !== status.configuredPort
-  )
-
   // 操作轮询：`configureListener` / `enableRemote` / `disableRemote` 三个写操作都不直接回
   // 最终状态，只回一个 operation id，真正结果要靠轮询拿。
   //
@@ -163,25 +147,12 @@ export function RemoteCard(props: { open: boolean; onToggle(): void }): JSX.Elem
     onToggle={props.onToggle}
   >
     {roots.length === 0 && !managementLocked && <div className="daw-warning">{t('addRootBeforeRemote')}</div>}
-    <div className="daw-listener-form">
-      <label className="daw-field"><span>{t('bindIp')}</span><input className="daw-input" value={listenerHost} disabled={status?.remoteEnabled || managementLocked} spellCheck={false} placeholder="0.0.0.0 / ::" onChange={event => setListenerHost(event.target.value)} /></label>
-      <label className="daw-field"><span>{t('bindPort')}</span><input className="daw-input" type="number" min={1} max={65535} inputMode="numeric" value={listenerPort} disabled={status?.remoteEnabled || managementLocked} onChange={event => setListenerPort(event.target.value)} /></label>
-      <button className="daw-command" disabled={managementLocked || status?.remoteEnabled || listenerHost.trim() === '' || !listenerPortValid || !listenerDirty} onClick={() => {
-        setError(undefined)
-        void api.configureListener(listenerHost.trim(), parsedListenerPort)
-          .then(result => poll(result.id))
-          .then(() => { notify('listenerSaved'); return refresh() })
-          .catch(setError)
-      }}>{t('saveListener')}</button>
-    </div>
     {/* 实际监听与已配置不一致才算异常（端口被占用后回退到回环是真实发生过的）：
         常态下把「已配置 / 实际」两行常驻念一遍，是把已知信息重复两次。 */}
     {listenerMismatch && <div className="daw-warning">{t('listenerMismatch', {
       configured: formatEndpoint(status!.configuredHost, status!.configuredPort),
       actual: formatEndpoint(status!.host, status!.port),
     })}</div>}
-    {status?.remoteEnabled && <div className="daw-list-meta daw-listener-hint">{t('disableToEditListener')}</div>}
-    {!status?.remoteEnabled && listenerDirty && <div className="daw-list-meta daw-listener-hint">{t('saveBeforeEnable')}</div>}
     <fieldset disabled={managementLocked} style={{ border: 'none', margin: 0, padding: 0 }}>
       <div className="daw-scope-grid">{DEVICE_SCOPES.map(scope => <label className="daw-check" key={scope}><input type="checkbox" checked={grantedScopes.includes(scope)} onChange={() => toggleScope(scope)} /> {scopeLabel(locale, scope)}</label>)}</div>
     </fieldset>
@@ -209,7 +180,7 @@ export function RemoteCard(props: { open: boolean; onToggle(): void }): JSX.Elem
           .then(() => { notify('remoteDisabled'); return refresh() })
           .catch(setError)
       }}>{t('disableRemote')}</button>
-      : <button className="daw-command primary" disabled={managementLocked || roots.length === 0 || listenerDirty || !listenerPortValid || listenerHost.trim() === '' || grantedScopes.length === 0} onClick={() => {
+      : <button className="daw-command primary" disabled={managementLocked || roots.length === 0 || grantedScopes.length === 0} onClick={() => {
         setError(undefined)
         void api.enableRemote(roots.map(root => root.id), grantedScopes, candidateScope).then(result => poll(result.id)).catch(setError)
       }}>{t('enablePairing')}</button>}

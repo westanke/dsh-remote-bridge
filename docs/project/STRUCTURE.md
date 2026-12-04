@@ -154,13 +154,13 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `host-service-probe.ts` | 注入面探针：记录哪些 host service 真的注入了（**只在 apply 期间采样**） |
 | `dsh-go-panel.ts` | dsh-Go 原生界面（v2.15.0）：只读「接入」面板 + 状态条，读 `server.status` / `CloudflaredTunnelManager.publicState` / `database.listDevices`；挂载点只有 `index.ts`，与设备协议面无交叉 |
 
-### 3.2 `src/client/` —— DSH WebUI 浏览器半边（9 个文件 + `cards/` 下的 11 个卡片文件）
+### 3.2 `src/client/` —— DSH WebUI 浏览器半边（9 个文件 + `cards/` 下的 10 个卡片文件）
 
 | 文件 | 职责 |
 | --- | --- |
 | `index.tsx` | 客户端插件入口：向 `settings.section` 等 slot 注册组件 |
-| `workspace.tsx` | 「📱 手机设置」面板**外壳**：分区常量（`ADMIN_TABS` 5 张 / `ADVANCED_TABS` 3 张）、共享状态（refresh / 隧道 / 通知）、`CardsProvider` 接线。每张卡的内容在 `cards/*.tsx` |
-| `cards/*.tsx` | 每张设置卡一个文件（11 个）。`context.ts` 是共享层，`shell.tsx` 是卡片外壳，`shared.tsx` 是跨卡小部件；其余 8 个各是一张卡 |
+| `workspace.tsx` | 「📱 手机设置」面板**外壳**：分区常量（`ADMIN_TABS` 4 张 / `ADVANCED_TABS` 2 张）、共享状态（refresh / 隧道 / 通知）、`CardsProvider` 接线。每张卡的内容在 `cards/*.tsx` |
+| `cards/*.tsx` | 每张设置卡一个文件（10 个）。`context.ts` 是共享层，`shell.tsx` 是卡片外壳，`shared.tsx` 是跨卡小部件；其余 7 个各是一张卡 |
 | `plugins.tsx` | 插件清单的右侧栏形态：`SidebarRightTabDefinition` + guide 卡片（rc.3 起可 pin），body 复用 `/settings/plugins` |
 | `handoff.tsx` | 图片交接消息 → 真图片（只认用户消息里的行首标记，挂在 `conversation.chat.turnTail` 座位） |
 | `i18n.tsx` | 双语文案与语言 store（`zh-CN` / `en`），跨 slot 同步 |
@@ -417,11 +417,10 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/client/cards/shell.tsx` | file | 折叠卡片外壳 SettingsCard / AdvancedGroup / tabIcon / tabLabelKey / tabDescKey |
 | `src/client/cards/shared.tsx` | file | 跨卡复用的小部件与纯函数（CopyButton / formatBytes / messageOf / apiErrorKey 等） |
 | `src/client/cards/roots.tsx` | file | 根目录卡（高级设置组首位；没有它远程与隧道都被锁死） |
-| `src/client/cards/remote.tsx` | file | 远程访问卡（绑定 IP/端口、配对码、权限勾选、操作轮询 poll） |
+| `src/client/cards/remote.tsx` | file | 远程访问卡（配对码、权限勾选、操作轮询 poll）；绑定 IP/端口表单 2026-12-04 起不上屏，实际监听从 `status` 读 |
 | `src/client/cards/tunnel.tsx` | file | 外网隧道卡（Cloudflare 快速隧道的开关与进度） |
 | `src/client/cards/devices.tsx` | file | 设备卡（已配对手机、权限与吊销、DeviceRow；草稿态非编辑时跟随服务端值） |
 | `src/client/cards/image.tsx` | file | 识图卡（图片落盘目录名，展开才拉取）；只放可改的那一栏，出厂默认 `.dsh-images` 与兜底目录这两条只读栏 2026-12-04 起不上屏 |
-| `src/client/cards/plugins.tsx` | file | 插件卡（profile 插件清单、启停、检查更新） |
 | `src/client/cards/app-download.tsx` | file | App 下载卡（dsh-Chat × 双站二维码与地址） |
 | `src/shared/` | dir | 双端共享契约与版本 |
 | `src/shared/contracts.ts` | file | 共享契约类型 |

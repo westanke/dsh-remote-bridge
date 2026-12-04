@@ -36,7 +36,7 @@
 - **定位**：把 DSH 内核的私有 remote 协议翻译成**两个对外协议面** —— `/ws/mobile` 的双向帧
   （**新能力的唯一落点**，WS 优先）与版本化 REST `/api/v1`（**老协议，逐步下线**，只服务已发布客户端）；
   同时在 DSH WebUI 设置里提供「📱 手机设置」面板（**只做设置**：主列表 5 张卡 +
-  默认收起的「高级设置」组 3 张，见 `docs/project/STRUCTURE.md` 的 `client/cards/` 一节）。
+  默认收起的「高级设置」组 2 张，见 `docs/project/STRUCTURE.md` 的 `client/cards/` 一节）。
 - **上游**：`Hakunm/dsh-workspace` v1.0.0（AGPL-3.0），本仓库是它的延续与改名
   （`dsh-workspace` → `dsh-remote-bridge`）。
 - **与谁配**：当前唯一在更新的客户端是 `dsh-Chat`。历史 Android 客户端 `dsh-companion`

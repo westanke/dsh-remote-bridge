@@ -9,7 +9,6 @@ import { AppDownloadCard } from './cards/app-download.tsx'
 import { CardsProvider, type CardTab } from './cards/context.ts'
 import { DevicesCard } from './cards/devices.tsx'
 import { ImageCard } from './cards/image.tsx'
-import { PluginsCard } from './cards/plugins.tsx'
 import { RemoteCard } from './cards/remote.tsx'
 import { RootsCard } from './cards/roots.tsx'
 import { delay, messageOf } from './cards/shared.tsx'
@@ -19,7 +18,7 @@ import { LanguageToggle, type MessageKey, scopeLabel, useWorkspaceI18n } from '.
 import { installWorkspaceStyles } from './styles.ts'
 import { PLUGIN_VERSION } from '../shared/version.ts'
 
-export type AdminTab = 'roots' | 'remote' | 'tunnel' | 'devices' | 'image' | 'plugins' | 'app-download'
+export type AdminTab = 'roots' | 'remote' | 'tunnel' | 'devices' | 'image' | 'app-download'
 export type PanelSection = AdminTab
 
 /**
@@ -44,7 +43,7 @@ export const ADMIN_TABS: readonly AdminTab[] = ['remote', 'tunnel', 'devices', '
  * `roots` 排第一位：它是所有远程能力的**前置**（没有授权根目录，启用远程访问与创建隧道
  * 都会被 `roots.length === 0` 锁死）。放在组首，用户一展开就先看到它。
  */
-export const ADVANCED_TABS: readonly AdminTab[] = ['roots', 'image', 'plugins']
+export const ADVANCED_TABS: readonly AdminTab[] = ['roots', 'image']
 
 /**
  * 进设置页时先展开哪一张。
@@ -72,7 +71,6 @@ const TAB_DESC_KEYS: Record<AdminTab, MessageKey> = {
   tunnel: 'tunnelTabDesc',
   devices: 'devicesTabDesc',
   image: 'imageTabDesc',
-  plugins: 'pluginsTabDesc',
   'app-download': 'appDownloadTabDesc',
 }
 
@@ -114,16 +112,8 @@ export function PhoneSettingsBody(props: {
   api: WorkspaceApi
   section: PanelSection
   onSection(section: PanelSection): void
-  /**
-   * 打开 DSH 自己的插件主列表（`pluginNavigation.openList`）。
-   *
-   * 由 `index.tsx` 从 cordis 服务上取，因为服务只能在 `apply(ctx)` 里拿到，而这里是纯组件。
-   * 返回 `false` 表示当前 DSH 版本没有这个方法（rc.2 只有 `openBundle`），
-   * 卡片据此提示「这个版本还不支持」，而不是静默失败。
-   */
-  onOpenPluginList?: (() => boolean) | undefined
 }): JSX.Element {
-  return <AdminPanel api={props.api} initialOpen={props.section} onOpenPluginList={props.onOpenPluginList} />
+  return <AdminPanel api={props.api} initialOpen={props.section} />
 }
 
 /**
@@ -139,7 +129,6 @@ export function PhoneSettingsBody(props: {
 export function AdminPanel(props: {
   api: WorkspaceApi
   initialOpen: AdminTab
-  onOpenPluginList?: (() => boolean) | undefined
 }): JSX.Element {
   const { locale, t } = useWorkspaceI18n()
   const [status, setStatus] = useState<Awaited<ReturnType<WorkspaceApi['status']>>>()
@@ -459,11 +448,6 @@ export function AdminPanel(props: {
       <AdvancedGroup open={advancedOpen} onToggle={() => setAdvancedOpen(v => !v)}>
         <RootsCard open={isOpen('roots')} onToggle={() => toggleCard('roots')} />
         <ImageCard open={isOpen('image')} onToggle={() => toggleCard('image')} />
-        <PluginsCard
-          open={isOpen('plugins')}
-          onToggle={() => toggleCard('plugins')}
-          onOpenPluginList={props.onOpenPluginList}
-        />
       </AdvancedGroup>
     </main>
   </CardsProvider>
