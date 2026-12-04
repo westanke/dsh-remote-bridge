@@ -14,7 +14,7 @@
  * 名字比「权限已变但界面报错」好。
  */
 import { Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import type { DeviceScope, DeviceView } from '../../shared/contracts.ts'
 import { DEVICE_SCOPES } from '../../shared/contracts.ts'
@@ -85,6 +85,19 @@ function DeviceRow(props: { device: DeviceView }): JSX.Element {
   const [scopes, setScopes] = useState<DeviceScope[]>(props.device.scopes)
   const [rootIds, setRootIds] = useState<string[]>(props.device.rootIds)
   const [name, setName] = useState(props.device.name)
+  // 草稿态只在**没在编辑**时跟着服务端走（2026-12-04）。
+  //
+  // 上面几行 `useState(props.device.…)` 只在挂载那一次读 props，之后面板再刷新（`API_DELAY_MS`
+  // 一轮、或别的卡改了这台设备）都不会重读 —— 组件的 key 是 `device.id`，设备对象换新也不重挂载。
+  // 症状就是「服务端已经是这个值，界面还停在旧值，重启宿主才对上」：真机上被当成保存失败报过一次。
+  // 编辑中必须跳过，否则一轮轮询就能把用户正在改的勾选/名字冲掉；`saveAll()` 的顺序刚好成立
+  // （先 `refresh()` 拿新 props，此时 `editing` 还是 true 被跳过，随后 `setEditing(false)` 触发同步）。
+  useEffect(() => {
+    if (editing) return
+    setScopes(props.device.scopes)
+    setRootIds(props.device.rootIds)
+    setName(props.device.name)
+  }, [props.device, editing])
   const toggle = <T extends string>(list: T[], value: T): T[] => list.includes(value) ? list.filter(item => item !== value) : [...list, value]
   // 完整 uuid 是一行噪声：列表里只露「前8…后4」，hover/读屏仍可拿到全量（title/aria-label）。
   const shortId = props.device.id.length > 14

@@ -1969,3 +1969,45 @@ ubuntu 与本机全绿。首个失败断言是 `expected [] to include 'sess-1'`
 
 **回归**：`tests/mobile-ws.spec.ts` › `subscribe narrows the event stream to one session…`
 （订阅可见会话得到一条 `running:false`；订阅不可见会话一条都不推）。
+
+### 重注册槽位换文案：整节重复
+
+**症状**：设置页里「📱 手机设置」**整节出现两次**（同一份面板并排两份，设备卡、根目录卡各
+两套），全站语言切过一次之后才会出现。报错没有、控制台干净、`/manage/status` 返回的数据也
+只有一台设备一份根列表。
+
+**为什么**：那一节曾经订阅语言变化，在每次切换时 `dispose()` 再 `register()`，只为让宿主重读
+`label`。**注销成不成功由宿主决定**：旧条目没被摘掉时，`settings.section` 里就留下两条 id
+相同的记录，宿主按数组渲染 → 两份。重注册还带来第二个副作用：两份面板各自持有 `status`
+快照，其中一份永远停在切换那一刻，于是「面板上的勾选和数据库不一致」也会被误判成保存失败。
+
+**正确做法**：槽位**只登记一次**，`label` 交 thunk。DSH 客户端契约里 `label`/`title` 允许是
+函数，且**每次使用重读**（`tests/plugins-tab.spec.ts` 有一条断言专门钉这件事）。代价最多是
+「宿主若把 label 缓存成字符串，标题要等下次重渲染才换语言」——标题滞后远好过整节重复。
+
+**怎么验**：`tests/settings-section.spec.ts` 用假宿主数 `slots.register` 的**调用次数**：
+`apply()` 后恰好 1 次、切两次语言仍是 1 次（旧实现数到 3），同时断言 `label` 是函数且现取
+当前语言。给这类用例装 `globalThis.document` 最小壳即可 —— vitest 没配 jsdom。
+
+> 数「当前还活着的条目」是不够的：尽职的宿主会把旧条目清掉（数量不变），不尽职的宿主才会
+> 留下重复条目（数量变多）。我们验证不了宿主的注销语义，所以只能钉更上游的那条：
+> **切语言不许再叫一次 `register()`**。
+
+### 草稿态只读一次 props：界面停在旧值
+
+**症状**：设备卡里改了勾选、点了保存，服务端数据确实变了（`/manage/status` 看得到），
+**界面还是未勾**，要重启宿主才对上。真机上被当成「保存失败」报过一次。
+
+**为什么**：`DeviceRow` 用 `useState(props.device.…)` 起草稿态 —— 那只在**挂载那一次**读
+props。之后面板再刷新（定时轮询、或别的卡改了这台设备）都不会重读：组件的 key 是
+`device.id`，设备对象换新也不会重挂载。
+
+**正确做法**：草稿态在**非编辑态**跟随 props 同步；**编辑态必须跳过**，否则一轮轮询就能把
+用户正在改的勾选/名字冲掉。`saveAll()` 的顺序刚好成立：先 `refresh()` 拿新 props（此时
+`editing` 还是 true，被跳过），随后 `setEditing(false)` 触发同步。
+
+**怎么验**：`tests/settings-section.spec.ts` 的「设备行跟随服务端值」一节读源码钉住这段结构
+（vitest 没配 jsdom，渲染 React 组件要整套 DOM 壳）：必须有一段带
+`[props.device, editing]` 依赖的 `useEffect`，里面先 `if (editing) return`，
+再逐个 `setScopes(props.device.scopes)` / `setRootIds(props.device.rootIds)` /
+`setName(props.device.name)`。

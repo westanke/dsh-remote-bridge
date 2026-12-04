@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { WorkspaceApi } from './api.ts'
 import { HandoffTurnTail, handoffDefinition } from './handoff.tsx'
-import { getWorkspaceLocale, subscribeWorkspaceLocale, translate, useWorkspaceI18n, type MessageKey } from './i18n.tsx'
+import { getWorkspaceLocale, translate, useWorkspaceI18n } from './i18n.tsx'
 import { PLUGINS_TAB_ID, PluginsTabTitle, makePluginsTabBody, pluginsTabDefinition } from './plugins.tsx'
 import { installWorkspaceStyles } from './styles.ts'
 import { DEFAULT_PANEL_SECTION, PhoneSettingsBody, type PanelSection } from './workspace.tsx'
@@ -98,9 +98,23 @@ export function apply(ctx: ClientContext): void {
   // `order: 2` places it immediately below 手机访问. `conversation.view` (the in-chat file tab)
   // stays unregistered; this bundle has no standalone page — the whole panel renders inline here
   // (PhoneSettingsBody), and its language toggle lives in the panel's own top bar.
-  ctx.effect(() => localizedSlot(ctx, 'settings.section', {
-    name: 'settings.section', id: 'dsh-remote-bridge', order: 2,
-  }, makeSettingsSection(ctx), 'phoneSettings'), 'dsh remote bridge settings section')
+  //
+  // **只注册一次，不随语言重注册。** 旧实现（v2.1.0 起）为了「让宿主重读 label」，
+  // 在语言切换时先注销再注册一遍。真机 2026-12-04 的症状是**整节出现两次**（设备卡
+  // 与根目录卡各出现两套）：宿主那边的旧条目没有跟着 dispose 一起消失，新条目又登记
+  // 了一次，于是槽位里躺着两条 id 相同、内容相同的记录。注销成不成功由宿主管，我们
+  // 没法验证也没法补偿 —— 那就别走这条路。
+  //
+  // 现在 `label` 直接交一个函数：宿主渲染时现取当前语言（这也是 label 允许是函数的原因），
+  // 语言切换只需要组件重渲染，不需要重新注册。代价：宿主若把 label 缓存成字符串，切换
+  // 语言后这一节的**标题**要等下次重渲染才更新 —— 面板内部文字仍即时切换。标题滞后
+  // 远好过整节重复。
+  ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section',
+    id: 'dsh-remote-bridge',
+    order: 2,
+    label: () => translate(getWorkspaceLocale(), 'phoneSettings'),
+  }, makeSettingsSection(ctx))), 'dsh remote bridge settings section')
 
   registerPluginsTab(ctx)
 }
@@ -165,31 +179,3 @@ function makeSettingsSection(ctx: ClientContext): (props: any) => JSX.Element | 
   }
 }
 
-
-
-
-function localizedSlot(
-  ctx: ClientContext,
-  name: string,
-  options: Record<string, unknown>,
-  component: (props: any) => JSX.Element | null,
-  labelKey: MessageKey,
-): () => void {
-  return ctx.slots.inject(name, () => {
-    // Re-register on locale change so the host re-reads `label`; a slot registered once keeps whatever
-    // locale happened to be active at registration time otherwise.
-    const register = (): (() => void) => ctx.slots.register({
-      ...options,
-      label: () => translate(getWorkspaceLocale(), labelKey),
-    }, component)
-    let dispose = register()
-    const unsubscribe = subscribeWorkspaceLocale(() => {
-      dispose()
-      dispose = register()
-    })
-    return () => {
-      unsubscribe()
-      dispose()
-    }
-  })
-}
