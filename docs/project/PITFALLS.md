@@ -1946,6 +1946,25 @@ ubuntu 与本机全绿。首个失败断言是 `expected [] to include 'sess-1'`
 ---
 
 
+### 整份会话列表：没有单飞就把宿主自己压死
+
+`session/list` 在内核侧是 **O(会话数)** 的全量枚举（每个会话读一次 generation header、
+解压日志首帧；本机 1433 个会话 / 609 MB，热缓存 ~100 ms，冷盘更久）。桥里有十几处入口在
+问「这个会话可见吗」，`requireSession()` **几乎每个 API 调用都经过它** —— 只要那一处不走
+缓存、缓存又不做单飞，一次连点或一轮事件就把同一份列表打成十几路并发内核调用，宿主被自己
+的请求压到答不完。真机症状：`请求失败：The host did not answer sessions.list within 20000ms`
+（20 s 是 `dsh-0.2-bridge.ts` 给 `sessions.list` 的放宽上限，不是内核报的错）。
+
+三条一起才成立，缺一条就会复发：
+1. **单飞**：同键第二路复用第一路的 promise（`chat/session-cache.ts` 的 `inflight`）。
+2. **失败退上一份**：内核慢一拍不等于「没有答案」，10 分钟内的旧列表比整片报错更接近真相；
+   没有旧值时必须照旧抛错 —— **不许凭空返回空列表**，那会把「有会话」变成「没有会话」。
+3. **热路径必须带 `cached: true`**：`requireSession()` / `pushSessionStatus()` / 文件帧的
+   会话→根解析。`tests/session-cache.spec.ts` 读源码文本钉住这一条（删掉就会红）。
+
+治本在内核侧：给 `session/list` 加 header 摘要缓存并按 generation 记忆化（上游
+deepseek-harness discussion #7142 的结论：分页与缓存是两件事，只做一件各省一半）。
+
 ### 授权位塞进解析：先解析、后授权，缓存里留下空结论
 
 `rootsForResolution()`（会话落在哪个根）**必须与授权位无关**：它的结论按会话 id 缓存给所有

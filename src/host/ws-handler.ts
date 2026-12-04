@@ -1249,9 +1249,11 @@ export class MobileGatewayWsHandler {
   private async pushSessionStatus(webSocket: WebSocket, principal: Principal, sessionId: string): Promise<void> {
     try {
       // 归档与否都查一次：正在跑又被归档的会话极少，但漏了它就又回到「永远思考中」。
+      // 两侧都走缓存：订阅是高频动作（每台手机每次进会话一次），而这里只是要
+      // 判断「这个会话还在不在」，不值得每次都去内核做一次全量枚举。
       const [active, archived] = await Promise.all([
-        this.chat.listSessions(principal, { archived: false }).catch(() => []),
-        this.chat.listSessions(principal, { archived: true }).catch(() => []),
+        this.chat.listSessions(principal, { archived: false, cached: true }).catch(() => []),
+        this.chat.listSessions(principal, { archived: true, cached: true }).catch(() => []),
       ])
       const found = [...active, ...archived].find(item => item.id === sessionId)
       if (found === undefined) return

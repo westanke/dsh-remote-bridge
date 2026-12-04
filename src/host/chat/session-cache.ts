@@ -39,6 +39,14 @@ const MODELS_TTL_MS = 10_000
 /** 缓存桶上限：多租户/多根测试里防止无限增长。 */
 const MAX_PRINCIPALS = 64
 
+/**
+ * 失败时最多退多远的一份旧列表。
+ *
+ * 比 TTL 长得多是有意的：这里要救的是「内核这一拍没答」，不是「缓存过期」。
+ * 十分钟之后还在退旧值，说明内核真的长期起不来，那时让错误冒出去才是诚实的。
+ */
+const STALE_MAX_MS = 10 * 60_000
+
 interface Entry<T> {
   at: number
   value: T
@@ -46,6 +54,9 @@ interface Entry<T> {
 
 const sessions = new Map<string, Map<boolean, Entry<ChatSessionView[]>>>()
 const models = new Map<string, Entry<SessionModelsView>>()
+
+/** 在飞的会话列表请求：同一个键只让一路进内核，其余复用它的 promise。 */
+const inflight = new Map<string, Promise<ChatSessionView[]>>()
 
 function principalKey(principal: Principal): string {
   // 「授权全部路径」必须进键：授权位一关，同一台设备的可见根集合立刻变了，
@@ -68,7 +79,25 @@ function trim(): void {
   }
 }
 
-/** 读会话列表缓存；未命中时执行 `load` 并落桶。 */
+/**
+ * 读会话列表缓存；未命中时执行 `load` 并落桶。
+ *
+ * ## 并发同键只让一路进内核（单飞）
+ *
+ * `sessions.list` 在内核侧是 **O(会话数)** 的全量枚举（每个会话读一次 generation
+ * header、解析日志首帧，见 `dsh-session-query` 的 `listSessions`）。而桥里有十几处
+ * 入口会问「这个会话可见吗」，`requireSession()` 每次都要拿会话视图 —— 一旦没人
+ * 在飞，一次连点、一轮事件就把同一份列表打成十几路并发内核调用，把宿主压到自己
+ * 答不完（真机上表现为 `did not answer sessions.list within 20000ms`）。
+ * 同一个键的第二路请求直接复用第一路的 promise。
+ *
+ * ## 失败时退回上一份（stale）
+ *
+ * 内核超时不是「没有答案」，只是「这一拍没答」。此时把上一次成功的结果交给调用方，
+ * 比让抽屉整片报「请求失败」更接近真相 —— 列表本来就有 3 秒的陈旧窗口，多陈旧
+ * [STALE_MAX_MS] 在会话列表这种低频变更的数据上几乎不可察觉。没有上一份可退时
+ * 仍然抛错（不能凭空造一张空列表，那会让「有会话」变成「没有会话」）。
+ */
 export async function cachedSessions(
   principal: Principal,
   archived: boolean,
@@ -78,12 +107,32 @@ export async function cachedSessions(
   const bucket = sessions.get(key)
   const hit = bucket?.get(archived)
   if (hit !== undefined && Date.now() - hit.at < SESSIONS_TTL_MS) return hit.value
-  const value = await load()
-  const next = bucket ?? new Map<boolean, Entry<ChatSessionView[]>>()
-  next.set(archived, { at: Date.now(), value })
-  sessions.set(key, next)
-  trim()
-  return value
+  const flightKey = `${key}\u0000${archived}`
+  const running = inflight.get(flightKey)
+  if (running !== undefined) return running
+  const flight = (async (): Promise<ChatSessionView[]> => {
+    try {
+      const value = await load()
+      const next = sessions.get(key) ?? new Map<boolean, Entry<ChatSessionView[]>>()
+      next.set(archived, { at: Date.now(), value })
+      sessions.set(key, next)
+      trim()
+      return value
+    } catch (error) {
+      const previous = sessions.get(key)?.get(archived)
+      if (previous !== undefined && Date.now() - previous.at <= STALE_MAX_MS) {
+        console.warn(
+          `[dsh-remote-bridge] sessions.list failed, serving a ${Math.round((Date.now() - previous.at) / 1000)}s old list: ${error instanceof Error ? error.message : String(error)}`,
+        )
+        return previous.value
+      }
+      throw error
+    } finally {
+      inflight.delete(flightKey)
+    }
+  })()
+  inflight.set(flightKey, flight)
+  return flight
 }
 
 /** 读模型清单缓存；未命中时执行 `load` 并落桶。 */
@@ -115,4 +164,5 @@ export function invalidateModels(principal: Principal, sessionId: string): void 
 export function clearCaches(): void {
   sessions.clear()
   models.clear()
+  inflight.clear()
 }

@@ -100,9 +100,11 @@ export const accessMethods = {
     if (cached !== undefined && now - cached.visibleAt < SESSION_VISIBILITY_TTL_MS) {
       if (cached.visible) {
         // 命中「可见」还要给出会话视图本身（调用方要 `cwd` / `blank` 等字段）。
-        // 这里走一次 listSessions 是必要的 —— 但只有**真正需要视图**的调用方
-        // 走这条路；`isSessionAuthorized` 那条布尔路径完全不吃这个开销。
-        const session = (await this.listSessions(principal)).find(item => item.id === sessionId)
+        // 这里走一次 listSessions 是必要的 —— 但**必须走缓存**：这个函数是
+        // `requireSession()` 的主体，几乎每个 API 调用都会经过它，不缓存就等于
+        // 每个请求都在内核侧做一次 O(会话数) 的全量枚举（真机上曾把宿主压到
+        // `did not answer sessions.list within 20000ms`）。
+        const session = (await this.listSessions(principal, { cached: true })).find(item => item.id === sessionId)
         if (session !== undefined) return session
         // 缓存说可见、实际查不到（刚被删/归档）：让缓存失效，走下面完整路径重判。
         this.sessionVisibility.delete(key)
@@ -110,7 +112,7 @@ export const accessMethods = {
         throw new ApiError(404, 'SESSION_NOT_FOUND', 'The session is not visible to this device.')
       }
     }
-    const session = (await this.listSessions(principal)).find(item => item.id === sessionId)
+    const session = (await this.listSessions(principal, { cached: true })).find(item => item.id === sessionId)
     this.rememberVisibility(key, session !== undefined)
     if (session === undefined) throw new ApiError(404, 'SESSION_NOT_FOUND', 'The session is not visible to this device.')
     return session

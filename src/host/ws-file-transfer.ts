@@ -100,7 +100,10 @@ interface FinishedUpload {
 
 interface ChatAdapterLike {
   isSessionAuthorized(principal: Principal, sessionId: string): Promise<boolean>
-  listSessions(principal: Principal): Promise<Array<{ id: string; rootId: string }>>
+  listSessions(
+    principal: Principal,
+    options?: { archived?: boolean; cached?: boolean },
+  ): Promise<Array<{ id: string; rootId: string }>>
   uploadAttachment(
     principal: Principal,
     sessionId: string,
@@ -396,7 +399,7 @@ export class FileTransferHandler {
     if (!(await this.chat.isSessionAuthorized(principal, sessionId))) {
       throw Object.assign(new Error('session not found or outside authorized roots'), { code: 'session-not-found' })
     }
-    const session = (await this.chat.listSessions(principal)).find(item => item.id === sessionId)
+    const session = (await this.chat.listSessions(principal, { cached: true })).find(item => item.id === sessionId)
     const rootId = session?.rootId
     if (rootId === undefined) throw Object.assign(new Error('session has no authorized root'), { code: 'session-not-found' })
     const allRoots = this.database.listRoots()
