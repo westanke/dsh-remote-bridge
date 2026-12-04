@@ -11,12 +11,14 @@
  *   `DshSessionSummary` / `DshWorkspaceSummary` / `DshAgentPresetSummary` /
  *   `isRecord` / `matchRoot` / `approvalRisk`；
  * - `unwrapDsh` / `normalizeDshEvent` 这类值的落脚点见各自函数上的注释。
+ *
+ * 2026-11-27 追加：`matchRoot` / `matchRootResolved` 的**实现**搬到了 `root-resolver.ts`
+ * （根匹配该和 `matchAuthorizedRoot` 住一起），这里只做**再导出**，导入路径不变。
  */
 import { FILE_UPLOAD_STREAM_UNSUPPORTED } from './bridge/file-upload-stream.ts'
 import { ApiError } from './errors.ts'
-import { wireRelative } from './path-policy.ts'
 import type { Principal } from '../shared/contracts.ts'
-import type { StoredRoot, WorkspaceDatabase } from './database.ts'
+import type { WorkspaceDatabase } from './database.ts'
 import type { HandoffLocale } from './dsh-0.2-bridge.ts'
 import type { AccessInternalMethods, AccessMethods } from './chat/access.ts'
 import type { ContentMethods } from './chat/content.ts'
@@ -525,13 +527,19 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-export function matchRoot(roots: StoredRoot[], cwd: string): { root: StoredRoot; relative: string } | undefined {
-  for (const root of roots) {
-    const relative = wireRelative(root.realPath, cwd)
-    if (relative !== undefined) return { root, relative }
-  }
-  return undefined
-}
+/**
+ * 会话侧的根匹配（取**最长**匹配 + realpath 归一）—— 实现搬到了 `root-resolver.ts`。
+ *
+ * 为什么搬：2026-11-27 给 `matchRootResolved` 补「解析最深已存在祖先」时，本文件会涨到
+ * 619 行、撞上 600 行的预算；而根匹配本来就是「根解析」这件事的一部分，与
+ * `matchAuthorizedRoot` / `matchAuthorizedRootResolved` 住在一起更合适 ——
+ * **两条路对同一个路径必须给出同一个 rootId**，这是 2026-12-02 真机踩过的坑
+ * （文件路径侧取最长，会话侧取第一个，同一个文件在两处被认成不同的根）。
+ *
+ * 这里**再导出**是为了不改外部导入路径（`chat/access.ts`、`chat/sessions.ts` 以及
+ * 任何按 `chat-contracts.ts` 引入它的代码都照旧能用）。
+ */
+export { matchRoot, matchRootResolved } from './root-resolver.ts'
 
 export function approvalRisk(reason?: string): 'standard' | 'full-access' {
   return reason?.toLowerCase().includes('danger-full-access') === true ? 'full-access' : 'standard'

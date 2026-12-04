@@ -1882,3 +1882,63 @@ const protocol = readFileSync(new URL('../src/host/ws-protocol.ts', import.meta.
 
 **回归锚**：`tests/frame-fixtures.spec.ts` › `服务端帧类型词表与 AsyncAPI 对得上`
 （把 `src/host/ws-protocol.ts` 整文件转成 CRLF 后该用例仍应通过）。
+
+---
+
+### 宽根排在前面，会话全归它
+
+**症状**：真机（Windows）上手机端会话抽屉只剩**一个**分组，组名是 `D:\`；
+而桌面端工作区列表里明明有 `bak-file`、`dsh-Chat`、`dsh-remote-bridge` 等十来个目录。
+用户看到的是「工作区都跑到 D 盘根上去了」，但桌面端显示正常 —— 差别在于**桌面端读的是
+`workspace.list`（内核给的原始列表），手机端读的是 `sessions.list`（桥按授权根过滤后的结果）**。
+
+**根因**：授权根匹配「第一个匹配就返回」，不比较谁更具体。授权根列表是用户自己添加的，
+顺序即添加顺序 —— 谁把 `D:\` 这种宽根加在前面，它就吃掉后面所有根。
+2026-12-02 现场：10 个工作区里 8 个被判给 `D:\`，只有两个恰好在窄根下的目录能正确归位。
+
+**另一半是两条路口径不一致**：文件路径侧 `matchAuthorizedRoot` 一直是**取最长**的，
+会话侧 `matchRoot` 却是第一个匹配 —— 同一个路径在文件下载与会话列表两个功能里给出不同 rootId，
+于是「下载得到、会话看不到」这类症状没法用单一解释搪塞过去。
+
+**现在怎么办**：会话侧的根匹配统一走 `root-resolver.ts` 的 `matchRoot`（取最长）；
+文件路径侧继续用 `matchAuthorizedRoot`。两条路从此同一个口径。
+
+**回归**：`tests/workspace-realpath.spec.ts` › `嵌套根取最长匹配`
+（宽根在前具体根胜出 / 只命中宽根时仍回宽根 / 长度相同时取先出现的那条）。
+
+---
+
+### 授权根是解析过的路径：拿外部路径去比，两边都要先 realpath
+
+**症状**：CI 上 macOS 与 windows 的 job 稳定红，失败数一模一样（`24 failed | 38 passed`），
+ubuntu 与本机全绿。首个失败断言是 `expected [] to include 'sess-1'` —— **列表整个是空的**。
+根因与「CI 矩阵上的跨平台路径规范化假失败」同源（那条讲的是夹具口径，这里讲产品代码口径）。
+
+**根因**：授权根入库时（`roots.addRoot` → `canonicalRoot`）做过 `realpath`，
+所以**根一定是解析过的路径**；而内核给的 `workspace.path` / `session.cwd` 是它当初用的那个字符串，
+**未必解析过**。拿「未解析的写法」比「已解析的根」，比不到一起 → 会话被判成不在任何根内 → 列表空。
+
+三个必踩的平台形状：
+
+| 形状 | 未解析写法 | 解析后 |
+| --- | --- | --- |
+| macOS `/tmp` | `/var/folders/xx/…/T/` | `/private/var/folders/xx/…/T/` |
+| Windows 8.3 短名 | `C:\Users\RUNNER~1\…` | `C:\Users\runneradmin\…` |
+| 任意符号链接目录 | `/link/project` | `/real/project` |
+
+**半截归一 = 还是错**：只对**根**做 realpath、只对**候选**做一次 realpath，
+在「候选指向尚未创建的文件」时仍然失配 —— 候选整体 realpath 必然 ENOENT，
+退回原串就等于拿未解析写法去比已解析的根，于是同一个文件「存在时可见、尚未创建时不可见」。
+正确口径是**解析最深的已存在祖先**，再把缺失的尾段拼回去。
+
+**现在怎么办**：会话侧一律走 `matchRootResolved`（`root-resolver.ts`）：
+
+1. `resolveExistingPrefix(candidate)` —— 逐级向上找第一个能 realpath 的祖先，把缺失尾段按原顺序拼回；
+2. 拿拼好的路径做**最长匹配**（见上一条坑位）。
+
+**铁律**：
+- **只归一一边是不够的**，两边必须同时归一；只归一候选、根不归一（或反之）都还会漏。
+- realpath **失败不等于不匹配** —— 先尝试祖先解析，实在解析不出再退回原串比较。
+
+**回归**：`tests/workspace-realpath.spec.ts` › `matchRootResolved`
+（别名路径匹配 / 根内子路径 / 路径不存在不抛错 / **末段尚不存在也要解析已存在祖先** / 根外路径不匹配）。

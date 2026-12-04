@@ -16,7 +16,7 @@ import { resolveAuthorizedPath, wireRelative } from '../path-policy.ts'
 import { randomUUID } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
 import type { Principal } from '../../shared/contracts.ts'
-import { clampInt, matchRoot, unwrapDsh } from '../chat-contracts.ts'
+import { clampInt, matchRootResolved, unwrapDsh } from '../chat-contracts.ts'
 import type { ChatAdapterInternals, ChatSessionView, ChatWorkspaceView, CreateSessionOptions, DshSessionSummary } from '../chat-contracts.ts'
 
 /** sessions 家族的公开面（进 `DshChatAdapter` 的合并接口）。 */
@@ -101,7 +101,7 @@ export const sessionsMethods = {
       ])
       const value = unwrapDsh(sessionsResponse)
       const workspaceValue = unwrapDsh(workspaceResponse)
-      const workspaces = this.visibleWorkspaces(principal, workspaceValue.items)
+      const workspaces = await this.visibleWorkspaces(principal, workspaceValue.items)
       // 按 `rootId + 相对路径` 建索引再查：原来每个会话都 `find` 一遍是 O(会话 × 工作区)，
       // 1292 个会话时白烧十几万次比较（调查报告里的整改项 B）。
       const workspaceIndex = new Map<string, (typeof workspaces)[number]>()
@@ -113,10 +113,10 @@ export const sessionsMethods = {
         // 默认只列未归档；`archived: true` 时**反过来**只列归档的那批。
         if (archivedSessionIds.has(session.sessionId) !== (options.archived === true)) continue
         // 先把绝对 cwd 收进局部变量：下面那句 `continue` 并不能让 TS 窄化 `session.cwd`，
-        // 而 `cwdAbsolute` 与 `matchRoot` 用的必须是同一个值。
+        // 而 `cwdAbsolute` 与 `matchRootResolved` 用的必须是同一个值。
         const absoluteCwd = session.cwd
         if (absoluteCwd === undefined) continue
-        const match = matchRoot(roots, absoluteCwd)
+        const match = await matchRootResolved(roots, absoluteCwd)
         if (match === undefined) continue
         const workspace = workspaceIndex.get(`${match.root.id}\u0000${match.relative}`)
         const title = sessionTitle(session)
@@ -160,7 +160,7 @@ export const sessionsMethods = {
   ): Promise<{ workspaces: ChatWorkspaceView[]; pinnedSessionIds: string[] }> {
     const value = unwrapDsh(await this.api.workspace.list({ rpcId: randomUUID(), payload: {} }))
     return {
-      workspaces: this.visibleWorkspaces(principal, value.items),
+      workspaces: await this.visibleWorkspaces(principal, value.items),
       pinnedSessionIds: Array.isArray(value.pinnedSessionIds)
         ? value.pinnedSessionIds.filter((item): item is string => typeof item === 'string')
         : [],
@@ -204,7 +204,7 @@ export const sessionsMethods = {
       rpcId: randomUUID(),
       payload: { workspaceId, title: normalized },
     }))
-    const renamed = this.visibleWorkspaces(principal, [value.workspace])[0]
+    const renamed = (await this.visibleWorkspaces(principal, [value.workspace]))[0]
     if (renamed === undefined) {
       throw new ApiError(403, 'WORKSPACE_OUTSIDE_ROOT', 'The renamed DSH workspace is outside the authorized roots.')
     }

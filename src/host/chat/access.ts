@@ -11,7 +11,7 @@ import { ApiError } from '../errors.ts'
 import { randomUUID } from 'node:crypto'
 import type { Principal, WorkspaceEvent } from '../../shared/contracts.ts'
 import type { StoredRoot } from '../database.ts'
-import { SESSION_VISIBILITY_CACHE_LIMIT, SESSION_VISIBILITY_TTL_MS, approvalRisk, isRecord, matchRoot, principalKey, unwrapDsh } from '../chat-contracts.ts'
+import { SESSION_VISIBILITY_CACHE_LIMIT, SESSION_VISIBILITY_TTL_MS, approvalRisk, isRecord, matchRootResolved, principalKey, unwrapDsh } from '../chat-contracts.ts'
 import type { ChatAdapterInternals, ChatSessionView, ChatWorkspaceView, DshWorkspaceSummary } from '../chat-contracts.ts'
 
 /** access 家族的公开面（进 `DshChatAdapter` 的合并接口）。 */
@@ -26,7 +26,7 @@ export interface AccessInternalMethods {
   requireSession(principal: Principal, sessionId: string): Promise<ChatSessionView>
   rememberVisibility(key: string, visible: boolean): void
   requireWorkspace(principal: Principal, workspaceId: string): Promise<ChatWorkspaceView>
-  visibleWorkspaces(principal: Principal, items: DshWorkspaceSummary[]): ChatWorkspaceView[]
+  visibleWorkspaces(principal: Principal, items: DshWorkspaceSummary[]): Promise<ChatWorkspaceView[]>
   requireAuthorizedRoot(principal: Principal, rootId: string): StoredRoot
   authorizedRoots(principal: Principal): StoredRoot[]
   sessionRootId(sessionId: string): Promise<string | undefined>
@@ -140,11 +140,24 @@ export const accessMethods = {
     return workspace
   },
 
-  visibleWorkspaces(this: ChatAdapterInternals, principal: Principal, items: DshWorkspaceSummary[]): ChatWorkspaceView[] {
+  /**
+   * 把内核的工作区列表投影成「这个设备能看见哪些工作区」。
+   *
+   * 根匹配走 `matchRootResolved`（realpath 归一 + 取最长）：
+   * - **realpath 归一**：授权根入库时解析过符号链接，存的是真实路径；内核给的
+   *   `workspace.path` 未必解析过。macOS 的 `/var/folders/…` 与 Windows 的 8.3 短名
+   *   会让整片工作区凭空消失（2026-11-27 CI 在 macOS/Windows 各红一条）。
+   * - **取最长**：`D:\` 这种宽根排在具体根前面时，「第一个匹配就返回」会把所有工作区
+   *   判给宽根，手机端只剩一个分组（2026-12-02 真机）。
+   *
+   * `realpath` 失败（工作区目录已删、盘已拔出）时退回原串：宁可判不可见，
+   * 也不让一次 stat 失败把整条列表打崩。
+   */
+  async visibleWorkspaces(this: ChatAdapterInternals, principal: Principal, items: DshWorkspaceSummary[]): Promise<ChatWorkspaceView[]> {
     const roots = this.authorizedRoots(principal)
     const visible: ChatWorkspaceView[] = []
     for (const workspace of items) {
-      const match = matchRoot(roots, workspace.path)
+      const match = await matchRootResolved(roots, workspace.path)
       if (match === undefined) continue
       visible.push({
         id: workspace.workspaceId,
@@ -184,7 +197,7 @@ export const accessMethods = {
       const value = unwrapDsh(await this.api.sessions.list({ rpcId: randomUUID(), payload: {} }))
       const session = value.items.find(item => item.sessionId === sessionId)
       if (session?.cwd === undefined) return undefined
-      const match = matchRoot(this.database.listRoots(), session.cwd)
+      const match = await matchRootResolved(this.database.listRoots(), session.cwd)
       if (match === undefined) return undefined
       this.sessionRootIds.set(sessionId, match.root.id)
       return match.root.id
