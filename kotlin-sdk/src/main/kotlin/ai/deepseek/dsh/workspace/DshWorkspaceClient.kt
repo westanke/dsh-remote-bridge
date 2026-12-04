@@ -52,6 +52,11 @@ data class DeviceView(
     val model: String? = null,
     /** `name` 的来源：`default` / `detected` / `declared`。null 等价于 `declared`。 */
     val nameSource: String? = null,
+    /**
+     * 这台设备是否被授予「全部路径」（2026-12-04 起的逐设备授权位）。
+     * null 等价于 false —— 老桥没有这个字段，语义就是「没给」。
+     */
+    val allowAllPaths: Boolean? = null,
 )
 
 @Serializable
