@@ -1,9 +1,10 @@
 /**
  * 「识图」卡：设置图片交给识图工具的落盘目录名。
  *
- * 上半截可改（当前值，存数据库、改完立即生效，不必重启）；下半截「当前默认」**只读**
- * —— 那是出厂字面量 `.dsh-images`，历史交接消息和下游工具都按它写过路径，它不是一个
- * 跟着用户改的偏好项。兜底目录同样只读：它是解析不出会话工作目录时的落点。
+ * 只有**可改**的那一栏上屏（当前值，存数据库、改完立即生效，不必重启）。
+ * 出厂字面量 `.dsh-images` 与兜底目录都是只读事实，2026-12-04 起不再展示 ——
+ * 设置界面里只放能设置的东西，只读栏容易被当成「灰着但能点」的假设置。
+ * 两者的口径仍留在 `docs/project/PITFALLS.md` 与 ADR-0007 里，改代码时照样要对齐。
  *
  * ## 数据是懒加载的，判据是 `open` 而不是「组开没开」
  *
@@ -58,15 +59,6 @@ export function ImageCard(props: { open: boolean; onToggle(): void }): JSX.Eleme
       />
     </label>
     <div className="daw-list-meta" style={{ marginTop: 5 }}>{t('imageSubdirHint')}</div>
-    <label className="daw-field" style={{ marginTop: 14 }}><span>{t('imageDefault')}</span>
-      <input className="daw-input" value={image?.defaultSubdir ?? ''} readOnly disabled />
-    </label>
-    <div className="daw-list-meta" style={{ marginTop: 5 }}>{t('imageDefaultHint')}</div>
-    <label className="daw-field" style={{ marginTop: 14 }}><span>{t('imageFallback')}</span>
-      <input className="daw-input" value={image?.fallbackDir ?? ''} readOnly disabled />
-    </label>
-    <div className="daw-list-meta" style={{ marginTop: 5 }}>{t('imageFallbackHint')}</div>
-    {image !== undefined && <div className="daw-list-meta" style={{ marginTop: 12 }}>{t('imageExample', { subdir: image.subdir })}</div>}
     <div className="daw-form-row" style={{ marginTop: 12, gridTemplateColumns: 'auto auto minmax(0,1fr)', alignItems: 'center' }}>
       <button
         className="daw-command primary"

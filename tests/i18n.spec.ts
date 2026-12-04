@@ -36,13 +36,13 @@ describe('workspace translations', () => {
     expect(translate('en', 'appDownloadTab')).toBe('App download')
   })
 
-  // 识图那一节里「当前默认」是只读栏：文案必须把「不能改」说出来，否则用户会以为
-  // 那一栏只是显示得灰一点、点一下就能编辑。
-  it('labels the read-only default and fallback of the image path', () => {
-    expect(translate('zh-CN', 'imageDefault')).toContain('不能改')
-    expect(translate('en', 'imageDefault')).toContain('read-only')
-    expect(translate('zh-CN', 'imageFallback')).toContain('只读')
-    expect(translate('en', 'imageFallback')).toContain('read-only')
+  // 识图那一节只放**能改**的那一栏（2026-12-04 用户定）：出厂默认 `.dsh-images` 与兜底
+  // 目录过去是两条只读输入框，看着像灰着的设置项，删掉。剩下的提示语必须仍然说清
+  // 「改的是哪一段」—— 只填单段目录名、相对会话工作目录。
+  it('keeps only the editable image-path field, with its scope explained', () => {
+    expect(translate('zh-CN', 'imageSubdir')).toContain('目录名')
+    expect(translate('zh-CN', 'imageSubdirHint')).toContain('相对于每个会话自己的工作目录')
+    expect(translate('en', 'imageSubdirHint')).toContain('Relative to each session')
   })
 
   // The panel used to be called 「工作区设置」, which named the wrong thing once the file workspace
