@@ -1942,3 +1942,30 @@ ubuntu 与本机全绿。首个失败断言是 `expected [] to include 'sess-1'`
 
 **回归**：`tests/workspace-realpath.spec.ts` › `matchRootResolved`
 （别名路径匹配 / 根内子路径 / 路径不存在不抛错 / **末段尚不存在也要解析已存在祖先** / 根外路径不匹配）。
+
+---
+
+### 订阅不补推轮状态
+
+**症状**：手机端发完消息，正文都出来了，「思考中」胶囊一直不消失；
+退出会话再进来就正常。桌面端看不到这个现象。
+
+**根因**：客户端判断「这一轮还在不在跑」只认三条**变化事件** ——
+`chat.turn.end`、`chat.turn.failed`、`chat.session.status(running:false)`。
+变化事件的问题在于**错过就没了**：手机在回答期间断线（隧道抖动、锁屏切后台、切会话再回来），
+恰好错过那几帧，之后无论等多久都不会再有 —— 正文早写完了，胶囊却一直挂着。
+
+`subscribe` 原本补推的是「待处理审批/提问」「队列与目标首屏快照」「job roster」，
+**独独没有「当前轮状态」**。于是重连后客户端仍然没有真相来源。
+
+**现在怎么办**：`handleSubscribe` 末尾补一次 `chat.session.status` 快照 ——
+查 `sessions.list`（归档与否都查），找得到就推 `{sessionId, running}`。
+
+**铁律**：
+- **查不到 / 不可见就什么都不推**。凭空推一条 `running:false` 会把真在跑的那一轮 UI 关掉，
+  比挂着更糟。宁可让胶囊继续挂着。
+- 凡是**状态类**信息，重连后必须有「快照」这条腿；只靠变化事件的协议面，
+  断线一次就可能永远停在旧状态。
+
+**回归**：`tests/mobile-ws.spec.ts` › `subscribe narrows the event stream to one session…`
+（订阅可见会话得到一条 `running:false`；订阅不可见会话一条都不推）。

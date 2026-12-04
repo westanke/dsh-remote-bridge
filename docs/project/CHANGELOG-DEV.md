@@ -1,6 +1,23 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · 订阅后补推轮状态快照（2026-12-04）
+
+手机发完消息正文都出来了，「思考中」胶囊一直不消失，退出会话重进才正常。
+
+- 客户端判断「这一轮还在不在跑」只认三条**变化事件**：`chat.turn.end`、`chat.turn.failed`、
+  `chat.session.status(running:false)`。变化事件错过就没了 —— 手机在回答期间断线
+  （隧道抖动、锁屏切后台、切会话再回来）恰好错过那几帧，之后等多久都不会再有。
+- `subscribe` 原本补推的是「待处理审批/提问」「队列与目标首屏快照」「job roster」，
+  **独独没有「当前轮状态」**。于是重连后客户端仍然没有真相来源。
+- 现在 `handleSubscribe` 末尾补一次 `chat.session.status` 快照：查 `sessions.list`
+  （归档与否都查），找得到就推 `{sessionId, running}`。
+- **查不到 / 不可见就什么都不推**：凭空推一条 `running:false` 会把真在跑的那一轮 UI 关掉，
+  比挂着更糟。
+- 回归：`tests/mobile-ws.spec.ts` › `subscribe narrows the event stream to one session…`
+  （订阅可见会话得到一条 `running:false`；订阅不可见会话一条都不推）。
+  坑位记在 `PITFALLS.md` §订阅不补推轮状态。
+
 ## 未发布 · 会话的授权根匹配改取最长 + realpath 归一（2026-12-04）
 
 真机报「手机端会话抽屉只剩一个 `D:\` 分组」，CI 报 macOS/Windows 稳定红而本机全绿 ——

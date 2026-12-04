@@ -1158,7 +1158,7 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | type | 说明 | 关键字段 |
 |---|---|---|
 | `ping` | 心跳 | — |
-| `subscribe` / `unsubscribe` | 事件流会话白名单过滤 | `subscribe`：非空 `sessionId`（可重复订阅多个会话）；缺省未订阅 = 接收所有已授权会话。订阅后只放行这些会话的事件，无 `sessionId` 的全局/文件帧仍放行；紧接着补推该会话待处理审批/提问（`replayed:true`）。`unsubscribe` 恢复全量 |
+| `subscribe` / `unsubscribe` | 事件流会话白名单过滤 | `subscribe`：非空 `sessionId`（可重复订阅多个会话）；缺省未订阅 = 接收所有已授权会话。订阅后只放行这些会话的事件，无 `sessionId` 的全局/文件帧仍放行；紧接着补推该会话待处理审批/提问（`replayed:true`）**与一次轮状态快照** `chat.session.status`（载荷 `{sessionId, running}`，2026-12-04 起；断线期间错过 `chat.turn.end` 的客户端靠它关掉「思考中」，查不到或不可见的会话则**不推**——宁可让客户端继续显示进行中，也不能凭空说已结束）。`unsubscribe` 恢复全量 |
 | `message` | 发消息（sessionId 可选，省略自动创建新会话） | `sessionId?`, `mode:'queue'|'steer'`, `content` (PromptContentPart[]), `clientTimeZone?`, `workspaceId?`, `cwd?` |
 | `workspaces` | 列工作区 | 应答 `data` 为 `{workspaces, pinnedSessionIds}`：后者是注册表全局置顶集合（最近置顶在前，无置顶为 `[]`），老内核/无 getter 时也保证是数组 |
 | `sessions` | 列会话（按授权过滤） | `archived?` |

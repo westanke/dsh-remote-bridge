@@ -375,6 +375,7 @@ minor、`openapi.yaml` 里 `deprecated` 已存在至少一个 minor、`dsh-Chat`
 - `压缩让 bufferedAmount 失效：背压判据不能建在压缩过的字节上`
 - `宽根排在前面，会话全归它`
 - `授权根是解析过的路径：拿外部路径去比，两边都要先 realpath`
+- `订阅不补推轮状态`
 - `协议里的 row 不保证横排`
 - `command 效果在非会话入口不执行`
 - `内置根的登记只在 apply 期间读得到注册表`
