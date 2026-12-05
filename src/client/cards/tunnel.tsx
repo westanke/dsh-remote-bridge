@@ -22,6 +22,7 @@
  * 只有「创建」需要至少一个授权根（配置文本要有落点）。
  */
 import { useWorkspaceI18n } from '../i18n.tsx'
+import { RendezvousSection } from './rendezvous.tsx'
 import { useCards } from './context.ts'
 import { ConfigTextPanel, CopyButton } from './shared.tsx'
 import { SettingsCard, tabDescKey, tabLabelKey } from './shell.tsx'
@@ -99,5 +100,6 @@ export function TunnelCard(props: { open: boolean; onToggle(): void }): JSX.Elem
         remote 卡显示，而 remote 卡此刻是收起的，用户就会以为「点了没反应」。
         同一份 `configText` 经 context 下发，两处都是同一个值。 */}
     {configText !== undefined && <ConfigTextPanel result={configText} />}
+    <RendezvousSection />
   </SettingsCard>
 }

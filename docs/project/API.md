@@ -175,6 +175,24 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 | `POST` | `/manage/cloudflare/stop` | 停止当前隧道，返回 `200` 与状态。**唯一豁免判据 0 的写操作**（v2.5.2）：本机面板在隧道运行时仍可停机；经边缘（带转发/`cf-*` 头）仍 403 |
 | `GET` | `/manage/cloudflare/activity` | 创建期间的阶段进度（用户侧用它轮询画进度条）：`{ stage, labelKey, labelParams?, percent }`（v2.5.2 起文案为可本地化的 `labelKey`，不再下发拼好的中文）；`create` 结束即清空 |
 
+## 会合服务（Gitee 地址上报）
+
+把「当前可达地址」加密后写到 Gitee 公开仓库的一个文件里，App 凭二维码里的仓库坐标 + 房间密钥读取，
+隧道重启换了域名也不用手动重配。**会合点只存密文**：设备名、地址、配对码都在 AES-256-GCM 信封里，
+房间密钥不随文件发布。全部端点只在注入了会合服务时存在，否则 `404`。走回环管理面。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/manage/rendezvous/status` | `{ available, passwordLogin, enabled, scope, login, repo, privateRepo, roomKey, seq, lastPublishedAt, lastError, filePath, rawUrl, qr }`。`passwordLogin:false` 表示没有配置 Gitee OAuth 应用（此时仍可用私人令牌登录）；`qr` 是二维码内容（含仓库坐标与房间密钥），`null` 表示还没登录 |
+| `POST` | `/manage/rendezvous/login` | 请求体 `{ "username", "password", "repoName"?, "privateRepo"? }`；用 OAuth2 密码模式换令牌（**密码不落盘**，只存 access/refresh token），自动建仓。失败 `401 RENDEZVOUS_LOGIN_FAILED` |
+| `POST` | `/manage/rendezvous/token` | 请求体 `{ "token": "<Gitee 私人令牌>", "repoName"?, "privateRepo"? }`；不需要 OAuth 应用，令牌只存本机。失败 `401 RENDEZVOUS_LOGIN_FAILED` |
+| `POST` | `/manage/rendezvous/logout` | 清掉本机令牌；房间密钥与仓库保留 |
+| `POST` | `/manage/rendezvous/enable` | `{ "enabled": boolean, "scope"?: "lan"\|"wan"\|"tun"\|"all" }`；开启时立即发布一次，之后每 5 分钟 + 隧道状态变化时刷新 |
+| `POST` | `/manage/rendezvous/publish` | 立即发布；可选 `{ "pairingCode": "<10 位 hex>", "expiresAt": "<ISO 时间>" }` 把一次性配对码一起加密带上。失败 `503 RENDEZVOUS_PUBLISH_FAILED`，`NOT_LOGGED_IN` / `NO_ADDRESS` 等 code 在错误文案里 |
+
+公开文件的形状：`{ v: 1, seq: <单调递增>, blob: { v, alg: "A256GCM", iv, ct } }`。
+`seq` 的 AAD 绑定在信封里，App 只接受更大的 `seq`（防回滚/重放）。
+
 `create` 会先下载缺省的 `cloudflared`（官方 GitHub Release，版本 `CLOUDFLARED_VERSION`；
 可用环境变量 `CLOUDFLARED_MIRROR` 指定下载镜像），随后
 `spawn cloudflared tunnel --url http://127.0.0.1:<隧道专用端口>`，

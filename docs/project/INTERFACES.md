@@ -612,6 +612,15 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export interface EmbeddedRoute` | `src/host/server.ts` | interface |
 | `export function attachEmbeddedRoutes` | `src/host/server.ts` | function |
 | `export class ApiRouter` | `src/host/router.ts` | class |
+| `export class RendezvousService` | `src/host/rendezvous/service.ts` | class |
+| `export interface RendezvousStatus` | `src/host/rendezvous/service.ts` | interface |
+| `export type RendezvousPayload` | `src/host/rendezvous/payload.ts` | interface |
+| `export class GiteeClient` | `src/host/rendezvous/gitee.ts` | class |
+| `export class GiteeError` | `src/host/rendezvous/gitee.ts` | class |
+| `export function seal` | `src/host/rendezvous/crypto.ts` | function |
+| `export function open` | `src/host/rendezvous/crypto.ts` | function |
+| `export function buildQr` | `src/host/rendezvous/crypto.ts` | function |
+| `export async function manageRendezvous` | `src/host/routes/rendezvous.ts` | function |
 | `export interface RemoteControl` | `src/host/router.ts` | interface |
 | `export class TunnelListener` | `src/host/tunnel-listener.ts` | class |
 | `export interface TunnelListenerOptions` | `src/host/tunnel-listener.ts` | interface |

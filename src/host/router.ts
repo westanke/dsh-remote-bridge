@@ -17,6 +17,7 @@ import { openTunnelForCommand } from './routes/cloudflare.ts'
 import { imageFallbackDir } from './routes/files.ts'
 import { API_ROUTE_BLOCKS, MANAGE_ROUTE_BLOCKS } from './routes/registry.ts'
 import { readJson, readBytes, sendJson, header, decodePathSegment, makeRouteContext, matchJobRoute, type JobRouteMatch, type ApiRouteCtx } from './routes/shared.ts'
+import { type RendezvousService } from './rendezvous/service.ts'
 import { type DshSettingsAdapter } from './settings-adapter.ts'
 import { type HostRemoteHandle } from './ws-host-services.ts'
 
@@ -66,6 +67,11 @@ export interface RouterOptions {
    * Cloudflare 隧道管理器。可选：不注入则该端点不可用（返回 404），测试不必每条都补。
    */
   tunnels?: CloudflaredTunnelManager
+  /**
+   * 会合服务（把当前地址加密上报到 Gitee 公开文件）。可选：不注入则
+   * `/manage/rendezvous/*` 全部 404，测试不必逐条补。
+   */
+  rendezvous?: RendezvousService
   /**
    * cloudflared 可执行文件落盘目录（默认可由实现方推导；这里显式传入保证与插件安装目录一致）。
    */
@@ -146,6 +152,11 @@ const TUNNEL_MODE_EXEMPT_PATHS = new Set([
   '/manage/cloudflare/status',
   '/manage/cloudflare/activity',
   '/manage/cloudflare/stop',
+  // 会合服务：隧道运行正是「地址变成公网地址」的时候，状态/开关/上报必须还能从本机
+  // 面板驱动，否则用户永远报不上去（登录与退出不豁免：凭据面不在这条通道里开）。
+  '/manage/rendezvous/status',
+  '/manage/rendezvous/enable',
+  '/manage/rendezvous/publish',
 ])
 
 

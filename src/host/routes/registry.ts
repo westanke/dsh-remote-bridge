@@ -7,6 +7,7 @@ import { manageCloudflare } from './cloudflare.ts'
 import { deviceSelf, manageStatus, manageDevicesAndAccess } from './devices.ts'
 import { rootsApi, attachmentsAndImage, uploadsApi, manageRoots, manageFiles } from './files.ts'
 import { pluginRoutes } from './plugins.ts'
+import { manageRendezvous } from './rendezvous.ts'
 import { hostServiceProbe, providersAndNamespaces, providerItemRoutes } from './settings.ts'
 
 export interface ApiRouteBlock {
@@ -42,4 +43,5 @@ export const MANAGE_ROUTE_BLOCKS: readonly ManageRouteBlock[] = [
   { name: 'manageDevicesAndAccess', routes: ['/manage/devices', '/manage/devices/prune', '/manage/pairings', '/manage/config/text', '/manage/remote/enable', '/manage/remote/disable', '/manage/remote/listener', '/manage/audit', '/manage/devices/{deviceId}/permissions'], handler: manageDevicesAndAccess },
   { name: 'manageFiles', routes: ['/manage/image'], handler: manageFiles },
   { name: 'manageCloudflare', routes: ['/manage/cloudflare/status', '/manage/cloudflare/activity', '/manage/cloudflare/create', '/manage/cloudflare/stop'], handler: manageCloudflare },
+  { name: 'manageRendezvous', routes: ['/manage/rendezvous/status', '/manage/rendezvous/login', '/manage/rendezvous/logout', '/manage/rendezvous/enable', '/manage/rendezvous/publish', '/manage/rendezvous/token'], handler: manageRendezvous },
 ]

@@ -355,6 +355,12 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/routes/devices.ts` | file | 设备域路由块：devices/self 与 /manage 设备、配对、访问面管理 |
 | `src/host/routes/files.ts` | file | 文件域：roots/trash/uploads/image 路由块 + requireRoot/authorizedRoots/dispatchEntries/dispatchContent |
 | `src/host/routes/plugins.ts` | file | 插件域路由块：settings/plugins 清单与启停 |
+| `src/host/routes/rendezvous.ts` | file | 会合服务管理面：/manage/rendezvous/status·login·logout·enable·publish |
+| `src/host/rendezvous/` | dir | 会合服务：把当前可达地址加密上报到公开 Gitee 文件（2026-12-06） |
+| `src/host/rendezvous/crypto.ts` | file | 房间密钥、HKDF+AES-256-GCM 信封、二维码载荷（buildQr/parseQr） |
+| `src/host/rendezvous/payload.ts` | file | 会合文件与密文载荷形状：buildPayload/sealFile/openFile/parsePayload |
+| `src/host/rendezvous/gitee.ts` | file | Gitee OpenAPI 最小客户端：密码模式换令牌、刷新、建仓、写文件 |
+| `src/host/rendezvous/service.ts` | file | RendezvousService：令牌与房间配置持久化、立即发布、定时上报、状态 |
 | `src/host/routes/registry.ts` | file | 路由注册表：path → handler 一屏总览（有序 first-match-wins，routes 为文档性字面量） |
 | `src/host/routes/settings.ts` | file | 设置域路由块：host-services/providers/models/namespaces/provider 项级读写 |
 | `src/host/routes/shared.ts` | file | 路由上下文 RouteCtx/ApiRouteCtx + 跨块 helper（sendJson/readJson/audit 幂等回放/管道工具） |
@@ -418,7 +424,8 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/client/cards/shared.tsx` | file | 跨卡复用的小部件与纯函数（CopyButton / formatBytes / messageOf / apiErrorKey 等） |
 | `src/client/cards/roots.tsx` | file | 根目录卡（高级设置组首位；没有它远程与隧道都被锁死） |
 | `src/client/cards/remote.tsx` | file | 远程访问卡（配对码、权限勾选、操作轮询 poll）；绑定 IP/端口表单 2026-12-04 起不上屏，实际监听从 `status` 读 |
-| `src/client/cards/tunnel.tsx` | file | 外网隧道卡（Cloudflare 快速隧道的开关与进度） |
+| `src/client/cards/tunnel.tsx` | file | 外网隧道卡（Cloudflare 快速隧道的开关与进度；底部挂会合服务分区） |
+| `src/client/cards/rendezvous.tsx` | file | 会合服务分区（Gitee 登录、二维码、跟随上报），挂在隧道卡里，status/enable/publish 不受 tunnel-mode 管理锁 |
 | `src/client/cards/devices.tsx` | file | 设备卡（已配对手机、权限与吊销、DeviceRow；草稿态非编辑时跟随服务端值） |
 | `src/client/cards/image.tsx` | file | 识图卡（图片落盘目录名，展开才拉取）；只放可改的那一栏，出厂默认 `.dsh-images` 与兜底目录这两条只读栏 2026-12-04 起不上屏 |
 | `src/client/cards/app-download.tsx` | file | App 下载卡（dsh-Chat × 双站二维码与地址） |

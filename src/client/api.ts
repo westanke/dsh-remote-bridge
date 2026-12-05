@@ -79,6 +79,24 @@ export interface ConfigTextEndpoint {
  * while the device token itself never expires. Surfacing it here would read as "this text dies in ten
  * minutes" and push users into needless regeneration.
  */
+/** 会合服务状态（`GET /manage/rendezvous/status`）。 */
+export interface RendezvousStatus {
+  available: boolean
+  passwordLogin: boolean
+  enabled: boolean
+  scope: CandidateScope
+  login: string
+  repo: { owner: string; name: string; branch: string } | null
+  privateRepo: boolean
+  roomKey: string | null
+  seq: number
+  lastPublishedAt: number
+  lastError: string | null
+  filePath: string | null
+  rawUrl: string | null
+  qr: string | null
+}
+
 export interface ConfigTextResult {
   /**
    * 一行短码：`<url1>,<url2>,…#<pairingCode>`（2.17.0 起取代 `DSH1:` 长文本，issue #28）。
@@ -375,6 +393,39 @@ export class WorkspaceApi {
         ...(options.deviceName === undefined ? {} : { deviceName: options.deviceName }),
       }),
     })
+  }
+
+  /** 会合服务状态。 */
+  async rendezvousStatus(): Promise<RendezvousStatus> {
+    return this.manageJson('/rendezvous/status')
+  }
+
+  /** Gitee 账号密码登录（密码只走这一次请求，服务端不落盘）。 */
+  async rendezvousLogin(username: string, password: string, repoName?: string, privateRepo = false): Promise<RendezvousStatus> {
+    return this.manageJson('/rendezvous/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password, ...(repoName === undefined ? {} : { repoName }), privateRepo }),
+    })
+  }
+
+  /** 私人令牌登录（不需要 OAuth 应用）。 */
+  async rendezvousTokenLogin(token: string, repoName?: string, privateRepo = false): Promise<RendezvousStatus> {
+    return this.manageJson('/rendezvous/token', {
+      method: 'POST',
+      body: JSON.stringify({ token, ...(repoName === undefined ? {} : { repoName }), privateRepo }),
+    })
+  }
+
+  async rendezvousLogout(): Promise<RendezvousStatus> {
+    return this.manageJson('/rendezvous/logout', { method: 'POST' })
+  }
+
+  async rendezvousSetEnabled(enabled: boolean): Promise<RendezvousStatus> {
+    return this.manageJson('/rendezvous/enable', { method: 'POST', body: JSON.stringify({ enabled }) })
+  }
+
+  async rendezvousPublish(): Promise<RendezvousStatus> {
+    return this.manageJson('/rendezvous/publish', { method: 'POST', body: JSON.stringify({}) })
   }
 
   /** 停止当前隧道。 */

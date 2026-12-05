@@ -1,0 +1,106 @@
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto'
+
+/**
+ * 会合点的信封加密：公开存储里只有密文，密钥只存在于桥与本机 App 之间。
+ *
+ * 房间密钥是 16 字节（128 位）随机数，base64url 展示；实际 AEAD 密钥由 HKDF-SHA256
+ * 派生。房间哈希只用来定位文件，**不能**反推出密钥。
+ */
+
+export const ROOM_KEY_BYTES = 16
+const HKDF_SALT = Buffer.from('dsh-rendezvous-v1')
+const HKDF_INFO = Buffer.from('room-key')
+const IV_BYTES = 12
+const TAG_BYTES = 16
+
+export interface SealedBlob {
+  v: 1
+  alg: 'A256GCM'
+  /** base64url，12 字节 */
+  iv: string
+  /** base64url，密文 + 16 字节 tag */
+  ct: string
+}
+
+export function createRoomKey(): string {
+  return randomBytes(ROOM_KEY_BYTES).toString('base64url')
+}
+
+export function parseRoomKey(key: string): Buffer {
+  const raw = String(key ?? '').trim()
+  if (!/^[A-Za-z0-9_-]{22}$/.test(raw)) throw new Error('房间密钥格式不对（应为 22 位 base64url）')
+  const bytes = Buffer.from(raw, 'base64url')
+  if (bytes.length !== ROOM_KEY_BYTES) throw new Error('房间密钥长度不对（应为 16 字节）')
+  return bytes
+}
+
+/** 公开定位用的房间哈希：同一个密钥永远落在同一个文件上。 */
+export function roomHash(key: string): string {
+  return createHash('sha256').update(parseRoomKey(key)).digest('hex').slice(0, 16)
+}
+
+function aesKey(key: string): Buffer {
+  const out = hkdfSync('sha256', parseRoomKey(key), HKDF_SALT, HKDF_INFO, 32)
+  return Buffer.from(out)
+}
+
+export function seal(key: string, plaintext: string, aad = ''): SealedBlob {
+  const iv = randomBytes(IV_BYTES)
+  const cipher = createCipheriv('aes-256-gcm', aesKey(key), iv, { authTagLength: TAG_BYTES })
+  if (aad !== '') cipher.setAAD(Buffer.from(aad, 'utf8'))
+  const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final(), cipher.getAuthTag()])
+  return { v: 1, alg: 'A256GCM', iv: iv.toString('base64url'), ct: ct.toString('base64url') }
+}
+
+export function open(key: string, blob: SealedBlob, aad = ''): string {
+  if (blob?.v !== 1 || blob.alg !== 'A256GCM') throw new Error('会合文件版本不认识')
+  const iv = Buffer.from(String(blob.iv), 'base64url')
+  const packed = Buffer.from(String(blob.ct), 'base64url')
+  if (iv.length !== IV_BYTES) throw new Error('会合文件 IV 长度不对')
+  if (packed.length <= TAG_BYTES) throw new Error('会合文件密文太短')
+  const ct = packed.subarray(0, packed.length - TAG_BYTES)
+  const tag = packed.subarray(packed.length - TAG_BYTES)
+  const decipher = createDecipheriv('aes-256-gcm', aesKey(key), iv, { authTagLength: TAG_BYTES })
+  if (aad !== '') decipher.setAAD(Buffer.from(aad, 'utf8'))
+  decipher.setAuthTag(tag)
+  return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8')
+}
+
+/** 二维码里放的载荷：仓库坐标 + 房间密钥（公开仓库只存密文，所以密钥可随码传）。 */
+export interface RendezvousQr {
+  v: 1
+  /** 形如 `westanke/dsh-rendezvous` */
+  repo: string
+  /** 分支，通常是 master */
+  branch: string
+  /** 仓库内文件路径 */
+  path: string
+  key: string
+}
+
+export function buildQr(qr: Omit<RendezvousQr, 'v'>): string {
+  const payload: RendezvousQr = {
+    v: 1,
+    repo: qr.repo.trim(),
+    branch: qr.branch.trim(),
+    path: qr.path.trim(),
+    key: qr.key.trim(),
+  }
+  return JSON.stringify(payload)
+}
+
+export function parseQr(text: string): RendezvousQr {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    throw new Error('二维码不是会合载荷（不是 JSON）')
+  }
+  const qr = value as Partial<RendezvousQr>
+  if (qr.v !== 1) throw new Error('二维码版本不认识')
+  if (typeof qr.repo !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(qr.repo)) throw new Error('二维码仓库坐标不对')
+  if (typeof qr.branch !== 'string' || qr.branch === '') throw new Error('二维码分支为空')
+  if (typeof qr.path !== 'string' || qr.path === '') throw new Error('二维码路径为空')
+  parseRoomKey(String(qr.key))
+  return qr as RendezvousQr
+}

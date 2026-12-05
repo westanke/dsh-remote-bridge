@@ -1,0 +1,254 @@
+import { describe, expect, it } from 'vitest'
+import { buildQr, createRoomKey, open, parseQr, parseRoomKey, roomHash, seal } from '../src/host/rendezvous/crypto.ts'
+import { buildPayload, openFile, parsePayload, sealFile } from '../src/host/rendezvous/payload.ts'
+import { GiteeClient, GiteeError } from '../src/host/rendezvous/gitee.ts'
+import { RendezvousService, RendezvousUnavailableError } from '../src/host/rendezvous/service.ts'
+import type { WorkspaceDatabase } from '../src/host/database.ts'
+
+describe('会合点信封加密', () => {
+  it('房间密钥与房间哈希稳定', () => {
+    const key = createRoomKey()
+    expect(key).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(parseRoomKey(key)).toHaveLength(16)
+    expect(roomHash(key)).toMatch(/^[0-9a-f]{16}$/)
+    expect(roomHash(key)).toBe(roomHash(key))
+    expect(roomHash(createRoomKey())).not.toBe(roomHash(key))
+  })
+
+  it('密文可解、改一个字节或换密钥就解不开', () => {
+    const key = createRoomKey()
+    const sealed = seal(key, '{"hello":"world"}', 'aad')
+    expect(open(key, sealed, 'aad')).toBe('{"hello":"world"}')
+    expect(() => open(key, sealed, 'other')).toThrow()
+    expect(() => open(createRoomKey(), sealed, 'aad')).toThrow()
+    const bytes = Buffer.from(sealed.ct, 'base64url')
+    bytes.writeUInt8((bytes[0] ?? 0) ^ 0xff, 0)
+    expect(() => open(key, { ...sealed, ct: bytes.toString('base64url') }, 'aad')).toThrow()
+  })
+
+  it('二维码载荷能往返且拒绝坏数据', () => {
+    const key = createRoomKey()
+    const text = buildQr({ repo: 'westanke/dsh-rendezvous', branch: 'master', path: 'rooms/abc.json', key })
+    expect(parseQr(text)).toMatchObject({ repo: 'westanke/dsh-rendezvous', key })
+    expect(() => parseQr('{"v":1,"repo":"bad","branch":"master","path":"x","key":"' + key + '"}')).toThrow()
+  })
+})
+
+describe('会合点载荷', () => {
+  const payload = buildPayload({
+    deviceId: 'dev-1',
+    deviceName: '书房电脑',
+    addresses: ['https://a.trycloudflare.com'],
+    bridge: '2.22.0',
+    updatedAt: '2026-12-06T00:10:00.000Z',
+  })
+
+  it('加密文件带序号，改序号解不开', () => {
+    const key = createRoomKey()
+    const file = sealFile(key, 7, payload)
+    expect(openFile(key, file).deviceName).toBe('书房电脑')
+    expect(() => openFile(key, { ...file, seq: 8 })).toThrow()
+  })
+
+  it('非法地址、空地址、坏配对码都被拒', () => {
+    expect(() => parsePayload(JSON.stringify({ ...payload, addresses: [] }))).toThrow()
+    expect(() => parsePayload(JSON.stringify({ ...payload, addresses: ['ftp://x'] }))).toThrow()
+    expect(() => parsePayload(JSON.stringify({ ...payload, pairing: { code: 'XYZ', expiresAt: '2026-12-06T00:20:00.000Z' } }))).toThrow()
+    const ok = parsePayload(JSON.stringify({ ...payload, pairing: { code: '0123456789', expiresAt: '2026-12-06T00:20:00.000Z' } }))
+    expect(ok.pairing?.code).toBe('0123456789')
+  })
+})
+
+interface StubResponse {
+  status: number
+  body: unknown
+}
+
+function stubFetch(responses: StubResponse[]): typeof fetch {
+  return (async () => {
+    const next = responses.shift()
+    if (next === undefined) throw new Error('unexpected request')
+    return new Response(JSON.stringify(next.body), { status: next.status, headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+}
+
+describe('Gitee 客户端', () => {
+  it('密码模式换令牌并读出用户名', async () => {
+    const client = new GiteeClient({
+      clientId: 'id',
+      clientSecret: 'secret',
+      fetchImpl: stubFetch([
+        { status: 200, body: { access_token: 'at', refresh_token: 'rt', expires_in: 86400 } },
+        { status: 200, body: { login: 'westanke' } },
+      ]),
+      now: () => 1_000_000,
+    })
+    const tokens = await client.passwordLogin('me@example.com', 'pw')
+    expect(tokens).toMatchObject({ accessToken: 'at', refreshToken: 'rt', login: 'westanke', expiresAt: 1_000_000 + 86_400_000 })
+  })
+
+  it('401 归一成 AUTH_FAILED，且不回显原始 body', async () => {
+    const client = new GiteeClient({
+      clientId: 'id',
+      clientSecret: 'secret',
+      fetchImpl: stubFetch([{ status: 401, body: { error: 'secret detail' } }]),
+    })
+    await expect(client.passwordLogin('me@example.com', 'pw')).rejects.toMatchObject({ code: 'AUTH_FAILED' })
+    try {
+      await client.passwordLogin('me@example.com', 'pw')
+    } catch (error) {
+      expect(String(error)).not.toContain('secret detail')
+    }
+  })
+
+  it('仓库不存在时创建，存在时直接返回默认分支', async () => {
+    const create = new GiteeClient({
+      fetchImpl: stubFetch([
+        { status: 404, body: {} },
+        { status: 201, body: { default_branch: 'master' } },
+        { status: 200, body: {} },
+      ]),
+    })
+    const tokens = { accessToken: 'at', refreshToken: 'rt', expiresAt: 0, login: 'westanke' }
+    expect(await create.ensureRepo(tokens, 'dsh-rendezvous')).toEqual({ owner: 'westanke', name: 'dsh-rendezvous', branch: 'master' })
+
+    const existing = new GiteeClient({
+      fetchImpl: stubFetch([{ status: 200, body: { default_branch: 'main', private: false } }]),
+    })
+    expect(await existing.ensureRepo(tokens, 'dsh-rendezvous')).toEqual({ owner: 'westanke', name: 'dsh-rendezvous', branch: 'main' })
+
+    const toPublic = new GiteeClient({
+      fetchImpl: stubFetch([
+        { status: 200, body: { default_branch: 'main', private: true } },
+        { status: 200, body: {} },
+      ]),
+    })
+    expect(await toPublic.ensureRepo(tokens, 'dsh-rendezvous')).toEqual({ owner: 'westanke', name: 'dsh-rendezvous', branch: 'main' })
+  })
+
+  it('写文件：新文件 POST 建、已有文件带 sha PUT 更新', async () => {
+    const tokens = { accessToken: 'at', refreshToken: '', expiresAt: 0, login: 'westanke' }
+    const repo = { owner: 'westanke', name: 'r', branch: 'master' }
+    const calls: { method: string; url: string }[] = []
+    const notFound = async (url: string, init?: RequestInit): Promise<Response> => {
+      calls.push({ method: init?.method ?? 'GET', url })
+      return new Response('null', { status: 404 })
+    }
+    const ok = (body: unknown) => async (url: string, init?: RequestInit): Promise<Response> => {
+      calls.push({ method: init?.method ?? 'GET', url })
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+
+    const createClient = new GiteeClient({
+      fetchImpl: (async (url: string, init?: RequestInit) =>
+        (init?.method ?? 'GET') === 'GET' ? notFound(url, init) : ok({})(url, init)) as typeof fetch,
+    })
+    await expect(createClient.writeFile(tokens, repo, 'rooms/a.json', '{}', 'm')).resolves.toEqual({ sha: '' })
+    expect(calls.at(-1)?.method).toBe('POST')
+
+    const updateClient = new GiteeClient({
+      fetchImpl: (async (url: string, init?: RequestInit) =>
+        (init?.method ?? 'GET') === 'GET' ? ok({ sha: 'old-sha' })(url, init) : ok({})(url, init)) as typeof fetch,
+    })
+    await expect(updateClient.writeFile(tokens, repo, 'rooms/a.json', '{}', 'm')).resolves.toEqual({ sha: 'old-sha' })
+    expect(calls.at(-1)?.method).toBe('PUT')
+  })
+
+  it('没有 OAuth 应用时明确报配置缺失', async () => {
+    const client = new GiteeClient()
+    await expect(client.passwordLogin('a', 'b')).rejects.toBeInstanceOf(GiteeError)
+    await expect(client.passwordLogin('a', 'b')).rejects.toMatchObject({ code: 'OAUTH_NOT_CONFIGURED' })
+  })
+})
+
+function memoryDatabase(): WorkspaceDatabase {
+  const store = new Map<string, string>()
+  return {
+    getSetting: (key: string) => store.get(key),
+    setSetting: (key: string, value: string) => { store.set(key, value) },
+  } as unknown as WorkspaceDatabase
+}
+
+function fakeClient(): GiteeClient {
+  return {
+    hasOauthApp: () => true,
+    passwordLogin: async () => ({ accessToken: 'at', refreshToken: 'rt', expiresAt: Date.now() + 86_400_000, login: 'westanke' }),
+    tokenLogin: async (token: string) => ({ accessToken: token, refreshToken: '', expiresAt: 0, login: 'westanke' }),
+    ensureRepo: async () => ({ owner: 'westanke', name: 'dsh-rendezvous', branch: 'master' }),
+    refresh: async () => { throw new Error('should not refresh') },
+    writeFile: async () => ({ sha: '' }),
+    rawUrl: (repo: { owner: string; name: string; branch: string }, path: string) => `https://gitee.com/${repo.owner}/${repo.name}/raw/${repo.branch}/${path}`,
+  } as unknown as GiteeClient
+}
+
+describe('会合服务', () => {
+  it('未登录时发布给明确的 NOT_LOGGED_IN，而不是空地址', async () => {
+    const service = new RendezvousService({
+      database: memoryDatabase(),
+      deviceId: 'dev-1',
+      deviceName: '电脑',
+      resolveAddresses: () => ['https://a.trycloudflare.com'],
+      client: fakeClient(),
+    })
+    await expect(service.publish()).rejects.toBeInstanceOf(RendezvousUnavailableError)
+    await expect(service.publish()).rejects.toMatchObject({ code: 'NOT_LOGGED_IN' })
+  })
+
+  it('登录后发布密文文件并可读回，序号单调递增', async () => {
+    const written: string[] = []
+    const client = fakeClient()
+    ;(client as unknown as { writeFile: unknown }).writeFile = async (_t: unknown, _r: unknown, _p: string, content: string) => {
+      written.push(content)
+      return { sha: '' }
+    }
+    const database = memoryDatabase()
+    const service = new RendezvousService({
+      database,
+      deviceId: 'dev-1',
+      deviceName: '电脑',
+      resolveAddresses: () => ['https://a.trycloudflare.com', 'http://192.168.1.5:3090'],
+      client,
+    })
+    const loggedIn = await service.login('me@example.com', 'pw')
+    expect(loggedIn.login).toBe('westanke')
+    expect(loggedIn.roomKey).toMatch(/^[A-Za-z0-9_-]{22}$/)
+
+    const seq = await service.publish()
+    expect(seq).toBe(1)
+    const key = service.status().roomKey as string
+    const file = JSON.parse(written[0] as string)
+    expect(openFile(key, file).addresses).toEqual(['https://a.trycloudflare.com', 'http://192.168.1.5:3090'])
+    expect(await service.publish()).toBe(2)
+    expect(service.status().lastError).toBeNull()
+    expect(database.getSetting('rendezvous.tokens')).toContain('at')
+    expect(database.getSetting('rendezvous.tokens')).not.toContain('pw')
+  })
+
+  it('私人令牌登录不需要 OAuth 应用', async () => {
+    const database = memoryDatabase()
+    const service = new RendezvousService({
+      database,
+      deviceId: 'dev-1',
+      deviceName: '电脑',
+      resolveAddresses: () => ['https://a.trycloudflare.com'],
+      client: fakeClient(),
+    })
+    const status = await service.loginWithToken('pat-value')
+    expect(status.login).toBe('westanke')
+    expect(database.getSetting('rendezvous.tokens')).toContain('pat-value')
+  })
+
+  it('没有可达地址时拒绝发布', async () => {
+    const database = memoryDatabase()
+    const service = new RendezvousService({
+      database,
+      deviceId: 'dev-1',
+      deviceName: '电脑',
+      resolveAddresses: () => [],
+      client: fakeClient(),
+    })
+    await service.login('me@example.com', 'pw')
+    await expect(service.publish()).rejects.toMatchObject({ code: 'NO_ADDRESS' })
+    expect(service.status().lastError).toContain('没有可达地址')
+  })
+})

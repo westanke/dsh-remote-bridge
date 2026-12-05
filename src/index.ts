@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { stat } from 'node:fs/promises'
 import { AuthService } from './host/auth.ts'
@@ -33,7 +34,9 @@ import { savePhonePhoto, type PhonePhotoStoreOptions } from './host/phone-photo-
 import { createImageRouteHandler, IMAGE_ROUTE, readHandoffSubdir } from './host/image-handoff.ts'
 import { timeoutSignal, SESSION_DIR_LOOKUP_TIMEOUT_MS } from './host/bridge/rpc.ts'
 import { wireRelative } from './host/path-policy.ts'
+import { candidateUrlsFor, defaultDisplayName } from './host/config-text.ts'
 import { defaultRemoteHost, normalizeListenerPort, resolveListenerHost } from './host/listener-config.ts'
+import { RendezvousService } from './host/rendezvous/service.ts'
 import { ApiRouter } from './host/router.ts'
 import { attachEmbeddedRoutes, RemoteApiServer } from './host/server.ts'
 import {
@@ -444,6 +447,29 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
       new Error(`dsh-remote-bridge: plugin update state relay failed (ignored): ${String(error)}`),
     )
   }
+  // 会合服务：把当前可达地址加密后上报到公开 Gitee 文件，App 扫码后凭仓库坐标 + 房间密钥
+  // 自动跟随地址（隧道重启也不用手动重配）。账号令牌只在本机 SQLite，密码不落盘。
+  const rendezvousDeviceKey = 'rendezvous.deviceId'
+  const rendezvousDeviceId = database.getSetting(rendezvousDeviceKey) ?? randomUUID()
+  if (database.getSetting(rendezvousDeviceKey) === undefined) database.setSetting(rendezvousDeviceKey, rendezvousDeviceId)
+  const rendezvous = new RendezvousService({
+    database,
+    deviceId: rendezvousDeviceId,
+    deviceName: defaultDisplayName(),
+    resolveAddresses: (scope) => candidateUrlsFor({
+      port: remote.status().port,
+      listenerHost: remote.status().host,
+      tunnelUrl: tunnels.publicState.url,
+      scope,
+    }),
+  })
+  rendezvous.start()
+  // 隧道地址一出现就补一次发布；失败只记在服务状态里，不碰隧道本身。
+  const disposeRendezvousTunnel = tunnels.onStatus(() => {
+    if (!rendezvous.status().enabled) return
+    void rendezvous.publish().catch(() => {})
+  })
+
   remote.setCapabilityResolver(() => kernelCapabilityFlags(resolveKernelCatalog()))
   router = new ApiRouter({
     database,
@@ -453,6 +479,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     settings,
     remote,
     tunnels,
+    rendezvous,
     cloudflaredBinDir: path.join(dataDir, 'cloudflared-bin'),
     // 空根时现场补一次工作区根（issue #8）：启动那次可能还没工作区可登记。
     ensureWorkspaceRoot: () => registerBuiltinWorkspaceRoot(ctx, database, workspaceRoots),
@@ -580,6 +607,8 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     ctx.logger.warn(new Error(`dsh-remote-bridge: dsh-Go panel attach failed (ignored): ${String(error)}`))
   }
   ctx.effect(() => async () => {
+    disposeRendezvousTunnel()
+    rendezvous.stop()
     disposeEmbedded()
     await remote.stop()
     await router.dispose()
