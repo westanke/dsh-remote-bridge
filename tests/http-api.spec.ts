@@ -58,8 +58,8 @@ describe('remote HTTP API', () => {
       expect(invalidListener.status).toBe(400)
       await expect(invalidListener.json()).resolves.toMatchObject({ error: { code: 'LISTENER_HOST_INVALID' } })
 
-      // Windows 上 `0.0.0.0` 由 `resolveListenerHost` 提升成 `::`（双栈，issue #1）。
-      const allInterfaces = process.platform === 'win32' ? '::' : '0.0.0.0'
+      // `0.0.0.0` 由 `resolveListenerHost` 归一成 `::`（双栈，issue #1；2026-12-06 起所有平台）。
+      const allInterfaces = '::'
       const customPort = await availablePort()
       const configure = await fetch(`${baseUrl}/manage/remote/listener`, {
         method: 'PUT',

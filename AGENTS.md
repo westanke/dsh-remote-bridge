@@ -353,7 +353,7 @@ minor、`openapi.yaml` 里 `deprecated` 已存在至少一个 minor、`dsh-Chat`
 - `IM 长文本掉字符：连接凭据不能走聊天窗口`
 - `隧道让回环判据失效`
 - `改 node_modules 里的插件产物不生效（pnpm 硬链接）`
-- `Windows 绑 0.0.0.0 不是双栈`
+- `绑 0.0.0.0 不是双栈（所有平台，不只 Windows）`
 - `cloudflared 归档名只按 linux 拼`
 - `隧道候选不能靠 kind 认`
 - `tunnel 候选表必须带实际端口`

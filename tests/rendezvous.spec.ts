@@ -212,6 +212,32 @@ function fakeClient(): GiteeClient {
 }
 
 describe('会合服务', () => {
+  it('发布固定取 all 范围：即使桥设了 lan/tun，会合点也四类地址都给', async () => {
+    const scopes: string[] = []
+    const client = fakeClient()
+    let lastContent = ''
+    ;(client as unknown as { writeFile: unknown }).writeFile = async (_t: unknown, _r: unknown, _p: string, content: string) => {
+      lastContent = content
+    }
+    const service = new RendezvousService({
+      database: memoryDatabase(),
+      deviceId: 'dev-1',
+      deviceName: '电脑',
+      resolveAddresses: (scope) => {
+        scopes.push(scope)
+        return ['https://a.trycloudflare.com', 'http://192.168.1.5:3090', 'http://100.64.1.2:3090', 'http://[2409:8a74::2]:3090']
+      },
+      client,
+    })
+    const logged = await service.login('me@example.com', 'pw')
+    await service.setEnabled(true, 'lan')
+    await service.publish()
+    expect(scopes.at(-1)).toBe('all')
+    const file = JSON.parse(lastContent) as { seq: number; blob: { v: 1; alg: 'A256GCM'; iv: string; ct: string } }
+    const opened = openFile(logged.roomKey as string, { v: 1, seq: file.seq, blob: file.blob })
+    expect(opened.addresses).toHaveLength(4)
+  })
+
   it('未登录时发布给明确的 NOT_LOGGED_IN，而不是空地址', async () => {
     const service = new RendezvousService({
       database: memoryDatabase(),

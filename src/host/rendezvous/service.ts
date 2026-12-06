@@ -222,7 +222,9 @@ export class RendezvousService {
     }
     const repo = config.repo
     if (repo === null) throw new RendezvousUnavailableError('NO_REPO', '还没有选择会合仓库')
-    const addresses = this.resolveAddresses(config.scope).filter((url) => /^https?:\/\//i.test(url))
+    // 会合点固定上报**全部**可达地址：局域网、虚拟网、IPv6、隧道。客户端按本机
+    // 能力过滤并分档探活，桥这里不做范围裁剪（否则出门就少一条路）。
+    const addresses = this.resolveAddresses('all').filter((url) => /^https?:\/\//i.test(url))
     if (addresses.length === 0) {
       config.lastError = '当前没有可达地址：先开隧道或连上局域网'
       this.saveConfig(config)

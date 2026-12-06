@@ -1590,21 +1590,23 @@ stays uncompressed when the client turns compression off（钉住 `/ws/mobile` �
 
 ---
 
-### Windows 绑 0.0.0.0 不是双栈
+### 绑 0.0.0.0 不是双栈（所有平台，不只 Windows）
 
-**症状**：Windows 机器上有公网 IPv6，接入面板却只列 IPv4；手动把设置的
+**症状**：机器上有公网 IPv6，接入面板和会合点却只列 IPv4；手动把设置的
 `listener_host` 改成 `::` 重启后才出现。另一个方向：以为绑了 `::` 就双栈，实际
 Linux 上 `net.ipv6.bindv6only=1` 时 IPv4 连不上。
 
-**根因**：`0.0.0.0` 是 IPv4 地址，绑它就是**纯 IPv4** socket。Linux 的
-`net.ipv6.bindv6only` 默认为 0，`::` 会自动接受 IPv4；Windows 要双栈必须绑 `::`
-且 `IPV6_V6ONLY = 0`。面板的 `allowsAddress` 按监听地址族过滤候选 —— 绑 IPv4 就
-正确地只给 IPv4，于是 IPv6 永远「不存在」（AtomGit issue #1）。
+**根因**：`0.0.0.0` 是 IPv4 地址，绑它就是**纯 IPv4** socket —— Node 在 Linux 上
+同样如此（`server.listen(port, '0.0.0.0')` 后连 `[::1]` 是 ECONNREFUSED，2.22 版
+注释里「Linux 会自动双栈」是错的）。要 IPv4+IPv6 都能连，只能绑 `::` 并显式
+`IPV6_V6ONLY = 0`。面板的 `allowsAddress` 按监听地址族过滤候选 —— 绑 IPv4 就正确
+地只给 IPv4，于是 IPv6 永远「不存在」（AtomGit issue #1）。
 
-**现在怎么办**：默认值走 `defaultRemoteHost()`（`win32 ? '::' : '0.0.0.0'`），
-绑定走 `listenOptionsFor()`（`::` 显式 `ipv6Only: false`），历史值走
-`resolveListenerHost()` 迁移（Windows 的 `0.0.0.0` → `::`）。**别在 Windows 上把
-`0.0.0.0` 当双栈**。
+**现在怎么办**：默认值统一 `::`（`defaultRemoteHost()`），绑定走
+`listenOptionsFor()`（`::` 显式 `ipv6Only: false`），历史值走
+`resolveListenerHost()` 迁移（任何平台的 `0.0.0.0` → `::`）。**别把 `0.0.0.0`
+当双栈**。会合服务固定按 `all` 范围上报（局域网/虚拟网/IPv6/隧道），不跟随
+`/tunnel` 的范围裁剪。
 
 **还有一个反向坑**：Windows 上把**回环**监听也换成 `::1` 会把本机访问全断掉 ——
 `::1` 与 `127.0.0.1` 在 Windows 是两套独立的栈。所以 `loopbackFor()` 在 Windows 上
