@@ -191,7 +191,7 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 | `POST` | `/manage/rendezvous/code` | 重新生成配置码（续期 24 小时）。房间密钥不轮换，已导入的设备不受影响 |
 | `POST` | `/manage/rendezvous/publish` | 立即发布；可选 `{ "pairingCode": "<10 位 hex>", "expiresAt": "<ISO 时间>" }` 把一次性配对码一起加密带上。失败 `503 RENDEZVOUS_PUBLISH_FAILED`，`NOT_LOGGED_IN` / `NO_ADDRESS` 等 code 在错误文案里 |
 
-公开文件的形状：`{ v: 1, seq: <单调递增>, blob: { v, alg: "A256GCM", iv, ct } }`；文件固定为仓库根的 `rendezvous.json`（一个账号一个桥）。
+公开文件的形状：`{ v: 1, seq: <单调递增>, blob: { v, alg: "A256GCM", iv, ct } }`；文件按桥固定为 `devices/<deviceId 哈希前 12 位>.json`，同一 Gitee 账号下的多台桥各写各的，互不覆盖。
 `seq` 的 AAD 绑定在信封里，App 只接受更大的 `seq`（防回滚/重放）。
 
 `create` 会先下载缺省的 `cloudflared`（官方 GitHub Release，版本 `CLOUDFLARED_VERSION`；

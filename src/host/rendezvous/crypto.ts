@@ -34,6 +34,15 @@ export function parseRoomKey(key: string): Buffer {
   return bytes
 }
 
+/**
+ * 一台桥一个文件：不同桥（哪怕同一个 Gitee 账号）各写各的 `devices/<hash>.json`，
+ * 互不覆盖。路径只由桥的 deviceId 决定，与房间密钥无关。
+ */
+export function deviceFile(deviceId: string): string {
+  const digest = createHash('sha256').update(String(deviceId)).digest('hex').slice(0, 12)
+  return `devices/${digest}.json`
+}
+
 /** 公开定位用的房间哈希：同一个密钥永远落在同一个文件上。 */
 export function roomHash(key: string): string {
   return createHash('sha256').update(parseRoomKey(key)).digest('hex').slice(0, 16)

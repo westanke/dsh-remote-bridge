@@ -1,5 +1,5 @@
 import type { WorkspaceDatabase } from '../database.ts'
-import { buildConfigCode, createRoomKey, parseRoomKey } from './crypto.ts'
+import { buildConfigCode, createRoomKey, deviceFile, parseRoomKey } from './crypto.ts'
 import { buildPayload, sealFile, type RendezvousPairing } from './payload.ts'
 import { GiteeClient, GiteeError, type GiteeRepo, type GiteeTokens } from './gitee.ts'
 import type { CandidateScope } from '../config-text.ts'
@@ -16,7 +16,6 @@ import { PLUGIN_VERSION } from '../../shared/version.ts'
 const CONFIG_KEY = 'rendezvous.config'
 const TOKENS_KEY = 'rendezvous.tokens'
 const DEFAULT_REPO = 'dsh-rendezvous'
-const FILE_PATH = 'rendezvous.json'
 /** 配置码有效期：够把码贴到另一台设备，过期后需在面板重新生成。 */
 export const CODE_TTL_MS = 24 * 60 * 60 * 1000
 /** 提前 2 分钟刷新，避免正好卡在过期点发布失败。 */
@@ -86,6 +85,8 @@ export class RendezvousService {
   private readonly resolveAddresses: (scope: CandidateScope) => string[]
   private readonly client: GiteeClient
   private readonly now: () => number
+  /** 这台桥在会合仓库里的固定文件：devices/<deviceId 哈希>.json */
+  private readonly filePath: string
   private started = false
   private inFlight: Promise<number> | null = null
 
@@ -96,13 +97,14 @@ export class RendezvousService {
     this.resolveAddresses = options.resolveAddresses
     this.client = options.client ?? new GiteeClient()
     this.now = options.now ?? Date.now
+    this.filePath = deviceFile(this.deviceId)
   }
 
   status(): RendezvousStatus {
     const config = this.loadConfig()
     const repo = config.repo
     const roomKey = config.roomKey === '' ? null : config.roomKey
-    const filePath = repo !== null && roomKey !== null ? FILE_PATH : null
+    const filePath = repo !== null && roomKey !== null ? this.filePath : null
     let code: string | null = null
     if (repo !== null && roomKey !== null && filePath !== null && config.login !== '') {
       try {
@@ -235,7 +237,7 @@ export class RendezvousService {
     })
     const file = sealFile(config.roomKey, seq, payload)
     try {
-      await this.client.writeFile(tokens, repo, FILE_PATH, `${JSON.stringify(file)}\n`, `rendezvous: seq ${seq}`)
+      await this.client.writeFile(tokens, repo, this.filePath, `${JSON.stringify(file)}\n`, `rendezvous: seq ${seq}`)
     } catch (error) {
       const message = safeMessage(error)
       config.lastError = message

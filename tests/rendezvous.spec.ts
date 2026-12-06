@@ -225,7 +225,8 @@ describe('会合服务', () => {
     expect(loggedIn.roomKey).toMatch(/^[A-Za-z0-9_-]{22}$/)
     expect(loggedIn.code).toMatch(/^DSH1:/)
     expect(loggedIn.codeExpiresAt).toBeGreaterThan(Date.now())
-    expect(parseConfigCode(loggedIn.code as string, Date.now())).toMatchObject({ path: 'rendezvous.json', login: 'westanke' })
+    expect(parseConfigCode(loggedIn.code as string, Date.now())).toMatchObject({ login: 'westanke' })
+    expect(parseConfigCode(loggedIn.code as string, Date.now()).path).toMatch(/^devices\/[0-9a-f]{12}\.json$/)
 
     const seq = await service.publish()
     expect(seq).toBe(1)
