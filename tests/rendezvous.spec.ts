@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildQr, createRoomKey, open, parseQr, parseRoomKey, roomHash, seal } from '../src/host/rendezvous/crypto.ts'
+import { buildConfigCode, buildQr, createRoomKey, open, parseConfigCode, parseQr, parseRoomKey, roomHash, seal } from '../src/host/rendezvous/crypto.ts'
 import { buildPayload, openFile, parsePayload, sealFile } from '../src/host/rendezvous/payload.ts'
 import { GiteeClient, GiteeError } from '../src/host/rendezvous/gitee.ts'
 import { RendezvousService, RendezvousUnavailableError } from '../src/host/rendezvous/service.ts'
@@ -24,6 +24,17 @@ describe('会合点信封加密', () => {
     const bytes = Buffer.from(sealed.ct, 'base64url')
     bytes.writeUInt8((bytes[0] ?? 0) ^ 0xff, 0)
     expect(() => open(key, { ...sealed, ct: bytes.toString('base64url') }, 'aad')).toThrow()
+  })
+
+  it('配置码带过期时间，过期就拒绝', () => {
+    const key = createRoomKey()
+    const now = 1_800_000_000_000
+    const code = buildConfigCode({ repo: 'westanke/dsh-rendezvous', branch: 'master', path: 'rendezvous.json', key, login: 'westanke', exp: now + 60_000 }, now)
+    expect(code.startsWith('DSH1:')).toBe(true)
+    expect(parseConfigCode(code, now)).toMatchObject({ login: 'westanke', path: 'rendezvous.json', key })
+    expect(() => parseConfigCode(code, now + 60_001)).toThrow('已过期')
+    expect(() => parseConfigCode(code.replace('DSH1:', 'DSH2:'), now)).toThrow()
+    expect(() => buildConfigCode({ repo: 'westanke/dsh-rendezvous', branch: 'master', path: 'rendezvous.json', key, login: 'westanke', exp: now }, now)).toThrow()
   })
 
   it('二维码载荷能往返且拒绝坏数据', () => {
@@ -212,6 +223,9 @@ describe('会合服务', () => {
     const loggedIn = await service.login('me@example.com', 'pw')
     expect(loggedIn.login).toBe('westanke')
     expect(loggedIn.roomKey).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(loggedIn.code).toMatch(/^DSH1:/)
+    expect(loggedIn.codeExpiresAt).toBeGreaterThan(Date.now())
+    expect(parseConfigCode(loggedIn.code as string, Date.now())).toMatchObject({ path: 'rendezvous.json', login: 'westanke' })
 
     const seq = await service.publish()
     expect(seq).toBe(1)

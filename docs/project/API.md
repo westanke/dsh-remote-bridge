@@ -183,14 +183,15 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/manage/rendezvous/status` | `{ available, passwordLogin, enabled, scope, login, repo, privateRepo, roomKey, seq, lastPublishedAt, lastError, filePath, rawUrl, qr }`。`passwordLogin:false` 表示没有配置 Gitee OAuth 应用（此时仍可用私人令牌登录）；`qr` 是二维码内容（含仓库坐标与房间密钥），`null` 表示还没登录 |
+| `GET` | `/manage/rendezvous/status` | `{ available, passwordLogin, enabled, scope, login, repo, privateRepo, roomKey, seq, lastPublishedAt, lastError, filePath, rawUrl, code, codeExpiresAt, codeExpired }`。`passwordLogin:false` 表示没有配置 Gitee OAuth 应用（此时仍可用私人令牌登录）；`code` 是 `DSH1:` 配置码（仓库坐标 + 房间密钥 + 过期时间 + 账号），`null` 表示还没登录 |
 | `POST` | `/manage/rendezvous/login` | 请求体 `{ "username", "password", "repoName"?, "privateRepo"? }`；用 OAuth2 密码模式换令牌（**密码不落盘**，只存 access/refresh token），自动建仓。失败 `401 RENDEZVOUS_LOGIN_FAILED` |
 | `POST` | `/manage/rendezvous/token` | 请求体 `{ "token": "<Gitee 私人令牌>", "repoName"?, "privateRepo"? }`；不需要 OAuth 应用，令牌只存本机。失败 `401 RENDEZVOUS_LOGIN_FAILED` |
 | `POST` | `/manage/rendezvous/logout` | 清掉本机令牌；房间密钥与仓库保留 |
-| `POST` | `/manage/rendezvous/enable` | `{ "enabled": boolean, "scope"?: "lan"\|"wan"\|"tun"\|"all" }`；开启时立即发布一次，之后每 5 分钟 + 隧道状态变化时刷新 |
+| `POST` | `/manage/rendezvous/enable` | `{ "enabled": boolean, "scope"?: "lan"\|"wan"\|"tun"\|"all" }`；开启时立即发布一次；之后只在隧道地址变化、桥启动与手动发布时刷新（地址不重启就不变，没有定时心跳） |
+| `POST` | `/manage/rendezvous/code` | 重新生成配置码（续期 24 小时）。房间密钥不轮换，已导入的设备不受影响 |
 | `POST` | `/manage/rendezvous/publish` | 立即发布；可选 `{ "pairingCode": "<10 位 hex>", "expiresAt": "<ISO 时间>" }` 把一次性配对码一起加密带上。失败 `503 RENDEZVOUS_PUBLISH_FAILED`，`NOT_LOGGED_IN` / `NO_ADDRESS` 等 code 在错误文案里 |
 
-公开文件的形状：`{ v: 1, seq: <单调递增>, blob: { v, alg: "A256GCM", iv, ct } }`。
+公开文件的形状：`{ v: 1, seq: <单调递增>, blob: { v, alg: "A256GCM", iv, ct } }`；文件固定为仓库根的 `rendezvous.json`（一个账号一个桥）。
 `seq` 的 AAD 绑定在信封里，App 只接受更大的 `seq`（防回滚/重放）。
 
 `create` 会先下载缺省的 `cloudflared`（官方 GitHub Release，版本 `CLOUDFLARED_VERSION`；

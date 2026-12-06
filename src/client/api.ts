@@ -94,7 +94,10 @@ export interface RendezvousStatus {
   lastError: string | null
   filePath: string | null
   rawUrl: string | null
-  qr: string | null
+  /** `DSH1:` 配置码文本；过期后为 null */
+  code: string | null
+  codeExpiresAt: number
+  codeExpired: boolean
 }
 
 export interface ConfigTextResult {
@@ -426,6 +429,11 @@ export class WorkspaceApi {
 
   async rendezvousPublish(): Promise<RendezvousStatus> {
     return this.manageJson('/rendezvous/publish', { method: 'POST', body: JSON.stringify({}) })
+  }
+
+  /** 重新生成配置码（续期 24 小时；房间密钥不变，已导入的设备不受影响）。 */
+  async rendezvousRegenerateCode(): Promise<RendezvousStatus> {
+    return this.manageJson('/rendezvous/code', { method: 'POST' })
   }
 
   /** 停止当前隧道。 */

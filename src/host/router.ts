@@ -156,6 +156,7 @@ const TUNNEL_MODE_EXEMPT_PATHS = new Set([
   // 面板驱动，否则用户永远报不上去（登录与退出不豁免：凭据面不在这条通道里开）。
   '/manage/rendezvous/status',
   '/manage/rendezvous/enable',
+  '/manage/rendezvous/code',
   '/manage/rendezvous/publish',
 ])
 

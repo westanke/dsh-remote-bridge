@@ -75,6 +75,12 @@ export async function manageRendezvous(ctx: RouteCtx): Promise<boolean> {
     return true
   }
 
+  if (pathname === '/manage/rendezvous/code') {
+    if (method !== 'POST') return false
+    sendJson(res, 200, service.regenerateCode())
+    return true
+  }
+
   if (pathname === '/manage/rendezvous/publish') {
     if (method !== 'POST') return false
     const body = asRecord(await readJson(req, MAX_BODY))

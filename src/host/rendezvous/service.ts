@@ -1,5 +1,5 @@
 import type { WorkspaceDatabase } from '../database.ts'
-import { roomHash, buildQr, createRoomKey, parseRoomKey } from './crypto.ts'
+import { buildConfigCode, createRoomKey, parseRoomKey } from './crypto.ts'
 import { buildPayload, sealFile, type RendezvousPairing } from './payload.ts'
 import { GiteeClient, GiteeError, type GiteeRepo, type GiteeTokens } from './gitee.ts'
 import type { CandidateScope } from '../config-text.ts'
@@ -16,8 +16,9 @@ import { PLUGIN_VERSION } from '../../shared/version.ts'
 const CONFIG_KEY = 'rendezvous.config'
 const TOKENS_KEY = 'rendezvous.tokens'
 const DEFAULT_REPO = 'dsh-rendezvous'
-const FILE_PATH = 'rooms'
-const PUBLISH_INTERVAL_MS = 5 * 60 * 1000
+const FILE_PATH = 'rendezvous.json'
+/** 配置码有效期：够把码贴到另一台设备，过期后需在面板重新生成。 */
+export const CODE_TTL_MS = 24 * 60 * 60 * 1000
 /** 提前 2 分钟刷新，避免正好卡在过期点发布失败。 */
 const REFRESH_MARGIN_MS = 2 * 60 * 1000
 
@@ -28,6 +29,7 @@ interface StoredConfig {
   repo: GiteeRepo | null
   privateRepo: boolean
   roomKey: string
+  codeExpiresAt: number
   seq: number
   lastPublishedAt: number
   lastError: string | null
@@ -48,8 +50,10 @@ export interface RendezvousStatus {
   lastError: string | null
   filePath: string | null
   rawUrl: string | null
-  /** 二维码内容：仓库坐标 + 房间密钥，App 扫一次即可长期使用 */
-  qr: string | null
+  /** 配置码文本（`DSH1:` 开头）：仓库坐标 + 房间密钥 + 过期时间，App 导入一次即可长期使用 */
+  code: string | null
+  codeExpiresAt: number
+  codeExpired: boolean
 }
 
 export interface RendezvousPublishInput {
@@ -64,7 +68,6 @@ export interface RendezvousServiceOptions {
   resolveAddresses(scope: CandidateScope): string[]
   client?: GiteeClient
   now?: () => number
-  intervalMs?: number
 }
 
 export class RendezvousUnavailableError extends Error {
@@ -83,8 +86,7 @@ export class RendezvousService {
   private readonly resolveAddresses: (scope: CandidateScope) => string[]
   private readonly client: GiteeClient
   private readonly now: () => number
-  private readonly intervalMs: number
-  private timer: NodeJS.Timeout | null = null
+  private started = false
   private inFlight: Promise<number> | null = null
 
   constructor(options: RendezvousServiceOptions) {
@@ -94,20 +96,22 @@ export class RendezvousService {
     this.resolveAddresses = options.resolveAddresses
     this.client = options.client ?? new GiteeClient()
     this.now = options.now ?? Date.now
-    this.intervalMs = options.intervalMs ?? PUBLISH_INTERVAL_MS
   }
 
   status(): RendezvousStatus {
     const config = this.loadConfig()
     const repo = config.repo
     const roomKey = config.roomKey === '' ? null : config.roomKey
-    const filePath = repo !== null && roomKey !== null ? this.filePathFor(roomKey) : null
-    let qr: string | null = null
-    if (repo !== null && roomKey !== null && filePath !== null) {
+    const filePath = repo !== null && roomKey !== null ? FILE_PATH : null
+    let code: string | null = null
+    if (repo !== null && roomKey !== null && filePath !== null && config.login !== '') {
       try {
-        qr = buildQr({ repo: `${repo.owner}/${repo.name}`, branch: repo.branch, path: filePath, key: roomKey })
+        code = buildConfigCode(
+          { repo: `${repo.owner}/${repo.name}`, branch: repo.branch, path: filePath, key: roomKey, login: config.login, exp: config.codeExpiresAt },
+          this.now(),
+        )
       } catch {
-        qr = null
+        code = null
       }
     }
     return {
@@ -124,7 +128,9 @@ export class RendezvousService {
       lastError: config.lastError,
       filePath,
       rawUrl: repo !== null && filePath !== null ? this.client.rawUrl(repo, filePath) : null,
-      qr,
+      code,
+      codeExpiresAt: config.codeExpiresAt,
+      codeExpired: config.codeExpiresAt > 0 && config.codeExpiresAt <= this.now(),
     }
   }
 
@@ -143,6 +149,7 @@ export class RendezvousService {
     const repo = await this.client.ensureRepo(tokens, repoName, privateRepo)
     const config = this.loadConfig()
     if (config.roomKey === '') config.roomKey = createRoomKey()
+    if (config.codeExpiresAt <= this.now()) config.codeExpiresAt = this.now() + CODE_TTL_MS
     config.login = tokens.login
     config.repo = repo
     config.privateRepo = privateRepo
@@ -157,6 +164,14 @@ export class RendezvousService {
     const config = this.loadConfig()
     config.login = ''
     config.lastError = null
+    this.saveConfig(config)
+    return this.status()
+  }
+
+  /** 重新生成配置码：续期，不轮换房间密钥（轮换会让已导入的设备立刻解不开新内容）。 */
+  regenerateCode(): RendezvousStatus {
+    const config = this.loadConfig()
+    config.codeExpiresAt = this.now() + CODE_TTL_MS
     this.saveConfig(config)
     return this.status()
   }
@@ -177,20 +192,16 @@ export class RendezvousService {
     return this.inFlight
   }
 
+  /** 只在启动、隧道地址变化、手动发布时上报；地址本身不重启就不变，不做定时心跳。 */
   start(): void {
-    if (this.timer !== null) return
-    this.timer = setInterval(() => {
-      const config = this.loadConfig()
-      if (!config.enabled) return
-      this.publish().catch(() => {})
-    }, this.intervalMs)
-    this.timer.unref?.()
+    if (this.started) return
+    this.started = true
+    const config = this.loadConfig()
+    if (config.enabled) this.publish().catch(() => {})
   }
 
   stop(): void {
-    if (this.timer === null) return
-    clearInterval(this.timer)
-    this.timer = null
+    this.started = false
   }
 
   private async publishOnce(input: RendezvousPublishInput): Promise<number> {
@@ -224,7 +235,7 @@ export class RendezvousService {
     })
     const file = sealFile(config.roomKey, seq, payload)
     try {
-      await this.client.writeFile(tokens, repo, this.filePathFor(config.roomKey), `${JSON.stringify(file)}\n`, `rendezvous: seq ${seq}`)
+      await this.client.writeFile(tokens, repo, FILE_PATH, `${JSON.stringify(file)}\n`, `rendezvous: seq ${seq}`)
     } catch (error) {
       const message = safeMessage(error)
       config.lastError = message
@@ -236,10 +247,6 @@ export class RendezvousService {
     config.lastError = null
     this.saveConfig(config)
     return seq
-  }
-
-  private filePathFor(roomKey: string): string {
-    return `${FILE_PATH}/${roomHash(roomKey)}.json`
   }
 
   private loadConfig(): StoredConfig {
@@ -254,6 +261,7 @@ export class RendezvousService {
           repo: validRepo(parsed.repo) ? parsed.repo : null,
           privateRepo: parsed.privateRepo === true,
           roomKey: typeof parsed.roomKey === 'string' ? parsed.roomKey : '',
+          codeExpiresAt: Number.isFinite(parsed.codeExpiresAt) ? Number(parsed.codeExpiresAt) : 0,
           seq: Number.isInteger(parsed.seq) && Number(parsed.seq) > 0 ? Number(parsed.seq) : 0,
           lastPublishedAt: Number.isFinite(parsed.lastPublishedAt) ? Number(parsed.lastPublishedAt) : 0,
           lastError: typeof parsed.lastError === 'string' && parsed.lastError !== '' ? parsed.lastError : null,
@@ -269,6 +277,7 @@ export class RendezvousService {
       repo: null,
       privateRepo: false,
       roomKey: '',
+      codeExpiresAt: 0,
       seq: 0,
       lastPublishedAt: 0,
       lastError: null,

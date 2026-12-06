@@ -31,14 +31,14 @@ export function RendezvousSection(): JSX.Element {
   }, [api])
 
   useEffect(() => {
-    const text = status?.qr
+    const text = status?.code
     if (text === undefined || text === null) { setQrImage(undefined); return }
     let alive = true
     void QRCode.toDataURL(text, { margin: 1, width: 200 })
       .then(url => { if (alive) setQrImage(url) })
       .catch(() => { if (alive) setQrImage(undefined) })
     return () => { alive = false }
-  }, [status?.qr])
+  }, [status?.code])
 
   function run(action: () => Promise<RendezvousStatus>): void {
     setBusy(true)
@@ -89,6 +89,12 @@ export function RendezvousSection(): JSX.Element {
     {loggedIn && status !== undefined && <div style={{ marginTop: 10 }}>
       <div className="daw-list-meta">{t('rendezvousLoggedIn', { login: status.login })}{status.privateRepo ? ' · private' : ' · public'}</div>
       {status.rawUrl !== null && <div className="daw-url-row" style={{ marginTop: 6 }}><div className="daw-tunnel-url">{status.rawUrl}</div></div>}
+      {status.code !== null && <div style={{ marginTop: 10 }}>
+        <div className="daw-list-meta">{t('rendezvousCodeLabel')}</div>
+        <textarea className="daw-input" readOnly rows={3} value={status.code} style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }} />
+        <div className="daw-list-meta">{t('rendezvousCodeExpires', { time: new Date(status.codeExpiresAt).toLocaleString() })}</div>
+      </div>}
+      {status.codeExpired && <div className="daw-warning" role="alert" style={{ marginTop: 8 }}>{t('rendezvousCodeExpired')}</div>}
       {qrImage !== undefined && <div style={{ marginTop: 10, textAlign: 'center' }}>
         <img src={qrImage} alt={t('rendezvousTitle')} width={200} height={200} />
         <div className="daw-list-meta">{t('rendezvousQrHint')}</div>
@@ -100,6 +106,7 @@ export function RendezvousSection(): JSX.Element {
       <div className="daw-inline-command" style={{ marginTop: 8 }}>
         <button className="daw-command" disabled={busy} onClick={() => run(() => api.rendezvousSetEnabled(!status.enabled))}>{status.enabled ? t('rendezvousDisable') : t('rendezvousEnable')}</button>
         <button className="daw-command" disabled={busy} onClick={() => run(() => api.rendezvousPublish())}>{t('rendezvousPublishNow')}</button>
+        <button className="daw-command" disabled={busy} onClick={() => run(() => api.rendezvousRegenerateCode())}>{t('rendezvousRegenerateCode')}</button>
         <button className="daw-command" disabled={busy} onClick={() => run(() => api.rendezvousLogout())}>{t('rendezvousLogout')}</button>
       </div>
     </div>}

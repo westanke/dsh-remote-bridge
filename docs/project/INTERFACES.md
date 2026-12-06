@@ -620,6 +620,9 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export function seal` | `src/host/rendezvous/crypto.ts` | function |
 | `export function open` | `src/host/rendezvous/crypto.ts` | function |
 | `export function buildQr` | `src/host/rendezvous/crypto.ts` | function |
+| `export function buildConfigCode` | `src/host/rendezvous/crypto.ts` | function |
+| `export function parseConfigCode` | `src/host/rendezvous/crypto.ts` | function |
+| `export function regenerateCode` | `src/host/rendezvous/service.ts` | method |
 | `export async function manageRendezvous` | `src/host/routes/rendezvous.ts` | function |
 | `export interface RemoteControl` | `src/host/router.ts` | interface |
 | `export class TunnelListener` | `src/host/tunnel-listener.ts` | class |

@@ -104,3 +104,58 @@ export function parseQr(text: string): RendezvousQr {
   parseRoomKey(String(qr.key))
   return qr as RendezvousQr
 }
+
+/**
+ * 配置码：客户端一次性导入的文本，前缀 `DSH1:`，内容是 base64url(JSON)。
+ * 带 `exp`（毫秒时间戳）；过期后客户端拒绝导入，需在桥面板重新生成。
+ * 房间密钥不随重新生成而轮换——否则已导入的设备会立刻解不开新内容。
+ */
+export const CONFIG_CODE_PREFIX = 'DSH1:'
+
+export interface RendezvousCode {
+  v: 1
+  k: 'rdv'
+  repo: string
+  branch: string
+  path: string
+  key: string
+  /** 桥登录的 Gitee 账号；客户端用它校验「必须同一个账号」 */
+  login: string
+  /** 过期时间（毫秒时间戳） */
+  exp: number
+}
+
+export function buildConfigCode(input: Omit<RendezvousCode, 'v' | 'k'>, now: number): string {
+  const payload: RendezvousCode = {
+    v: 1,
+    k: 'rdv',
+    repo: input.repo.trim(),
+    branch: input.branch.trim(),
+    path: input.path.trim(),
+    key: input.key.trim(),
+    login: input.login.trim(),
+    exp: input.exp,
+  }
+  if (!Number.isFinite(payload.exp) || payload.exp <= now) throw new Error('配置码过期时间必须晚于现在')
+  return CONFIG_CODE_PREFIX + Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')
+}
+
+export function parseConfigCode(text: string, now: number): RendezvousCode {
+  const raw = String(text ?? '').trim()
+  if (!raw.startsWith(CONFIG_CODE_PREFIX)) throw new Error('配置码格式不对（应以 DSH1: 开头）')
+  let value: unknown
+  try {
+    value = JSON.parse(Buffer.from(raw.slice(CONFIG_CODE_PREFIX.length), 'base64url').toString('utf8'))
+  } catch {
+    throw new Error('配置码内容不是合法 JSON')
+  }
+  const code = value as Partial<RendezvousCode>
+  if (code.v !== 1 || code.k !== 'rdv') throw new Error('配置码版本不认识')
+  if (typeof code.repo !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(code.repo)) throw new Error('配置码仓库坐标不对')
+  if (typeof code.branch !== 'string' || code.branch === '') throw new Error('配置码分支为空')
+  if (typeof code.path !== 'string' || code.path === '') throw new Error('配置码路径为空')
+  parseRoomKey(String(code.key))
+  if (typeof code.login !== 'string' || code.login === '') throw new Error('配置码缺少账号')
+  if (typeof code.exp !== 'number' || code.exp <= now) throw new Error('配置码已过期，请在桥面板重新生成')
+  return code as RendezvousCode
+}
