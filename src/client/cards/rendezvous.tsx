@@ -7,7 +7,7 @@
  * 判据 0（登录与退出不豁免，凭据面不在这条通道里开）。
  */
 import { useEffect, useState } from 'react'
-import QRCode from 'qrcode'
+import QRCode from 'qrcode/lib/browser'
 import type { RendezvousStatus } from '../api.ts'
 import { useWorkspaceI18n } from '../i18n.tsx'
 import { useCards } from './context.ts'

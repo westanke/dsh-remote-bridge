@@ -2068,3 +2068,17 @@ WS 事件流那一路还多一层 `type:'event'`。而 `expandEvent` 早先只�
 四种形状（扁平 / `{event:{…}}` / `{type:'event',event:{…}}` / 字符串正文）各一例，
 且「包装里没有可换的图时原样返回」钉住「不白改一遍形状」。回退验证：拿旧实现跑，
 三条用例必红。
+
+### 浏览器 bundle 引了 Node 的 fs（客户端入口整条不激活）
+
+2026-12-06 实测：会合卡用 `import QRCode from 'qrcode'`，`qrcode` 的包根是 Node 构建
+（`lib/index.js` 引 `fs`/`stream`/`zlib`/`util`），tsdown 的 `platform: 'browser'` 不会自动套
+包的 `browser` 字段，于是 `lib/client.cjs` 里留下 `require("fs")`。宿主浏览器侧模块表没有 `fs`，
+报 `dsh-remote-bridge: import failed: client-modules: require("fs") missed the module table`，
+**整个客户端入口不激活**：设置页的桥卡片全部消失，但 HTTP 面完全正常，最容易误判成「桥没起来」。
+
+- 判据：打开 WebUI 后桥的设置卡不见了 / 控制台有 `import failed`；`grep -c 'require("fs")' lib/client.cjs` > 0。
+- 修法：浏览器侧只用浏览器入口，如 `qrcode/lib/browser`（canvas/svg，无 Node 内建），配一个
+  `src/client/qrcode-browser.d.ts` 的 `declare module` 声明；构建后确认
+  `grep -o 'require("[a-z:/@.-]*")' lib/client.cjs | sort -u` 只剩 `react` / `react/jsx-runtime`。
+- 为什么难发现：宿主侧 HTTP 200、手机能连、`pnpm check` 全绿（客户端 bundle 没有做浏览器加载测试）。

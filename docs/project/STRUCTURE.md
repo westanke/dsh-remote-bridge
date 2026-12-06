@@ -416,6 +416,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/client/i18n.tsx` | file | 双语文案与语言 store |
 | `src/client/index.tsx` | file | 客户端插件入口与 slot 注册（设置页那一节只登记一次，label 交 thunk） |
 | `src/client/plugins.tsx` | file | 插件清单的右侧栏 tab 形态 |
+| `src/client/qrcode-browser.d.ts` | file | `qrcode/lib/browser` 子路径的类型声明（避免浏览器 bundle 引入 Node 的 fs） |
 | `src/client/styles.ts` | file | 面板 CSS |
 | `src/client/workspace.tsx` | file | 手机设置面板外壳：分区常量、共享状态持有（refresh/隧道/通知）、CardsProvider 接线 |
 | `src/client/cards/` | dir | 每张设置卡一个文件（2026-10-31 从 workspace.tsx 拆出） |
