@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildConfigCode, buildQr, createRoomKey, open, parseConfigCode, parseQr, parseRoomKey, roomHash, seal } from '../src/host/rendezvous/crypto.ts'
+import { buildConfigCode, buildQr, createBridgeIdentity, createRoomKey, open, parseConfigCode, parseQr, parseRoomKey, roomHash, seal, signSnapshot, verifySnapshot } from '../src/host/rendezvous/crypto.ts'
 import { buildPayload, openFile, parsePayload, sealFile } from '../src/host/rendezvous/payload.ts'
 import { GiteeClient, GiteeError } from '../src/host/rendezvous/gitee.ts'
 import { RendezvousService, RendezvousUnavailableError } from '../src/host/rendezvous/service.ts'
@@ -28,13 +28,32 @@ describe('会合点信封加密', () => {
 
   it('配置码带过期时间，过期就拒绝', () => {
     const key = createRoomKey()
+    const identity = createBridgeIdentity()
     const now = 1_800_000_000_000
-    const code = buildConfigCode({ repo: 'westanke/dsh-rendezvous', branch: 'master', path: 'rendezvous.json', key, login: 'westanke', exp: now + 60_000 }, now)
+    const code = buildConfigCode({ repo: 'westanke/dsh-rendezvous', branch: 'master', path: 'rendezvous.json', key, login: 'westanke', pub: identity.publicKey, exp: now + 60_000 }, now)
     expect(code.startsWith('DSH1:')).toBe(true)
-    expect(parseConfigCode(code, now)).toMatchObject({ login: 'westanke', path: 'rendezvous.json', key })
+    expect(parseConfigCode(code, now)).toMatchObject({ login: 'westanke', path: 'rendezvous.json', key, pub: identity.publicKey })
     expect(() => parseConfigCode(code, now + 60_001)).toThrow('已过期')
     expect(() => parseConfigCode(code.replace('DSH1:', 'DSH2:'), now)).toThrow()
-    expect(() => buildConfigCode({ repo: 'westanke/dsh-rendezvous', branch: 'master', path: 'rendezvous.json', key, login: 'westanke', exp: now }, now)).toThrow()
+    expect(() => buildConfigCode({ repo: 'westanke/dsh-rendezvous', branch: 'master', path: 'rendezvous.json', key, login: 'westanke', pub: identity.publicKey, exp: now }, now)).toThrow()
+  })
+
+  it('地址快照签名：只有桥私钥能签，换内容/换桥都验不过', () => {
+    const identity = createBridgeIdentity()
+    const other = createBridgeIdentity()
+    const key = createRoomKey()
+    const file = sealFile(key, 3, buildPayload({
+      deviceId: 'dev-1',
+      deviceName: '电脑',
+      addresses: ['https://a.trycloudflare.com'],
+      bridge: '2.22.0',
+      updatedAt: '2026-12-06T00:10:00.000Z',
+    }))
+    const sig = signSnapshot(identity.privateKey, 3, file.blob)
+    expect(verifySnapshot(identity.publicKey, 3, file.blob, sig)).toBe(true)
+    expect(verifySnapshot(other.publicKey, 3, file.blob, sig)).toBe(false)
+    expect(verifySnapshot(identity.publicKey, 4, file.blob, sig)).toBe(false)
+    expect(verifySnapshot(identity.publicKey, 3, { ...file.blob, ct: file.blob.ct }, sig.replace(/^./, (c) => c === 'A' ? 'B' : 'A'))).toBe(false)
   })
 
   it('二维码载荷能往返且拒绝坏数据', () => {

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, createPublicKey, generateKeyPairSync, hkdfSync, randomBytes, sign, verify } from 'node:crypto'
 
 /**
  * 会合点的信封加密：公开存储里只有密文，密钥只存在于桥与本机 App 之间。
@@ -32,6 +32,52 @@ export function parseRoomKey(key: string): Buffer {
   const bytes = Buffer.from(raw, 'base64url')
   if (bytes.length !== ROOM_KEY_BYTES) throw new Error('房间密钥长度不对（应为 16 字节）')
   return bytes
+}
+
+/**
+ * 桥的身份密钥（Ed25519）：首配时通过配置码交给客户端，之后客户端固定它。
+ * 地址更新用私钥签名，客户端用固定下来的公钥验签 —— 即使客户端解出过密文
+ * （或被伪造的仓库写入），也无法冒充桥发一条新地址。
+ */
+const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex')
+
+export interface BridgeIdentity {
+  /** PKCS#8 PEM，只在本机 SQLite */
+  privateKey: string
+  /** 原始 32 字节公钥，base64url */
+  publicKey: string
+}
+
+export function createBridgeIdentity(): BridgeIdentity {
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+  const raw = publicKey.export({ type: 'spki', format: 'der' }).subarray(ED25519_SPKI_PREFIX.length)
+  return {
+    privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    publicKey: raw.toString('base64url'),
+  }
+}
+
+function snapshotMessage(seq: number, blob: SealedBlob): Buffer {
+  return Buffer.from(`dsh-rdv-sig-v1|${seq}|${blob.iv}|${blob.ct}`, 'utf8')
+}
+
+export function signSnapshot(privateKey: string, seq: number, blob: SealedBlob): string {
+  return sign(null, snapshotMessage(seq, blob), privateKey).toString('base64url')
+}
+
+export function verifySnapshot(publicKey: string, seq: number, blob: SealedBlob, signature: string): boolean {
+  try {
+    const raw = Buffer.from(publicKey, 'base64url')
+    if (raw.length !== 32) return false
+    const key = createPublicKey({
+      key: Buffer.concat([ED25519_SPKI_PREFIX, raw]),
+      format: 'der',
+      type: 'spki',
+    })
+    return verify(null, snapshotMessage(seq, blob), key, Buffer.from(signature, 'base64url'))
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -130,6 +176,8 @@ export interface RendezvousCode {
   key: string
   /** 桥登录的 Gitee 账号；客户端用它校验「必须同一个账号」 */
   login: string
+  /** 桥的 Ed25519 公钥（base64url）；客户端固定它验签，地址更新才算可信 */
+  pub: string
   /** 过期时间（毫秒时间戳） */
   exp: number
 }
@@ -143,6 +191,7 @@ export function buildConfigCode(input: Omit<RendezvousCode, 'v' | 'k'>, now: num
     path: input.path.trim(),
     key: input.key.trim(),
     login: input.login.trim(),
+    pub: input.pub.trim(),
     exp: input.exp,
   }
   if (!Number.isFinite(payload.exp) || payload.exp <= now) throw new Error('配置码过期时间必须晚于现在')
@@ -165,6 +214,7 @@ export function parseConfigCode(text: string, now: number): RendezvousCode {
   if (typeof code.path !== 'string' || code.path === '') throw new Error('配置码路径为空')
   parseRoomKey(String(code.key))
   if (typeof code.login !== 'string' || code.login === '') throw new Error('配置码缺少账号')
+  if (typeof code.pub !== 'string' || Buffer.from(code.pub, 'base64url').length !== 32) throw new Error('配置码缺少桥公钥')
   if (typeof code.exp !== 'number' || code.exp <= now) throw new Error('配置码已过期，请在桥面板重新生成')
   return code as RendezvousCode
 }

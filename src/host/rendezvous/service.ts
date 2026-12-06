@@ -1,5 +1,5 @@
 import type { WorkspaceDatabase } from '../database.ts'
-import { buildConfigCode, createRoomKey, deviceFile, parseRoomKey } from './crypto.ts'
+import { buildConfigCode, createBridgeIdentity, createRoomKey, deviceFile, parseRoomKey, signSnapshot } from './crypto.ts'
 import { buildPayload, sealFile, type RendezvousPairing } from './payload.ts'
 import { GiteeClient, GiteeError, type GiteeRepo, type GiteeTokens } from './gitee.ts'
 import type { CandidateScope } from '../config-text.ts'
@@ -28,6 +28,9 @@ interface StoredConfig {
   repo: GiteeRepo | null
   privateRepo: boolean
   roomKey: string
+  /** 桥的 Ed25519 身份（首配后客户端固定公钥，地址更新一律验签） */
+  privateKey: string
+  publicKey: string
   codeExpiresAt: number
   seq: number
   lastPublishedAt: number
@@ -109,7 +112,7 @@ export class RendezvousService {
     if (repo !== null && roomKey !== null && filePath !== null && config.login !== '') {
       try {
         code = buildConfigCode(
-          { repo: `${repo.owner}/${repo.name}`, branch: repo.branch, path: filePath, key: roomKey, login: config.login, exp: config.codeExpiresAt },
+          { repo: `${repo.owner}/${repo.name}`, branch: repo.branch, path: filePath, key: roomKey, login: config.login, pub: config.publicKey, exp: config.codeExpiresAt },
           this.now(),
         )
       } catch {
@@ -151,6 +154,11 @@ export class RendezvousService {
     const repo = await this.client.ensureRepo(tokens, repoName, privateRepo)
     const config = this.loadConfig()
     if (config.roomKey === '') config.roomKey = createRoomKey()
+    if (config.publicKey === '') {
+      const identity = createBridgeIdentity()
+      config.privateKey = identity.privateKey
+      config.publicKey = identity.publicKey
+    }
     if (config.codeExpiresAt <= this.now()) config.codeExpiresAt = this.now() + CODE_TTL_MS
     config.login = tokens.login
     config.repo = repo
@@ -236,8 +244,9 @@ export class RendezvousService {
       ...(input.pairing === undefined ? {} : { pairing: input.pairing }),
     })
     const file = sealFile(config.roomKey, seq, payload)
+    const signed = { ...file, sig: signSnapshot(config.privateKey, seq, file.blob) }
     try {
-      await this.client.writeFile(tokens, repo, this.filePath, `${JSON.stringify(file)}\n`, `rendezvous: seq ${seq}`)
+      await this.client.writeFile(tokens, repo, this.filePath, `${JSON.stringify(signed)}\n`, `rendezvous: seq ${seq}`)
     } catch (error) {
       const message = safeMessage(error)
       config.lastError = message
@@ -263,6 +272,8 @@ export class RendezvousService {
           repo: validRepo(parsed.repo) ? parsed.repo : null,
           privateRepo: parsed.privateRepo === true,
           roomKey: typeof parsed.roomKey === 'string' ? parsed.roomKey : '',
+          privateKey: typeof parsed.privateKey === 'string' ? parsed.privateKey : '',
+          publicKey: typeof parsed.publicKey === 'string' ? parsed.publicKey : '',
           codeExpiresAt: Number.isFinite(parsed.codeExpiresAt) ? Number(parsed.codeExpiresAt) : 0,
           seq: Number.isInteger(parsed.seq) && Number(parsed.seq) > 0 ? Number(parsed.seq) : 0,
           lastPublishedAt: Number.isFinite(parsed.lastPublishedAt) ? Number(parsed.lastPublishedAt) : 0,
@@ -279,6 +290,8 @@ export class RendezvousService {
       repo: null,
       privateRepo: false,
       roomKey: '',
+      privateKey: '',
+      publicKey: '',
       codeExpiresAt: 0,
       seq: 0,
       lastPublishedAt: 0,
