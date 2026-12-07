@@ -20,7 +20,7 @@ export function RendezvousSection(): JSX.Element {
   const [oauthPending, setOauthPending] = useState(false)
   const [repoName, setRepoName] = useState('')
   const [token, setToken] = useState('')
-  const [privateRepo, setPrivateRepo] = useState(false)
+  const [privateRepo, setPrivateRepo] = useState(true)
   const [qrImage, setQrImage] = useState<string | undefined>(undefined)
 
   useEffect(() => {

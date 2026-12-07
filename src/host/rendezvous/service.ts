@@ -295,6 +295,20 @@ export class RendezvousService {
     const signed = { ...file, sig: signSnapshot(config.privateKey, seq, file.blob) }
     try {
       await this.client.writeFile(tokens, repo, this.filePath, `${JSON.stringify(signed)}\n`, `rendezvous: seq ${seq}`)
+      // 私有仓库：同账号客户端无需房间密钥，直接读明文地址（仓库权限即访问控制）。
+      // 公开仓库不写这份，避免把局域网/IPv6 地址暴露给所有人。
+      if (config.privateRepo) {
+        const state = {
+          v: 1,
+          seq,
+          deviceId: this.deviceId,
+          deviceName: this.deviceName,
+          addresses,
+          bridge: PLUGIN_VERSION,
+          updatedAt: payload.updatedAt,
+        }
+        await this.client.writeFile(tokens, repo, 'state.json', `${JSON.stringify(state, null, 2)}\n`, `rendezvous: state ${seq}`)
+      }
     } catch (error) {
       const message = safeMessage(error)
       config.lastError = message

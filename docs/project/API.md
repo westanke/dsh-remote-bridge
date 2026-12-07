@@ -196,6 +196,11 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 公开文件的形状：`{ v: 1, seq: <单调递增>, blob: { v, alg: "A256GCM", iv, ct }, sig }`；`sig` 是桥 Ed25519 身份对 `dsh-rdv-sig-v1|<seq>|<iv>|<ct>` 的签名，客户端首配时把配置码里的 `pub` 固定下来，之后每次地址更新都验签——密钥只保密，签名才保证「换地址的确实是那台桥」。文件按桥固定为 `devices/<deviceId 哈希前 12 位>.json`，同一 Gitee 账号下的多台桥各写各的，互不覆盖。
 `seq` 的 AAD 绑定在信封里，App 只接受更大的 `seq`（防回滚/重放）。
 
+**私有仓库的同账号捷径**：`privateRepo=true` 时，桥在同一个仓库根额外写 `state.json`
+（明文 `{ v, seq, deviceId, deviceName, addresses, bridge, updatedAt }`）—— 仓库是私有的，
+Gitee 权限本身就是访问控制，同账号客户端（手机登录同一个 Gitee 账号）直接读 `contents/state.json`
+就能拿到地址，不需要配置码/二维码/房间密钥。公开仓库**不写**这份，避免把局域网与 IPv6 地址暴露给所有人。
+
 `create` 会先下载缺省的 `cloudflared`（官方 GitHub Release，版本 `CLOUDFLARED_VERSION`；
 可用环境变量 `CLOUDFLARED_MIRROR` 指定下载镜像），随后
 `spawn cloudflared tunnel --url http://127.0.0.1:<隧道专用端口>`，
