@@ -22,11 +22,6 @@ export const WORKSPACE_CSS = `
 .daw-scene-list .daw-card-open{background:transparent;border-color:var(--dsw-alias-border-l2,var(--daw-line))}
 .daw-scene-list .daw-card-header{padding:14px 20px}
 .daw-scene-list .daw-card-body{margin:0 20px}
-.daw-scene-footer{padding:16px 20px 20px;border-top:1px solid var(--dsw-alias-border-l2,var(--daw-line));display:grid;gap:8px}
-.daw-scene-primary{height:44px;border-radius:10px;border:0;cursor:pointer;background:var(--dsw-alias-label-primary,#111827);color:var(--dsw-alias-bg-layer-1,#fff);font-weight:600;font-size:14px}
-.daw-scene-primary:hover{opacity:.9}
-.daw-scene-primary:disabled{opacity:.5;cursor:default}
-.daw-scene-hint{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary,var(--daw-muted))}
 .daw-root,.daw-settings-section,.daw-plugins-tab{--daw-bg:var(--dsw-alias-bg-base,var(--dsw-alias-bg-layer-2,#f7f8fa));--daw-panel:var(--dsw-alias-bg-layer-3,var(--dsw-alias-bg-layer-2,#fff));--daw-ink:var(--dsw-alias-label-primary,#18202a);--daw-muted:var(--dsw-alias-label-tertiary,#687381);--daw-line:var(--dsw-alias-border-l2,#dfe4e8);--daw-accent:var(--dsw-alias-brand-primary,#087f8c);--daw-accent-soft:var(--dsw-alias-bg-module-platform,#e5f5f6);--daw-good:var(--dsw-alias-state-success-primary,#2f7d4a);--daw-danger:var(--dsw-alias-state-error-primary,#b33a3a);color:var(--daw-ink);background:transparent;font:13px/1.45 Inter,ui-sans-serif,system-ui,sans-serif;letter-spacing:0;min-width:0}
 .daw-root *,.daw-settings-section *,.daw-plugins-tab *{box-sizing:border-box;letter-spacing:0}
 /* 输入控件基线（UI-04）：此前只有 :focus-visible 一条，非聚焦态全靠浏览器默认（2px inset/Arial/灰底），

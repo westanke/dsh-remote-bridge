@@ -16,6 +16,7 @@
 import { Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
+import { APP_QR_CODES } from '../app-qr.ts'
 import type { DeviceScope, DeviceView } from '../../shared/contracts.ts'
 import { DEVICE_SCOPES } from '../../shared/contracts.ts'
 import { scopeLabel, useWorkspaceI18n } from '../i18n.tsx'
@@ -66,6 +67,16 @@ export function DevicesCard(props: { open: boolean; onToggle(): void }): JSX.Ele
       >{pruneBusy ? t('pruneInactiveBusy') : t('pruneInactiveAction', { days: String(pruneDays) })}</button>
     </div>
     <div className="daw-list">{(status?.devices ?? []).map(device => <DeviceRow key={device.id} device={device} />)}</div>
+    <div className="daw-list-meta" style={{ marginTop: 16, fontWeight: 600 }}>{t('devicesInstallTitle')}</div>
+    <p className="daw-list-meta">{t('appDownloadHint')}</p>
+    <p className="daw-list-meta">{t('appDownloadClientsHint')}</p>
+    <div className="daw-qr-grid">
+      {APP_QR_CODES.map(code => <figure key={code.key} className="daw-qr-card">
+        <img className="daw-qr-image" src={code.dataUrl} alt={t('appDownloadQrAlt', { client: code.client, site: code.label })} width={180} height={180} />
+        <figcaption className="daw-qr-site">{code.client} · {code.label}</figcaption>
+        <a className="daw-qr-url" href={code.url} target="_blank" rel="noreferrer">{code.url}</a>
+      </figure>)}
+    </div>
   </SettingsCard>
 }
 

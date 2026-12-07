@@ -7,7 +7,6 @@
  * 判据 0（登录与退出不豁免，凭据面不在这条通道里开）。
  */
 import { useEffect, useState } from 'react'
-import QRCode from 'qrcode/lib/browser'
 import type { RendezvousStatus } from '../api.ts'
 import { useWorkspaceI18n } from '../i18n.tsx'
 import { useCards } from './context.ts'
@@ -22,7 +21,6 @@ export function RendezvousSection(): JSX.Element {
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const [redirectUri, setRedirectUri] = useState('')
-  const [qrImage, setQrImage] = useState<string | undefined>(undefined)
 
   useEffect(() => {
     let alive = true
@@ -34,16 +32,6 @@ export function RendezvousSection(): JSX.Element {
     }).catch(() => {})
     return () => { alive = false }
   }, [api])
-
-  useEffect(() => {
-    const text = status?.code
-    if (text === undefined || text === null) { setQrImage(undefined); return }
-    let alive = true
-    void QRCode.toDataURL(text, { margin: 1, width: 200 })
-      .then(url => { if (alive) setQrImage(url) })
-      .catch(() => { if (alive) setQrImage(undefined) })
-    return () => { alive = false }
-  }, [status?.code])
 
   // 浏览器授权是异步的：回调在另一个窗口完成，这里轮询到 login 出现为止。
   useEffect(() => {
@@ -136,10 +124,6 @@ export function RendezvousSection(): JSX.Element {
         <div className="daw-list-meta">{t('rendezvousCodeExpires', { time: new Date(status.codeExpiresAt).toLocaleString() })}</div>
       </div>}
       {status.codeExpired && <div className="daw-warning" role="alert" style={{ marginTop: 8 }}>{t('rendezvousCodeExpired')}</div>}
-      {qrImage !== undefined && <div style={{ marginTop: 10, textAlign: 'center' }}>
-        <img src={qrImage} alt={t('rendezvousTitle')} width={200} height={200} />
-        <div className="daw-list-meta">{t('rendezvousQrHint')}</div>
-      </div>}
       <div className="daw-list-meta" style={{ marginTop: 6 }}>
         {status.lastPublishedAt > 0 ? t('rendezvousPublishedAt', { time: new Date(status.lastPublishedAt).toLocaleString() }) : t('rendezvousNeverPublished')}
         {' · '}{t('rendezvousSeq', { seq: status.seq })}

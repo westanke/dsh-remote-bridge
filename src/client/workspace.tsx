@@ -5,7 +5,6 @@ import type { DeviceScope } from '../shared/contracts.ts'
 import { DEFAULT_DEVICE_SCOPES, DEVICE_SCOPES } from '../shared/contracts.ts'
 import type { CloudflareTunnelActivity, CloudflareTunnelState, ConfigTextResult } from './api.ts'
 import { WorkspaceApi, WorkspaceApiError } from './api.ts'
-import { AppDownloadCard } from './cards/app-download.tsx'
 import { CardsProvider, type CardTab } from './cards/context.ts'
 import { DevicesCard } from './cards/devices.tsx'
 import { ImageCard } from './cards/image.tsx'
@@ -18,7 +17,7 @@ import { LanguageToggle, type MessageKey, scopeLabel, useWorkspaceI18n } from '.
 import { installWorkspaceStyles } from './styles.ts'
 import { PLUGIN_VERSION } from '../shared/version.ts'
 
-export type AdminTab = 'roots' | 'remote' | 'tunnel' | 'devices' | 'image' | 'app-download'
+export type AdminTab = 'roots' | 'remote' | 'tunnel' | 'devices' | 'image'
 export type PanelSection = AdminTab
 
 /**
@@ -31,7 +30,7 @@ export type PanelSection = AdminTab
  * `openCards` 永远不会含它、请求永远不发 —— 那不是「隐藏」，是把功能连根拔了，
  * 而类型和接口还留着，留下一个「看着还支持」的假象。
  */
-export const ADMIN_TABS: readonly AdminTab[] = ['remote', 'tunnel', 'devices', 'app-download']
+export const ADMIN_TABS: readonly AdminTab[] = ['remote', 'tunnel', 'devices']
 
 /**
  * 收进「高级设置」的分区：主列表不显示，但**每一个都照旧可用**。
@@ -71,7 +70,6 @@ const TAB_DESC_KEYS: Record<AdminTab, MessageKey> = {
   tunnel: 'tunnelTabDesc',
   devices: 'devicesTabDesc',
   image: 'imageTabDesc',
-  'app-download': 'appDownloadTabDesc',
 }
 
 /**
@@ -453,12 +451,7 @@ export function AdminPanel(props: {
           <RemoteCard open={isOpen('remote')} onToggle={() => toggleCard('remote')} />
           <TunnelCard open={isOpen('tunnel')} onToggle={() => toggleCard('tunnel')} />
           <DevicesCard open={isOpen('devices')} onToggle={() => toggleCard('devices')} />
-          <AppDownloadCard open={isOpen('app-download')} onToggle={() => toggleCard('app-download')} />
         </div>
-        <footer className="daw-scene-footer">
-          <button type="button" className="daw-scene-primary" onClick={() => { void props.api.rendezvousRegenerateCode().then(() => refresh()).catch(setError) }}>{t('sceneRegenerate')}</button>
-          <div className="daw-scene-hint">{t('sceneHint')}</div>
-        </footer>
       </section>
       {/* 高级设置：主列表不显示，但功能照旧 —— 点开就能改。见 ADVANCED_TABS。 */}
       <AdvancedGroup open={advancedOpen} onToggle={() => setAdvancedOpen(v => !v)}>

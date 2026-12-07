@@ -416,7 +416,6 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/client/i18n.tsx` | file | 双语文案与语言 store |
 | `src/client/index.tsx` | file | 客户端插件入口与 slot 注册（设置页那一节只登记一次，label 交 thunk） |
 | `src/client/plugins.tsx` | file | 插件清单的右侧栏 tab 形态 |
-| `src/client/qrcode-browser.d.ts` | file | `qrcode/lib/browser` 子路径的类型声明（避免浏览器 bundle 引入 Node 的 fs） |
 | `src/client/styles.ts` | file | 面板 CSS |
 | `src/client/workspace.tsx` | file | 手机设置面板外壳：分区常量、共享状态持有（refresh/隧道/通知）、CardsProvider 接线 |
 | `src/client/cards/` | dir | 每张设置卡一个文件（2026-10-31 从 workspace.tsx 拆出） |
@@ -429,7 +428,6 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/client/cards/rendezvous.tsx` | file | 会合服务分区（Gitee 登录、二维码、跟随上报），挂在隧道卡里，status/enable/publish 不受 tunnel-mode 管理锁 |
 | `src/client/cards/devices.tsx` | file | 设备卡（已配对手机、权限与吊销、DeviceRow；草稿态非编辑时跟随服务端值） |
 | `src/client/cards/image.tsx` | file | 识图卡（图片落盘目录名，展开才拉取）；只放可改的那一栏，出厂默认 `.dsh-images` 与兜底目录这两条只读栏 2026-12-04 起不上屏 |
-| `src/client/cards/app-download.tsx` | file | App 下载卡（dsh-Chat × 双站二维码与地址） |
 | `src/shared/` | dir | 双端共享契约与版本 |
 | `src/shared/contracts.ts` | file | 共享契约类型 |
 | `src/shared/version.ts` | file | PLUGIN_VERSION |

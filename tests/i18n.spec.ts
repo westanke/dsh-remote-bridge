@@ -17,23 +17,17 @@ describe('workspace translations', () => {
     expect(translate('en', 'panelNav')).toBe('Panel sections')
   })
 
-  // The five admin sections plus App download. The file tree is NOT one of them: the user removed it
-  // from the dialog in 2.0.4, and these labels are what the rail renders.
-  //
-  // `app-download` is the awkward one — it is written `appDownloadTab` rather than
-  // `app-downloadTab`, so a missing key here would render as a literal 「app-downloadTab」 in the
-  // rail rather than failing loudly. Asserting the exact wording is the only guard against that.
+  // The admin sections the rail renders. The file tree is NOT one of them: the user removed it
+  // from the dialog in 2.0.4.
   it('translates every admin section label', () => {
     expect(translate('zh-CN', 'rootsTab')).toBe('根目录')
     expect(translate('zh-CN', 'remoteTab')).toBe('远程访问')
-    expect(translate('zh-CN', 'devicesTab')).toBe('设备')
+    expect(translate('zh-CN', 'devicesTab')).toBe('设备与安装')
     expect(translate('zh-CN', 'imageTab')).toBe('识图')
     expect(translate('zh-CN', 'auditTab')).toBe('审计')
-    expect(translate('zh-CN', 'appDownloadTab')).toBe('App 下载')
     expect(translate('en', 'rootsTab')).toBe('Roots')
     expect(translate('en', 'remoteTab')).toBe('Remote')
     expect(translate('en', 'imageTab')).toBe('Image reading')
-    expect(translate('en', 'appDownloadTab')).toBe('App download')
   })
 
   // 识图那一节只放**能改**的那一栏（2026-12-04 用户定）：出厂默认 `.dsh-images` 与兜底
@@ -75,7 +69,7 @@ describe('workspace translations', () => {
   it('translates every card description in both locales', () => {
     const keys = [
       'rootsTabDesc', 'remoteTabDesc', 'devicesTabDesc', 'imageTabDesc',
-      'auditTabDesc', 'appDownloadTabDesc',
+      'auditTabDesc',
     ] as const
     for (const key of keys) {
       expect(translate('zh-CN', key)).not.toBe('')

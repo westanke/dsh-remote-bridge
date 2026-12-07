@@ -10,7 +10,6 @@
 import type { ReactNode } from 'react'
 import {
   Cloud,
-  Download,
   File,
   HardDrive,
   Image as ImageIcon,
@@ -38,7 +37,6 @@ export function tabIcon(tab: CardTab): JSX.Element {
   if (tab === 'remote') return <Upload size={15} />
   if (tab === 'tunnel') return <Cloud size={15} />
   // 一个下载箭头而不是手机图标：手机图标已经归「设备」，这一页讲的是把 App 装到手机上。
-  if (tab === 'app-download') return <Download size={15} />
   return <File size={15} />
 }
 
@@ -105,11 +103,10 @@ export function AdvancedGroup(props: {
 /**
  * 卡片标题的 i18n 键。
  *
- * 大多数分区是 `${tab}Tab`，但 `app-download` 带连字符，裸模板会拼出 `app-downloadTab`
- * —— 没人该去记那个拼法的键名。显式映射，而不是把命名规则编码进模板。
+ * 分区键与文案键一一对应，显式映射而不是把命名规则编码进模板。
  */
 export function tabLabelKey(tab: CardTab): MessageKey {
-  return tab === 'app-download' ? 'appDownloadTab' : `${tab}Tab`
+  return `${tab}Tab`
 }
 
 /**
@@ -129,7 +126,6 @@ const TAB_DESC_KEYS: Record<CardTab, MessageKey> = {
   tunnel: 'tunnelTabDesc',
   devices: 'devicesTabDesc',
   image: 'imageTabDesc',
-  'app-download': 'appDownloadTabDesc',
 }
 
 export function tabDescKey(tab: CardTab): MessageKey {

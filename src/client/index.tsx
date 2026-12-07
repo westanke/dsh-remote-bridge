@@ -139,8 +139,8 @@ function registerPluginsTab(ctx: ClientContext): void {
  * 用户点进去只看到一句话，直接问「其他的可以设置的东西那去了」—— 入口看起来是空的，
  * 因为内容在下一层。设置页本身就是容器，没有理由再套一层；把弹窗嵌进设置页是设计错误。
  *
- * 用户的另一条要求也靠内联才落地：二维码要**单独一页**（`app-download`），
- * 它是导航栏里可点的一项，而不是藏在按钮后面。
+ * 用户的另一条要求也靠内联才落地：客户端下载不再藏在按钮后面，
+ * 直接并进「设备与安装」一栏。
  */
 function makeSettingsSection(ctx: ClientContext): (props: any) => JSX.Element | null {
   return function SettingsSection(): JSX.Element {
