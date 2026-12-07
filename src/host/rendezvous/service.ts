@@ -212,6 +212,7 @@ export class RendezvousService {
     config.lastError = null
     this.saveTokens(tokens)
     this.saveConfig(config)
+    if (config.enabled) await this.publish().catch(() => {})
     return this.status()
   }
 
@@ -278,7 +279,9 @@ export class RendezvousService {
     }
 
     if (tokens.expiresAt > 0 && tokens.expiresAt - this.now() < REFRESH_MARGIN_MS && tokens.refreshToken !== '') {
-      tokens = await this.client.refresh(tokens)
+      // OAuth 登录的 refresh_token 要带 client_id/client_secret；私人令牌没有 refresh，走不到这里。
+      const oauth = this.oauthClient()
+      tokens = await (oauth.hasOauthApp() ? oauth : this.client).refresh(tokens)
       this.saveTokens(tokens)
     }
 
