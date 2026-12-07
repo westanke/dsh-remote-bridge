@@ -13,7 +13,7 @@ export async function manageRendezvous(ctx: RouteCtx): Promise<boolean> {
 
   if (pathname === '/manage/rendezvous/status') {
     if (method !== 'GET' && method !== 'HEAD') return false
-    sendJson(res, 200, service.status())
+    sendJson(res, 200, { ...service.status(), oauthRedirect: oauthRedirectUri(ctx) })
     return true
   }
 
@@ -61,7 +61,7 @@ export async function manageRendezvous(ctx: RouteCtx): Promise<boolean> {
     const repoName = (ctx.url.searchParams.get('repo') ?? '').trim()
     const privateRepo = ctx.url.searchParams.get('private') === '1'
     try {
-      const { url } = service.beginOAuth(oauthRedirectUri(req), {
+      const { url } = service.beginOAuth(oauthRedirectUri(ctx), {
         ...(repoName === '' ? {} : { repoName }),
         privateRepo,
       })
@@ -162,11 +162,14 @@ function safe(error: unknown): string {
  * OAuth 回调地址：Gitee 只认登记过的 redirect_uri，所以固定成回环地址 + 当前端口，
  * 不接受请求里的任意 Host（前面已过 adminRefusal 的 Host 回环判据，这里再收一次口）。
  */
-function oauthRedirectUri(req: RouteCtx['req']): string {
-  const host = req.headers.host ?? ''
-  const match = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::(\d+))?$/.exec(host)
-  const port = match?.[1] ?? '3090'
-  return `http://127.0.0.1:${port}/manage/rendezvous/oauth/callback`
+/**
+ * Gitee 回调固定落在**桥自己的端口**上，不能跟着当前页面端口走：
+ * 面板可能经 DSH 的 web 端口（每次重启都变）访问，而 Gitee 应用里登记的
+ * 回调地址是固定的。桥端口默认 3090，重启 DSH 不变。
+ */
+function oauthRedirectUri(ctx: RouteCtx): string {
+  const port = ctx.options.remote.status().port
+  return `http://127.0.0.1:${port > 0 ? port : 3090}/manage/rendezvous/oauth/callback`
 }
 
 function escapeHtml(value: string): string {

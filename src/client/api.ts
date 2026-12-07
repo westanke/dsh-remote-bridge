@@ -99,6 +99,8 @@ export interface RendezvousStatus {
   code: string | null
   codeExpiresAt: number
   codeExpired: boolean
+  /** Gitee 应用里要登记的回调地址（固定桥端口，不随 DSH 页面端口变） */
+  oauthRedirect?: string
 }
 
 export interface ConfigTextResult {

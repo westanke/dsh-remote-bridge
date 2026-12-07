@@ -93,6 +93,10 @@ export function RendezvousSection(): JSX.Element {
         disabled={busy || oauthPending}
         onClick={startOauth}
       >{oauthPending ? t('rendezvousOauthPending') : t('rendezvousOauthLogin')}</button>}
+      {status.oauthLogin && status.oauthRedirect !== undefined && <div className="daw-list-meta" style={{ marginTop: 6 }}>
+        {t('rendezvousRedirectHint')}<br />
+        <code style={{ userSelect: 'all', wordBreak: 'break-all' }}>{status.oauthRedirect}</code>
+      </div>}
       <details style={{ marginTop: 10 }}>
         <summary className="daw-list-meta" style={{ cursor: 'pointer' }}>{t('rendezvousAdvancedToken')}</summary>
         <label className="daw-field" style={{ marginTop: 8 }}><span>{t('rendezvousTokenLabel')}</span>
