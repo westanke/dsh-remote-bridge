@@ -77,6 +77,8 @@ export interface RendezvousServiceOptions {
   deviceName: string
   /** 由 index.ts 注入：按 scope 算当前可达地址（隧道优先） */
   resolveAddresses(scope: CandidateScope): string[]
+  /** 会合模式默认拉起隧道；由组合根注入，起不来只记 lastError，不阻塞登录 */
+  ensureTunnel?: () => Promise<void>
   client?: GiteeClient
   now?: () => number
 }
@@ -95,6 +97,7 @@ export class RendezvousService {
   private readonly deviceId: string
   private readonly deviceName: string
   private readonly resolveAddresses: (scope: CandidateScope) => string[]
+  private readonly ensureTunnel: (() => Promise<void>) | undefined
   private readonly client: GiteeClient
   /** 测试注入的固定 client；真实运行按设置里的 OAuth 应用临时构造。 */
   private readonly injectedClient: GiteeClient | undefined
@@ -111,6 +114,7 @@ export class RendezvousService {
     this.deviceId = options.deviceId
     this.deviceName = options.deviceName
     this.resolveAddresses = options.resolveAddresses
+    this.ensureTunnel = options.ensureTunnel
     this.injectedClient = options.client
     this.client = options.client ?? new GiteeClient()
     this.now = options.now ?? Date.now
@@ -213,10 +217,17 @@ export class RendezvousService {
     config.repo = repo
     config.privateRepo = privateRepo
     config.lastError = null
-    // 登录即默认跟随上报：地址不重启就不变，平时不会产生流量；
-    // 拉不到地址时保持禁用，让用户看到 lastError 而不是静默失败。
+    // 登录即默认跟随上报 + 默认拉起隧道：只报局域网/IPv6 地址时，手机在外网连不上。
+    // 隧道起不来不阻塞登录，失败原因写进 lastError。
     config.enabled = true
     this.saveTokens(tokens)
+    if (this.ensureTunnel !== undefined) {
+      try {
+        await this.ensureTunnel()
+      } catch (error) {
+        config.lastError = safeMessage(error)
+      }
+    }
     this.saveConfig(config)
     try {
       await this.publish()
@@ -259,7 +270,10 @@ export class RendezvousService {
     config.enabled = enabled
     if (scope !== undefined) config.scope = scope
     this.saveConfig(config)
-    if (enabled) await this.publish().catch(() => {})
+    if (enabled) {
+      if (this.ensureTunnel !== undefined) await this.ensureTunnel().catch(() => {})
+      await this.publish().catch(() => {})
+    }
     return this.status()
   }
 

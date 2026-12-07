@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { stat } from 'node:fs/promises'
 import { AuthService } from './host/auth.ts'
-import { CloudflaredTunnelManager } from './host/cloudflared.ts'
+import { CloudflaredTunnelManager, ensureCloudflared } from './host/cloudflared.ts'
 import { DshChatAdapter } from './host/chat-adapter.ts'
 import { attachDshGoPanel, type DshGoHost } from './host/dsh-go-panel.ts'
 import { WorkspaceDatabase } from './host/database.ts'
@@ -452,10 +452,20 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   const rendezvousDeviceKey = 'rendezvous.deviceId'
   const rendezvousDeviceId = database.getSetting(rendezvousDeviceKey) ?? randomUUID()
   if (database.getSetting(rendezvousDeviceKey) === undefined) database.setSetting(rendezvousDeviceKey, rendezvousDeviceId)
+  const cloudflaredBinDir = path.join(dataDir, 'cloudflared-bin')
+  // 会合模式默认拉起隧道：只报局域网/IPv6 时，手机在外网未必连得上。
+  // 复用 /manage/cloudflare 同一条下载 + startQuick 路径，失败只记在服务状态里。
+  const ensureRendezvousTunnel = async (): Promise<void> => {
+    if (tunnels.publicState.running) return
+    const exe = await ensureCloudflared(cloudflaredBinDir, activity => { tunnels.reportActivity(activity) })
+    const status = remote.status()
+    await tunnels.startQuick(exe, status.tunnelPort ?? 0)
+  }
   const rendezvous = new RendezvousService({
     database,
     deviceId: rendezvousDeviceId,
     deviceName: defaultDisplayName(),
+    ensureTunnel: ensureRendezvousTunnel,
     resolveAddresses: (scope) => candidateUrlsFor({
       port: remote.status().port,
       listenerHost: remote.status().host,
@@ -480,7 +490,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     remote,
     tunnels,
     rendezvous,
-    cloudflaredBinDir: path.join(dataDir, 'cloudflared-bin'),
+    cloudflaredBinDir,
     // 空根时现场补一次工作区根（issue #8）：启动那次可能还没工作区可登记。
     ensureWorkspaceRoot: () => registerBuiltinWorkspaceRoot(ctx, database, workspaceRoots),
     // 设备工具权限改动后：取消该设备在途的调用并给手机推一帧权限同步（issue IL00L0）。

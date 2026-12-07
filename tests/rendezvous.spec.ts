@@ -332,6 +332,21 @@ describe('会合服务', () => {
     expect(paths).not.toContain('state.json')
   })
 
+  it('登录即默认拉起隧道（起不来只记 lastError，不阻塞登录）', async () => {
+    let started = 0
+    const service = new RendezvousService({
+      database: memoryDatabase(),
+      deviceId: 'dev-1',
+      deviceName: '电脑',
+      resolveAddresses: () => ['https://a.trycloudflare.com'],
+      ensureTunnel: async () => { started += 1 },
+      client: fakeClient(),
+    })
+    const status = await service.login('me@example.com', 'pw')
+    expect(started).toBe(1)
+    expect(status.enabled).toBe(true)
+  })
+
   it('未登录时发布给明确的 NOT_LOGGED_IN，而不是空地址', async () => {
     const service = new RendezvousService({
       database: memoryDatabase(),
