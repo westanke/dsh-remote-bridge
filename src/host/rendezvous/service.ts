@@ -79,6 +79,8 @@ export interface RendezvousServiceOptions {
   resolveAddresses(scope: CandidateScope): string[]
   /** 会合模式默认拉起隧道；由组合根注入，起不来只记 lastError，不阻塞登录 */
   ensureTunnel?: () => Promise<void>
+  /** 会合模式默认开远程访问：只绑回环时局域网/IPv6 地址不可达，隧道也不是必须 */
+  ensureRemoteAccess?: () => Promise<void>
   client?: GiteeClient
   now?: () => number
 }
@@ -98,6 +100,7 @@ export class RendezvousService {
   private readonly deviceName: string
   private readonly resolveAddresses: (scope: CandidateScope) => string[]
   private readonly ensureTunnel: (() => Promise<void>) | undefined
+  private readonly ensureRemoteAccess: (() => Promise<void>) | undefined
   private readonly client: GiteeClient
   /** 测试注入的固定 client；真实运行按设置里的 OAuth 应用临时构造。 */
   private readonly injectedClient: GiteeClient | undefined
@@ -115,6 +118,7 @@ export class RendezvousService {
     this.deviceName = options.deviceName
     this.resolveAddresses = options.resolveAddresses
     this.ensureTunnel = options.ensureTunnel
+    this.ensureRemoteAccess = options.ensureRemoteAccess
     this.injectedClient = options.client
     this.client = options.client ?? new GiteeClient()
     this.now = options.now ?? Date.now
@@ -221,6 +225,13 @@ export class RendezvousService {
     // 隧道起不来不阻塞登录，失败原因写进 lastError。
     config.enabled = true
     this.saveTokens(tokens)
+    if (this.ensureRemoteAccess !== undefined) {
+      try {
+        await this.ensureRemoteAccess()
+      } catch (error) {
+        config.lastError = safeMessage(error)
+      }
+    }
     if (this.ensureTunnel !== undefined) {
       try {
         await this.ensureTunnel()
@@ -255,6 +266,14 @@ export class RendezvousService {
   async ensureReachable(): Promise<void> {
     const config = this.loadConfig()
     if (!config.enabled) return
+    if (this.ensureRemoteAccess !== undefined) {
+      try {
+        await this.ensureRemoteAccess()
+      } catch (error) {
+        config.lastError = safeMessage(error)
+        this.saveConfig(config)
+      }
+    }
     if (this.ensureTunnel !== undefined) {
       try {
         await this.ensureTunnel()
@@ -294,6 +313,7 @@ export class RendezvousService {
     if (scope !== undefined) config.scope = scope
     this.saveConfig(config)
     if (enabled) {
+      if (this.ensureRemoteAccess !== undefined) await this.ensureRemoteAccess().catch(() => {})
       if (this.ensureTunnel !== undefined) await this.ensureTunnel().catch(() => {})
       await this.publish().catch(() => {})
     }

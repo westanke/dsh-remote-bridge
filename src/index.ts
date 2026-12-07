@@ -3,6 +3,7 @@ import path from 'node:path'
 import { stat } from 'node:fs/promises'
 import { AuthService } from './host/auth.ts'
 import { CloudflaredTunnelManager, ensureCloudflared } from './host/cloudflared.ts'
+import { DEFAULT_CONFIG_SCOPES } from './host/routes/shared.ts'
 import { DshChatAdapter } from './host/chat-adapter.ts'
 import { attachDshGoPanel, type DshGoHost } from './host/dsh-go-panel.ts'
 import { WorkspaceDatabase } from './host/database.ts'
@@ -455,6 +456,20 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   const cloudflaredBinDir = path.join(dataDir, 'cloudflared-bin')
   // 会合模式默认拉起隧道：只报局域网/IPv6 时，手机在外网未必连得上。
   // 复用 /manage/cloudflare 同一条下载 + startQuick 路径，失败只记在服务状态里。
+  // 会合模式默认开远程访问：只绑回环时局域网/IPv6 地址手机连不上，
+  // 而 IPv6 直连通常比绕隧道快。enable 是异步 rebind，这里轮询到生效或超时。
+  const ensureRendezvousRemoteAccess = async (): Promise<void> => {
+    if (remote.status().remoteEnabled) return
+    remote.enable(
+      database.listRoots().map(root => root.id),
+      [...DEFAULT_CONFIG_SCOPES],
+    )
+    for (let i = 0; i < 50; i += 1) {
+      if (remote.status().remoteEnabled) return
+      await new Promise(resolve => setTimeout(resolve, 200))
+    }
+    throw new Error('开启远程访问超时：请稍后在手机设置里手动开启')
+  }
   const ensureRendezvousTunnel = async (): Promise<void> => {
     if (tunnels.publicState.running) return
     const exe = await ensureCloudflared(cloudflaredBinDir, activity => { tunnels.reportActivity(activity) })
@@ -466,6 +481,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     deviceId: rendezvousDeviceId,
     deviceName: defaultDisplayName(),
     ensureTunnel: ensureRendezvousTunnel,
+    ensureRemoteAccess: ensureRendezvousRemoteAccess,
     // 远程访问没开时主 listener 只绑回环：局域网/IPv6 地址发出去也连不上，
     // 只报隧道地址（隧道转发的是独立数据端口，不受主 listener 绑定影响）。
     resolveAddresses: (scope) => {
