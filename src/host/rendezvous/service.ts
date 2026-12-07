@@ -210,9 +210,17 @@ export class RendezvousService {
     config.repo = repo
     config.privateRepo = privateRepo
     config.lastError = null
+    // 登录即默认跟随上报：地址不重启就不变，平时不会产生流量；
+    // 拉不到地址时保持禁用，让用户看到 lastError 而不是静默失败。
+    config.enabled = true
     this.saveTokens(tokens)
     this.saveConfig(config)
-    if (config.enabled) await this.publish().catch(() => {})
+    try {
+      await this.publish()
+    } catch {
+      config.enabled = false
+      this.saveConfig(config)
+    }
     return this.status()
   }
 

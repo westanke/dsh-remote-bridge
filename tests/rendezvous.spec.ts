@@ -364,12 +364,13 @@ describe('会合服务', () => {
     expect(parseConfigCode(loggedIn.code as string, Date.now())).toMatchObject({ login: 'westanke' })
     expect(parseConfigCode(loggedIn.code as string, Date.now()).path).toMatch(/^devices\/[0-9a-f]{12}\.json$/)
 
+    // 登录即自动发布一次（seq 1），这里再发一次应为 seq 2。
     const seq = await service.publish()
-    expect(seq).toBe(1)
+    expect(seq).toBe(2)
     const key = service.status().roomKey as string
-    const file = JSON.parse(written[0] as string)
+    const file = JSON.parse(written.at(-1) as string)
     expect(openFile(key, file).addresses).toEqual(['https://a.trycloudflare.com', 'http://192.168.1.5:3090'])
-    expect(await service.publish()).toBe(2)
+    expect(await service.publish()).toBe(3)
     expect(service.status().lastError).toBeNull()
     expect(database.getSetting('rendezvous.tokens')).toContain('at')
     expect(database.getSetting('rendezvous.tokens')).not.toContain('pw')
