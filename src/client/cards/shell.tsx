@@ -12,7 +12,6 @@ import {
   Cloud,
   File,
   HardDrive,
-  Image as ImageIcon,
   Package,
   SlidersHorizontal,
   Smartphone,
@@ -33,7 +32,6 @@ import type { CardTab } from './context.ts'
 export function tabIcon(tab: CardTab): JSX.Element {
   if (tab === 'roots') return <HardDrive size={15} />
   if (tab === 'devices') return <Smartphone size={15} />
-  if (tab === 'image') return <ImageIcon size={15} />
   if (tab === 'remote') return <Upload size={15} />
   if (tab === 'tunnel') return <Cloud size={15} />
   // 一个下载箭头而不是手机图标：手机图标已经归「设备」，这一页讲的是把 App 装到手机上。
@@ -125,7 +123,6 @@ const TAB_DESC_KEYS: Record<CardTab, MessageKey> = {
   remote: 'remoteTabDesc',
   tunnel: 'tunnelTabDesc',
   devices: 'devicesTabDesc',
-  image: 'imageTabDesc',
 }
 
 export function tabDescKey(tab: CardTab): MessageKey {

@@ -7,7 +7,6 @@ import type { CloudflareTunnelActivity, CloudflareTunnelState, ConfigTextResult 
 import { WorkspaceApi, WorkspaceApiError } from './api.ts'
 import { CardsProvider, type CardTab } from './cards/context.ts'
 import { DevicesCard } from './cards/devices.tsx'
-import { ImageCard } from './cards/image.tsx'
 import { RemoteCard } from './cards/remote.tsx'
 import { RootsCard } from './cards/roots.tsx'
 import { delay, messageOf } from './cards/shared.tsx'
@@ -17,7 +16,7 @@ import { LanguageToggle, type MessageKey, scopeLabel, useWorkspaceI18n } from '.
 import { installWorkspaceStyles } from './styles.ts'
 import { PLUGIN_VERSION } from '../shared/version.ts'
 
-export type AdminTab = 'roots' | 'remote' | 'tunnel' | 'devices' | 'image'
+export type AdminTab = 'roots' | 'remote' | 'tunnel' | 'devices'
 export type PanelSection = AdminTab
 
 /**
@@ -42,7 +41,7 @@ export const ADMIN_TABS: readonly AdminTab[] = ['remote', 'tunnel', 'devices']
  * `roots` 排第一位：它是所有远程能力的**前置**（没有授权根目录，启用远程访问与创建隧道
  * 都会被 `roots.length === 0` 锁死）。放在组首，用户一展开就先看到它。
  */
-export const ADVANCED_TABS: readonly AdminTab[] = ['roots', 'image']
+export const ADVANCED_TABS: readonly AdminTab[] = ['roots']
 
 /**
  * 进设置页时先展开哪一张。
@@ -69,7 +68,6 @@ const TAB_DESC_KEYS: Record<AdminTab, MessageKey> = {
   remote: 'remoteTabDesc',
   tunnel: 'tunnelTabDesc',
   devices: 'devicesTabDesc',
-  image: 'imageTabDesc',
 }
 
 /**
@@ -456,7 +454,6 @@ export function AdminPanel(props: {
       {/* 高级设置：主列表不显示，但功能照旧 —— 点开就能改。见 ADVANCED_TABS。 */}
       <AdvancedGroup open={advancedOpen} onToggle={() => setAdvancedOpen(v => !v)}>
         <RootsCard open={isOpen('roots')} onToggle={() => toggleCard('roots')} />
-        <ImageCard open={isOpen('image')} onToggle={() => toggleCard('image')} />
       </AdvancedGroup>
     </main>
   </CardsProvider>

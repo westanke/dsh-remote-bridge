@@ -23,20 +23,9 @@ describe('workspace translations', () => {
     expect(translate('zh-CN', 'rootsTab')).toBe('根目录')
     expect(translate('zh-CN', 'remoteTab')).toBe('远程访问')
     expect(translate('zh-CN', 'devicesTab')).toBe('设备与安装')
-    expect(translate('zh-CN', 'imageTab')).toBe('识图')
     expect(translate('zh-CN', 'auditTab')).toBe('审计')
     expect(translate('en', 'rootsTab')).toBe('Roots')
     expect(translate('en', 'remoteTab')).toBe('Remote')
-    expect(translate('en', 'imageTab')).toBe('Image reading')
-  })
-
-  // 识图那一节只放**能改**的那一栏（2026-12-04 用户定）：出厂默认 `.dsh-images` 与兜底
-  // 目录过去是两条只读输入框，看着像灰着的设置项，删掉。剩下的提示语必须仍然说清
-  // 「改的是哪一段」—— 只填单段目录名、相对会话工作目录。
-  it('keeps only the editable image-path field, with its scope explained', () => {
-    expect(translate('zh-CN', 'imageSubdir')).toContain('目录名')
-    expect(translate('zh-CN', 'imageSubdirHint')).toContain('相对于每个会话自己的工作目录')
-    expect(translate('en', 'imageSubdirHint')).toContain('Relative to each session')
   })
 
   // The panel used to be called 「工作区设置」, which named the wrong thing once the file workspace
@@ -68,7 +57,7 @@ describe('workspace translations', () => {
   // 这类键只能靠全量断言守住：抽查几个键挡不住「漏了第 6 条」。
   it('translates every card description in both locales', () => {
     const keys = [
-      'rootsTabDesc', 'remoteTabDesc', 'devicesTabDesc', 'imageTabDesc',
+      'rootsTabDesc', 'remoteTabDesc', 'devicesTabDesc',
       'auditTabDesc',
     ] as const
     for (const key of keys) {
