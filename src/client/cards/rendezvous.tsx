@@ -18,14 +18,20 @@ export function RendezvousSection(): JSX.Element {
   const [status, setStatus] = useState<RendezvousStatus | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const [oauthPending, setOauthPending] = useState(false)
-  const [repoName, setRepoName] = useState('')
   const [token, setToken] = useState('')
-  const [privateRepo, setPrivateRepo] = useState(true)
+  const [clientId, setClientId] = useState('')
+  const [clientSecret, setClientSecret] = useState('')
+  const [redirectUri, setRedirectUri] = useState('')
   const [qrImage, setQrImage] = useState<string | undefined>(undefined)
 
   useEffect(() => {
     let alive = true
-    void api.rendezvousStatus().then(next => { if (alive) setStatus(next) }).catch(() => {})
+    void api.rendezvousStatus().then(next => {
+      if (!alive) return
+      setStatus(next)
+      setClientId(previous => previous === '' ? next.oauthClientId : previous)
+      setRedirectUri(previous => previous === '' ? next.oauthRedirect : previous)
+    }).catch(() => {})
     return () => { alive = false }
   }, [api])
 
@@ -60,11 +66,7 @@ export function RendezvousSection(): JSX.Element {
   }
 
   function startOauth(): void {
-    const params = new URLSearchParams()
-    if (repoName.trim() !== '') params.set('repo', repoName.trim())
-    if (privateRepo) params.set('private', '1')
-    const suffix = params.toString() === '' ? '' : `?${params.toString()}`
-    const opened = window.open(`${api.manageBase}/rendezvous/oauth/start${suffix}`, '_blank')
+    const opened = window.open(`${api.manageBase}/rendezvous/oauth/start`, '_blank')
     if (opened === null) { setError(t('rendezvousOauthBlocked')); return }
     setOauthPending(true)
   }
@@ -81,19 +83,32 @@ export function RendezvousSection(): JSX.Element {
     {status?.lastError !== undefined && status?.lastError !== null && <div className="daw-warning" role="alert" style={{ marginTop: 8 }}>{t('rendezvousError', { message: status.lastError })}</div>}
 
     {status?.available === true && !loggedIn && <div style={{ marginTop: 10 }}>
-      <label className="daw-field"><span>{t('rendezvousRepoLabel')}</span>
-        <input className="daw-input" value={repoName} spellCheck={false} disabled={busy || oauthPending} onChange={event => setRepoName(event.target.value)} />
-      </label>
-      <label className="daw-check" style={{ marginTop: 4 }}>
-        <input type="checkbox" checked={privateRepo} disabled={busy || oauthPending} onChange={event => setPrivateRepo(event.target.checked)} /> {t('rendezvousPrivateRepo')}
-      </label>
+      <div className="daw-list-meta" style={{ marginTop: 2 }}>{t('rendezvousFixedRepo')}</div>
+      <div style={{ marginTop: 10 }}>
+        <div className="daw-list-meta"><strong>{t('rendezvousOauthTitle')}</strong></div>
+        <label className="daw-field" style={{ marginTop: 6 }}><span>{t('rendezvousOauthClientId')}</span>
+          <input className="daw-input" value={clientId} spellCheck={false} disabled={busy || oauthPending} onChange={event => setClientId(event.target.value)} />
+        </label>
+        <label className="daw-field" style={{ marginTop: 6 }}><span>{t('rendezvousOauthSecret')}</span>
+          <input className="daw-input" type="password" value={clientSecret} spellCheck={false} disabled={busy || oauthPending} onChange={event => setClientSecret(event.target.value)} placeholder={status.oauthClientId === '' ? '' : '已保存，留空则不修改'} />
+        </label>
+        <label className="daw-field" style={{ marginTop: 6 }}><span>{t('rendezvousOauthRedirect')}</span>
+          <input className="daw-input" value={redirectUri} spellCheck={false} disabled={busy || oauthPending} onChange={event => setRedirectUri(event.target.value)} />
+        </label>
+        <button
+          className="daw-command"
+          style={{ marginTop: 8 }}
+          disabled={busy || oauthPending || clientId.trim() === '' || redirectUri.trim() === '' || (clientSecret.trim() === '' && status.oauthClientId === '')}
+          onClick={() => run(() => api.rendezvousSaveOauthApp(clientId.trim(), clientSecret.trim(), redirectUri.trim()))}
+        >{t('rendezvousOauthSave')}</button>
+      </div>
       {status.oauthLogin && <button
         className="daw-command primary"
-        style={{ marginTop: 8 }}
+        style={{ marginTop: 12 }}
         disabled={busy || oauthPending}
         onClick={startOauth}
       >{oauthPending ? t('rendezvousOauthPending') : t('rendezvousOauthLogin')}</button>}
-      {status.oauthLogin && status.oauthRedirect !== undefined && <div className="daw-list-meta" style={{ marginTop: 6 }}>
+      {status.oauthLogin && status.oauthRedirect !== '' && <div className="daw-list-meta" style={{ marginTop: 6 }}>
         {t('rendezvousRedirectHint')}<br />
         <code style={{ userSelect: 'all', wordBreak: 'break-all' }}>{status.oauthRedirect}</code>
       </div>}
@@ -107,7 +122,7 @@ export function RendezvousSection(): JSX.Element {
           className="daw-command"
           style={{ marginTop: 8 }}
           disabled={busy || token.trim() === ''}
-          onClick={() => run(() => api.rendezvousTokenLogin(token.trim(), repoName.trim() === '' ? undefined : repoName.trim(), privateRepo))}
+          onClick={() => run(() => api.rendezvousTokenLogin(token.trim()))}
         >{t('rendezvousTokenLogin')}</button>
       </details>
     </div>}

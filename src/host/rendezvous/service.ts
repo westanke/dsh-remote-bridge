@@ -18,6 +18,7 @@ const CONFIG_KEY = 'rendezvous.config'
 const TOKENS_KEY = 'rendezvous.tokens'
 const GITEE_CLIENT_ID_KEY = 'gitee.clientId'
 const GITEE_CLIENT_SECRET_KEY = 'gitee.clientSecret'
+const GITEE_REDIRECT_KEY = 'gitee.redirectUri'
 const DEFAULT_REPO = 'dsh-rendezvous'
 /** 配置码有效期：够把码贴到另一台设备，过期后需在面板重新生成。 */
 export const CODE_TTL_MS = 24 * 60 * 60 * 1000
@@ -50,6 +51,10 @@ export interface RendezvousStatus {
   passwordLogin: boolean
   /** 与 passwordLogin 同义，语义更准确：面板据此显示「登录 Gitee」按钮。 */
   oauthLogin: boolean
+  /** OAuth 应用的 client_id（公开信息，面板回填用） */
+  oauthClientId: string
+  /** 面板里登记/生效的 redirect_uri；空表示还没配置 */
+  oauthRedirect: string
   enabled: boolean
   scope: CandidateScope
   login: string
@@ -146,6 +151,8 @@ export class RendezvousService {
       available: true,
       passwordLogin: this.oauthClient().hasOauthApp(),
       oauthLogin: this.oauthClient().hasOauthApp(),
+      oauthClientId: this.oauthApp().clientId,
+      oauthRedirect: this.loadRedirectUri(),
       enabled: config.enabled,
       scope: config.scope,
       login: config.login,
@@ -170,6 +177,9 @@ export class RendezvousService {
   /** 浏览器 authorization_code 登录：先拿授权页地址，回调时再换令牌。 */
   beginOAuth(redirectUri: string, options: { repoName?: string; privateRepo?: boolean } = {}): { url: string; state: string } {
     const client = this.oauthClient()
+    // 已登记的回调地址优先：Gitee 侧登记什么就必须原样用，不能再拿请求里的 Origin 拼。
+    const configured = this.loadRedirectUri()
+    if (configured !== '') redirectUri = configured
     if (!client.hasOauthApp()) {
       throw new RendezvousUnavailableError('OAUTH_NOT_CONFIGURED', '还没有配置 Gitee OAuth 应用（client_id / client_secret）')
     }
@@ -206,8 +216,10 @@ export class RendezvousService {
   }
 
   private async completeLogin(tokens: GiteeTokens, options: { repoName?: string; privateRepo?: boolean }): Promise<RendezvousStatus> {
-    const repoName = (options.repoName ?? this.loadConfig().repo?.name ?? DEFAULT_REPO).trim()
-    const privateRepo = options.privateRepo === true
+    // 仓库名固定且必须私有：会合文件里有 autoPairKey 与局域网地址，
+    // 公开仓库等于把这些交给所有人，不提供改名的意义。
+    const repoName = DEFAULT_REPO
+    const privateRepo = true
     const repo = await this.client.ensureRepo(tokens, repoName, privateRepo)
     const config = this.loadConfig()
     if (config.roomKey === '') config.roomKey = createRoomKey()
@@ -420,6 +432,24 @@ export class RendezvousService {
    * OAuth 应用凭据：优先读本机设置（`gitee.clientId/Secret`），其次读环境变量。
    * 不写进代码：这是应用级密钥，仓库是公开的。
    */
+  private loadRedirectUri(): string {
+    return String(this.database.getSetting(GITEE_REDIRECT_KEY) ?? '').trim()
+  }
+
+  /** 保存 Gitee OAuth 应用的 client_id / client_secret / 已登记的 redirect_uri。 */
+  configureOAuthApp(input: { clientId: string; clientSecret: string; redirectUri: string }): RendezvousStatus {
+    const clientId = input.clientId.trim()
+    const clientSecret = input.clientSecret.trim()
+    const redirectUri = input.redirectUri.trim()
+    if (clientId === '' || clientId.length > 256) throw new RendezvousUnavailableError('OAUTH_APP_INVALID', 'client_id 不能为空')
+    if (clientSecret === '' || clientSecret.length > 256) throw new RendezvousUnavailableError('OAUTH_APP_INVALID', 'client_secret 不能为空')
+    if (!/^https?:\/\/[^\s]+$/i.test(redirectUri)) throw new RendezvousUnavailableError('OAUTH_APP_INVALID', 'redirect_uri 必须是完整 http(s) 地址')
+    this.database.setSetting(GITEE_CLIENT_ID_KEY, clientId)
+    this.database.setSetting(GITEE_CLIENT_SECRET_KEY, clientSecret)
+    this.database.setSetting(GITEE_REDIRECT_KEY, redirectUri)
+    return this.status()
+  }
+
   private oauthApp(): { clientId: string; clientSecret: string } {
     const clientId = String(this.database.getSetting(GITEE_CLIENT_ID_KEY) ?? '').trim()
     const clientSecret = String(this.database.getSetting(GITEE_CLIENT_SECRET_KEY) ?? '').trim()

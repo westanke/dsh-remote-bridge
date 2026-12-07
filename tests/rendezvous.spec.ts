@@ -224,7 +224,7 @@ function fakeClient(): GiteeClient {
     hasOauthApp: () => true,
     passwordLogin: async () => ({ accessToken: 'at', refreshToken: 'rt', expiresAt: Date.now() + 86_400_000, login: 'westanke' }),
     tokenLogin: async (token: string) => ({ accessToken: token, refreshToken: '', expiresAt: 0, login: 'westanke' }),
-    authorizeUrl: (_redirectUri: string, state: string) => `https://gitee.com/oauth/authorize?state=${state}`,
+    authorizeUrl: (redirectUri: string, state: string) => `https://gitee.com/oauth/authorize?state=${state}&redirect_uri=${encodeURIComponent(redirectUri)}`,
     exchangeCode: async (code: string) => ({ accessToken: `oauth-${code}`, refreshToken: 'rt', expiresAt: 0, login: 'westanke' }),
     ensureRepo: async () => ({ owner: 'westanke', name: 'dsh-rendezvous', branch: 'master' }),
     refresh: async () => { throw new Error('should not refresh') },
@@ -262,9 +262,10 @@ describe('会合服务', () => {
   it('发布固定取 all 范围：即使桥设了 lan/tun，会合点也四类地址都给', async () => {
     const scopes: string[] = []
     const client = fakeClient()
-    let lastContent = ''
-    ;(client as unknown as { writeFile: unknown }).writeFile = async (_t: unknown, _r: unknown, _p: string, content: string) => {
-      lastContent = content
+    const files: Array<{ path: string; content: string }> = []
+    ;(client as unknown as { writeFile: unknown }).writeFile = async (_t: unknown, _r: unknown, path: string, content: string) => {
+      files.push({ path, content })
+      return { sha: '' }
     }
     const service = new RendezvousService({
       database: memoryDatabase(),
@@ -280,8 +281,10 @@ describe('会合服务', () => {
     await service.setEnabled(true, 'lan')
     await service.publish()
     expect(scopes.at(-1)).toBe('all')
-    const file = JSON.parse(lastContent) as { seq: number; blob: { v: 1; alg: 'A256GCM'; iv: string; ct: string } }
-    const opened = openFile(logged.roomKey as string, { v: 1, seq: file.seq, blob: file.blob })
+    const sealed = files.map((f) => JSON.parse(f.content) as { seq: number; blob: { v: 1; alg: 'A256GCM'; iv: string; ct: string } })
+      .find((file) => file.blob !== undefined)
+    if (sealed === undefined) throw new Error('sealed file missing')
+    const opened = openFile(logged.roomKey as string, { v: 1, seq: sealed.seq, blob: sealed.blob })
     expect(opened.addresses).toHaveLength(4)
   })
 
@@ -313,7 +316,7 @@ describe('会合服务', () => {
     expect(service.verifyAutoPairKey('wrong-key')).toBe(false)
   })
 
-  it('公开仓库不写明文 state.json', async () => {
+  it('仓库始终私有：不传 privateRepo 也会写 state.json', async () => {
     const paths: string[] = []
     const client = fakeClient()
     ;(client as unknown as { writeFile: unknown }).writeFile = async (_t: unknown, _r: unknown, path: string) => {
@@ -329,7 +332,9 @@ describe('会合服务', () => {
     })
     await service.login('me@example.com', 'pw')
     await service.publish()
-    expect(paths).not.toContain('state.json')
+    expect(paths).toContain('state.json')
+    expect(service.status().privateRepo).toBe(true)
+    expect(service.status().repo?.name).toBe('dsh-rendezvous')
   })
 
   it('发布期间地址变化不丢：当前轮结束后补发一次', async () => {
@@ -362,12 +367,35 @@ describe('会合服务', () => {
     gate = null
     await first
     await new Promise(resolve => setTimeout(resolve, 50))
-    expect(contents.length).toBe(2)
+    expect(contents.filter((text) => text.includes('"blob"')).length).toBe(2)
     const addressesOf = (content: string): string => {
       const file = JSON.parse(content) as RendezvousFile
       return openFile(roomKey, file).addresses.join(',')
     }
-    expect(addressesOf(contents[1]!)).toContain('https://new.trycloudflare.com')
+    const sealed = contents.filter((text) => text.includes('"blob"'))
+    expect(addressesOf(sealed[1]!)).toContain('https://new.trycloudflare.com')
+  })
+
+  it('OAuth 应用三件套可保存，授权链接用登记的 redirect_uri', () => {
+    const database = memoryDatabase()
+    const service = new RendezvousService({
+      database,
+      deviceId: 'dev-1',
+      deviceName: '电脑',
+      resolveAddresses: () => ['https://a.trycloudflare.com'],
+      client: fakeClient(),
+    })
+    const saved = service.configureOAuthApp({
+      clientId: 'cid',
+      clientSecret: 'secret',
+      redirectUri: 'http://bridge.example:3090/manage/rendezvous/oauth/callback',
+    })
+    expect(saved.oauthClientId).toBe('cid')
+    expect(saved.oauthRedirect).toBe('http://bridge.example:3090/manage/rendezvous/oauth/callback')
+    expect(saved.oauthLogin).toBe(true)
+    const started = service.beginOAuth('http://127.0.0.1:9999/wrong')
+    expect(started.url).toContain(encodeURIComponent('http://bridge.example:3090/manage/rendezvous/oauth/callback'))
+    expect(() => service.configureOAuthApp({ clientId: 'x', clientSecret: 'y', redirectUri: 'not-a-url' })).toThrow(RendezvousUnavailableError)
   })
 
   it('登录即默认拉起隧道（起不来只记 lastError，不阻塞登录）', async () => {
@@ -425,8 +453,10 @@ describe('会合服务', () => {
     const seq = await service.publish()
     expect(seq).toBe(2)
     const key = service.status().roomKey as string
-    const file = JSON.parse(written.at(-1) as string)
-    expect(openFile(key, file).addresses).toEqual(['https://a.trycloudflare.com', 'http://192.168.1.5:3090'])
+    const file = written.map((text) => JSON.parse(text) as { seq: number; blob?: unknown })
+      .filter((entry) => entry.blob !== undefined).at(-1)
+    if (file === undefined) throw new Error('sealed file missing')
+    expect(openFile(key, file as never).addresses).toEqual(['https://a.trycloudflare.com', 'http://192.168.1.5:3090'])
     expect(await service.publish()).toBe(3)
     expect(service.status().lastError).toBeNull()
     expect(database.getSetting('rendezvous.tokens')).toContain('at')

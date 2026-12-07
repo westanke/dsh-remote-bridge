@@ -13,7 +13,26 @@ export async function manageRendezvous(ctx: RouteCtx): Promise<boolean> {
 
   if (pathname === '/manage/rendezvous/status') {
     if (method !== 'GET' && method !== 'HEAD') return false
-    sendJson(res, 200, { ...service.status(), oauthRedirect: oauthRedirectUri(ctx) })
+    sendJson(res, 200, { ...service.status(), oauthRedirect: service.status().oauthRedirect || oauthRedirectUri(ctx) })
+    return true
+  }
+
+  if (pathname === '/manage/rendezvous/oauth-app') {
+    if (method !== 'POST') return false
+    const body = asRecord(await readJson(req, MAX_BODY))
+    const clientId = optionalText(body.clientId, 'client_id')
+    const clientSecret = optionalText(body.clientSecret, 'client_secret')
+    const redirectUri = optionalText(body.redirectUri, 'redirect_uri')
+    if (clientId === null || clientSecret === null || redirectUri === null) {
+      throw new ApiError(400, 'BODY_INVALID', 'client_id、client_secret、redirect_uri 都要填。')
+    }
+    try {
+      const status = service.configureOAuthApp({ clientId, clientSecret, redirectUri })
+      options.database.audit('admin', 'loopback-admin', 'rendezvous.oauth-app', undefined, undefined, { clientId }, requestId)
+      sendJson(res, 200, status)
+    } catch (error) {
+      throw new ApiError(400, 'OAUTH_APP_INVALID', safe(error))
+    }
     return true
   }
 
@@ -23,12 +42,8 @@ export async function manageRendezvous(ctx: RouteCtx): Promise<boolean> {
     const username = optionalText(body.username, '账号')
     const password = optionalText(body.password, '密码')
     if (username === null || password === null) throw new ApiError(400, 'BODY_INVALID', '账号和密码都要填。')
-    const repoName = optionalText(body.repoName, '仓库名') ?? undefined
     try {
-      const status = await service.login(username, password, {
-        ...(repoName === undefined ? {} : { repoName }),
-        ...(body.privateRepo === true ? { privateRepo: true } : {}),
-      })
+      const status = await service.login(username, password)
       options.database.audit('admin', 'loopback-admin', 'rendezvous.login', undefined, undefined, { login: status.login }, requestId)
       sendJson(res, 200, status)
     } catch (error) {
@@ -42,12 +57,8 @@ export async function manageRendezvous(ctx: RouteCtx): Promise<boolean> {
     const body = asRecord(await readJson(req, MAX_BODY))
     const token = optionalText(body.token, '令牌')
     if (token === null) throw new ApiError(400, 'BODY_INVALID', '令牌不能为空。')
-    const repoName = optionalText(body.repoName, '仓库名') ?? undefined
     try {
-      const status = await service.loginWithToken(token, {
-        ...(repoName === undefined ? {} : { repoName }),
-        ...(body.privateRepo === true ? { privateRepo: true } : {}),
-      })
+      const status = await service.loginWithToken(token)
       options.database.audit('admin', 'loopback-admin', 'rendezvous.login', undefined, undefined, { login: status.login, mode: 'token' }, requestId)
       sendJson(res, 200, status)
     } catch (error) {

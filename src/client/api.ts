@@ -84,6 +84,8 @@ export interface RendezvousStatus {
   available: boolean
   passwordLogin: boolean
   oauthLogin: boolean
+  oauthClientId: string
+  oauthRedirect: string
   enabled: boolean
   scope: CandidateScope
   login: string
@@ -99,8 +101,6 @@ export interface RendezvousStatus {
   code: string | null
   codeExpiresAt: number
   codeExpired: boolean
-  /** Gitee 应用里要登记的回调地址（固定桥端口，不随 DSH 页面端口变） */
-  oauthRedirect?: string
 }
 
 export interface ConfigTextResult {
@@ -406,19 +406,27 @@ export class WorkspaceApi {
     return this.manageJson('/rendezvous/status')
   }
 
+  /** 保存 Gitee OAuth 应用：client_id / client_secret / 已登记的 redirect_uri。 */
+  async rendezvousSaveOauthApp(clientId: string, clientSecret: string, redirectUri: string): Promise<RendezvousStatus> {
+    return this.manageJson('/rendezvous/oauth-app', {
+      method: 'POST',
+      body: JSON.stringify({ clientId, clientSecret, redirectUri }),
+    })
+  }
+
   /** Gitee 账号密码登录（密码只走这一次请求，服务端不落盘）。 */
-  async rendezvousLogin(username: string, password: string, repoName?: string, privateRepo = false): Promise<RendezvousStatus> {
+  async rendezvousLogin(username: string, password: string): Promise<RendezvousStatus> {
     return this.manageJson('/rendezvous/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password, ...(repoName === undefined ? {} : { repoName }), privateRepo }),
+      body: JSON.stringify({ username, password }),
     })
   }
 
   /** 私人令牌登录（不需要 OAuth 应用）。 */
-  async rendezvousTokenLogin(token: string, repoName?: string, privateRepo = false): Promise<RendezvousStatus> {
+  async rendezvousTokenLogin(token: string): Promise<RendezvousStatus> {
     return this.manageJson('/rendezvous/token', {
       method: 'POST',
-      body: JSON.stringify({ token, ...(repoName === undefined ? {} : { repoName }), privateRepo }),
+      body: JSON.stringify({ token }),
     })
   }
 
