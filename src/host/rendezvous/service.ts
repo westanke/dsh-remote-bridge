@@ -248,6 +248,29 @@ export class RendezvousService {
     return timingSafeEqual(expected, actual)
   }
 
+  /**
+   * 启动期兜底：已开启会合就把隧道拉起并重发一次地址。
+   * 重启后没人点「登录」，但配置还开着；不补这一步就会一直上报不可达地址、隧道也不会起。
+   */
+  async ensureReachable(): Promise<void> {
+    const config = this.loadConfig()
+    if (!config.enabled) return
+    if (this.ensureTunnel !== undefined) {
+      try {
+        await this.ensureTunnel()
+      } catch (error) {
+        config.lastError = safeMessage(error)
+        this.saveConfig(config)
+      }
+    }
+    try {
+      await this.publish()
+    } catch (error) {
+      config.lastError = safeMessage(error)
+      this.saveConfig(config)
+    }
+  }
+
   logout(): RendezvousStatus {
     this.database.setSetting(TOKENS_KEY, '')
     const config = this.loadConfig()

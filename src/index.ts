@@ -466,12 +466,21 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     deviceId: rendezvousDeviceId,
     deviceName: defaultDisplayName(),
     ensureTunnel: ensureRendezvousTunnel,
-    resolveAddresses: (scope) => candidateUrlsFor({
-      port: remote.status().port,
-      listenerHost: remote.status().host,
-      tunnelUrl: tunnels.publicState.url,
-      scope,
-    }),
+    // 远程访问没开时主 listener 只绑回环：局域网/IPv6 地址发出去也连不上，
+    // 只报隧道地址（隧道转发的是独立数据端口，不受主 listener 绑定影响）。
+    resolveAddresses: (scope) => {
+      const status = remote.status()
+      if (!status.remoteEnabled) {
+        const tunnelUrl = tunnels.publicState.url
+        return tunnelUrl === null ? [] : [tunnelUrl]
+      }
+      return candidateUrlsFor({
+        port: status.port,
+        listenerHost: status.host,
+        tunnelUrl: tunnels.publicState.url,
+        scope,
+      })
+    },
   })
   rendezvous.start()
   // 隧道地址一出现就补一次发布；失败只记在服务状态里，不碰隧道本身。
@@ -508,6 +517,9 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     database.close()
     throw error
   }
+  // 重启后会合配置仍开着：补一次「拉隧道 + 重发地址」，否则隧道不启动、
+  // 发出去的还是不可达地址。失败只记在服务状态里，不影响桥启动。
+  void rendezvous.ensureReachable().catch(() => {})
   // 只读图片路由：WebUI 的 `<img>` 用不了带鉴权的 REST（浏览器不给 `<img>` 加请求头），
   // 所以它在 `/plugin/dsh-remote-bridge/raw` 上按「回环 + 同源 + 裸文件名 + 字节自证」服务。
   // 取图实现直接复用交接读盘那一份，目录由宿主按会话推出 —— 客户端连目录都递不进来。
