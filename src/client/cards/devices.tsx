@@ -70,11 +70,13 @@ export function DevicesCard(props: { open: boolean; onToggle(): void }): JSX.Ele
     <div className="daw-list-meta" style={{ marginTop: 16, fontWeight: 600 }}>{t('devicesInstallTitle')}</div>
     <p className="daw-list-meta">{t('appDownloadHint')}</p>
     <p className="daw-list-meta">{t('appDownloadClientsHint')}</p>
-    <ul className="daw-download-links">
-      {APP_QR_CODES.map(code => <li key={code.key}>
-        <a className="daw-qr-url" href={code.url} target="_blank" rel="noreferrer">{code.client} · {code.label} · {code.url}</a>
-      </li>)}
-    </ul>
+    <div className="daw-qr-grid">
+      {APP_QR_CODES.map(code => <figure key={code.key} className="daw-qr-card">
+        <img className="daw-qr-image" src={code.dataUrl} alt={t('appDownloadQrAlt', { client: code.client, site: code.label })} width={180} height={180} />
+        <figcaption className="daw-qr-site">{code.client} · {code.label}</figcaption>
+        <a className="daw-qr-url" href={code.url} target="_blank" rel="noreferrer">{code.url}</a>
+      </figure>)}
+    </div>
   </SettingsCard>
 }
 

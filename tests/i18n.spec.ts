@@ -60,6 +60,8 @@ describe('workspace translations', () => {
     expect(translate('en', 'appDownloadClientsHint')).toContain('dsh-Chat')
     expect(translate('en', 'appDownloadClientsHint')).not.toContain('dsh-companion')
     expect(translate('en', 'appDownloadClientsHint')).not.toBe(translate('zh-CN', 'appDownloadClientsHint'))
+    expect(translate('zh-CN', 'appDownloadQrAlt', { client: 'dsh-Chat', site: 'GitHub' })).toBe('dsh-Chat · GitHub 下载页二维码')
+    expect(translate('en', 'appDownloadQrAlt', { client: 'dsh-Chat', site: 'GitHub' })).toBe('QR code for the dsh-Chat GitHub download page')
   })
 
   // 折叠卡片头部的描述行。每张卡片都渲染它，所以缺一条就是设置页上出现一行空标题。
