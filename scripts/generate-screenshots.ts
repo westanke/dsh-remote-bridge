@@ -26,10 +26,6 @@ const CARD_LABELS: Record<string, { name: string; desc: string }> = {
   remote: { name: '远程访问', desc: '绑定 IP 与端口、开关远程访问。' },
   tunnel: { name: '外网隧道', desc: '人在外网时用：一键创建临时公网地址。' },
   devices: { name: '设备', desc: '查看已配对的手机。' },
-  image: { name: '识图', desc: '设置图片交给识图工具的落盘目录名。' },
-  trash: { name: '回收站', desc: '经手机端删除的文件留在这里。' },
-  plugins: { name: '插件', desc: '看装了哪些插件、启用或停用，以及检查更新。' },
-  'app-download': { name: 'App 下载', desc: '手机客户端的下载二维码与地址。' },
 }
 
 function cardHtml(name: string, open: boolean, body = ''): string {
@@ -77,17 +73,6 @@ const qrBody = `<div class="daw-qr-grid">
         </figure>`).join('')}
       </div>`
 
-const pluginsBody = `<p class="daw-list-meta">这里列出这台机器 profile 里装的所有插件。官方插件随 DSH 运行时安装、不能停用；其余可以在这里开关，改完要重启 DSH 才生效。</p>
-      <div class="daw-form-row">
-        <button class="daw-command">检查更新</button>
-        <button class="daw-command">打开插件列表</button>
-      </div>
-      <p class="daw-list-meta">web · 5 / 5</p>
-      <div class="daw-list">
-        <div class="daw-list-row"><div class="daw-list-title">dsh-remote-bridge</div><div class="daw-list-meta">已启用</div></div>
-        <div class="daw-list-row"><div class="daw-list-title">dsh-plugin-official</div><div class="daw-list-meta">随运行时</div></div>
-      </div>`
-
 const tunnelBody = `<div class="daw-tunnel">
         <div class="daw-tunnel-head">
           <span><strong>Cloudflare 隧道（公网）</strong></span>
@@ -102,9 +87,7 @@ const BODIES: Record<string, string> = {
   roots: rootsBody,
   remote: remoteBody,
   tunnel: tunnelBody,
-  devices: devicesBody,
-  plugins: pluginsBody,
-  'app-download': qrBody,
+  devices: devicesBody + qrBody,
 }
 
 /**
@@ -153,16 +136,14 @@ function panelHtml(openTab: string): string {
     </div></body></html>`
 }
 
-/** awesome-dsh-plugin 要求 1-8 张，这里出 6 张有信息量的。 */
+/** awesome-dsh-plugin 要求 1-8 张，这里出 4 张有信息量的（当前只剩下 4 个分区）。 */
 const SHOTS: Array<{ file: string; open: string; height: number }> = [
   // 每张图都展开它要展示的那张卡。若目标卡收在「高级设置」组里，`panelHtml` 会自动
   // 把组也展开 —— 否则截出来的是一张折叠着的卡，等于给市场看一张空图。
   { file: 'panel-remote.png', open: 'remote', height: 700 },
   { file: 'panel-tunnel.png', open: 'tunnel', height: 760 },
   { file: 'panel-devices.png', open: 'devices', height: 760 },
-  { file: 'panel-app-download.png', open: 'app-download', height: 700 },
   { file: 'panel-roots.png', open: 'roots', height: 980 },
-  { file: 'panel-plugins.png', open: 'plugins', height: 1040 },
 ]
 
 mkdirSync(outDir, { recursive: true })

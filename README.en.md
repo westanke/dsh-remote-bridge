@@ -23,7 +23,7 @@
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
 </p>
 
-`dsh-remote-bridge` is the remote-access bridge plugin for DeepSeek Harness (DSH). It translates DSH's private remote protocol into **two device protocol surfaces**: the bidirectional `/ws/mobile` frames (every new capability lands only here, since v2.8) and the versioned REST `/api/v1` (legacy: frozen, shrink-only, being retired) so dsh-Chat ([GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)), among other trusted clients, can keep using the same chat, workspace, and file capabilities while away from the machine. On the desktop it provides a **Phone settings** section inside your DSH settings, rendering collapsible cards inline: four in the main list (Remote / Public tunnel / Devices / App download) plus a collapsed-by-default **Advanced settings** group holding Roots, Image reading and Plugins — every card folds on its own and several may stay open at once.
+`dsh-remote-bridge` is the remote-access bridge plugin for DeepSeek Harness (DSH). It translates DSH's private remote protocol into **two device protocol surfaces**: the bidirectional `/ws/mobile` frames (every new capability lands only here, since v2.8) and the versioned REST `/api/v1` (legacy: frozen, shrink-only, being retired) so dsh-Chat ([GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)), among other trusted clients, can keep using the same chat, workspace, and file capabilities while away from the machine. On the desktop it provides a **Phone settings** section inside your DSH settings, rendering collapsible cards inline: three in the main list (Remote / Public tunnel / Devices) plus a collapsed-by-default **Advanced settings** group holding Roots — every card folds on its own and several may stay open at once.
 
 **Who it is for**: people who use DSH as their main tool but do not want to be tied to the desk. Remote access is **off by default** — until you enable it, the plugin listens on loopback only, so installing it never exposes the machine to the LAN by itself.
 
@@ -38,7 +38,7 @@ The interface is bilingual and defaults to Chinese. Prebuilt packages run on Win
 
 ## What it looks like
 
-The desktop entry lives **inside your DSH settings**: look for the section titled **📱 Phone settings**, which renders collapsible cards inline (four in the main list plus an Advanced settings group) — no second dialog. It is settings-only and contains **no file tree**: the standalone page `/dsh-workspace` and its file tree and CodeMirror editor were deleted in 2.2.0. The reason and the cost are covered in "No file-management UI on the desktop" below.
+The desktop entry lives **inside your DSH settings**: look for the section titled **📱 Phone settings**, which renders collapsible cards inline (three in the main list plus an Advanced settings group) — no second dialog. It is settings-only and contains **no file tree**: the standalone page `/dsh-workspace` and its file tree and CodeMirror editor were deleted in 2.2.0. The reason and the cost are covered in "No file-management UI on the desktop" below.
 
 Remote access remains disabled until a local administrator chooses a bind address, port, and initial device permissions.
 
@@ -140,18 +140,38 @@ Mobile is unaffected: the app's file page still works against the same REST file
 
 ### Desktop settings panel
 
-The entry lives in DSH settings under the title **Phone settings**. It renders seven cards stacked inline — no pop-up, no navigation rail — landing on **Roots** expanded:
+The entry lives in DSH settings under the title **Phone settings**. It renders three cards in the main list plus an **Advanced settings** group, inline — no pop-up, no navigation rail — landing on **Remote** expanded:
 
 | Section | Purpose |
 | --- | --- |
-| Roots | Add or remove authorized directories and set display labels. The current DSH workspace is registered automatically as a **default root** — it cannot be removed, but it stays fully accessible |
+| Roots (Advanced) | Add or remove authorized directories and set display labels. The current DSH workspace is registered automatically as a **default root** — it cannot be removed, but it stays fully accessible |
 | Remote | Set bind IP/port, pick an address range (LAN / WAN+private net / tunnel+IPv6 / everything), enable remote access, and create pairing codes — the addresses appear right under the code |
-| Devices | Inspect and revoke device scopes and per-root grants |
-| Image reading | Set the handoff directory (the image-reading path); shows the read-only factory default `.dsh-images` and the fallback directory |
-| Plugins | See what this profile has installed, enable or disable it, check for updates, and jump to the kernel's plugin list |
-| App download | Scan to install dsh-Chat; the codes point at both hosts' Releases list pages |
+| Public tunnel | Create a Cloudflare Quick tunnel; hosts the **Gitee rendezvous** login, repository and publish status (see the next section) |
+| Devices | Inspect and revoke device scopes and per-root grants; the dsh-Chat Gitee / GitHub download QR codes sit at the bottom |
 
 The sidebar gear button was **removed**: having the entry in both the sidebar and the settings page gave one thing two starting points. The in-conversation **Files** tab is gone too, so the desktop now has exactly one entry point.
+
+### Gitee rendezvous: sync the bridge address automatically
+
+A Quick tunnel gets a new hostname every restart, and IPv6 / LAN prefixes drift too. The rendezvous service encrypts the current reachable addresses plus a one-shot config into **your own private Gitee repository**; the phone reads it back with the same Gitee account, so there is no address or pairing code to copy by hand.
+
+**What it does**
+
+- Bridge side: collects loopback, LAN, public IPv6 and tunnel addresses for the range you pick, encrypts them together with the `DSH1:` config, and republishes on address changes (event-driven, with coalescing).
+- Phone side: in the connect page tap **Fetch address with Gitee account** → sign in to the same account → pull, decrypt, and try each address by measured latency; the first connection pairs with the auto-pair key stored in the repository, and reconnects silently refresh the address first.
+- The store only ever sees ciphertext: the room key (`roomKey`) never leaves the bridge and the phone.
+
+**How to set it up** (desktop **Phone settings** → **Public tunnel** card, bottom)
+
+1. Sign in to Gitee, either way:
+   - **OAuth app**: fill `client_id` / `client_secret` in the panel and register the callback
+     `http://<bridge host>:<port>/manage/rendezvous/oauth/callback` (Gitee → Settings → Third-party apps);
+   - **Access token**: paste a personal token with the `projects` scope.
+2. The repository defaults to `dsh-rendezvous` and is **forced private** (the file carries the auto-pair key and LAN addresses); the bridge creates it, nothing manual.
+3. Turn the rendezvous switch on. The bridge makes sure the tunnel is running (on by default), then publishes; the card shows **published / last publish time / repository path**.
+4. In the app connect page choose **Fetch address with Gitee account** and sign in to the same account; devices already paired do not need a code again.
+
+Credentials live in the host OS keychain, not in plaintext config; signing out clears the local credentials and the published file's readability. To invalidate old addresses, sign out and publish again — the old repository file only contains expired ciphertext.
 
 ### Image handoff: a picture sent from the phone, visible on the desktop
 
@@ -160,7 +180,7 @@ When the active model cannot see images (a text-only model), this plugin saves t
 **The DSH WebUI now renders that picture at the end of the turn** — click for the full image, `Escape` or click anywhere to close — while the path stays underneath it. The phone app could already show it; the desktop previously showed only text. Both now agree.
 
 - **Where it lands**: `<session working directory>/<image path>/<sha256>.<ext>`. The file name is a content hash, so sending the same picture twice never piles up copies (directory `0700`, file `0600`).
-- **Image path** defaults to `.dsh-images` and is editable under the **Image reading** section of the settings panel; changes take effect immediately, with no restart. The **Current default** field is **read-only** — past handoff messages and image-reading tools wrote their paths against it, so it does not follow your edit. The section also shows the fallback directory used when a session working directory cannot be resolved.
+- **The directory is fixed at `.dsh-images`** (no setting since 2.23.0): past handoff messages and image-reading tools wrote their paths against it. When a session working directory cannot be resolved, the fallback directory under the state dir is used.
 - **Only the handoff sentence is parsed**, and only in **your own message**: `.dsh-images/…` references inside assistant prose, context injections, or tool output are never turned into pictures (they are everywhere, and rendering them just shreds other people's words).
 
 > If you previously installed `dsh-image-paths`, **disable** that row: both plugins attach their gallery to the same seat, so one picture would be drawn twice. This plugin already carries the capability.
