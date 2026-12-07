@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildConfigCode, buildQr, createBridgeIdentity, createRoomKey, open, parseConfigCode, parseQr, parseRoomKey, roomHash, seal, signSnapshot, verifySnapshot } from '../src/host/rendezvous/crypto.ts'
-import { buildPayload, openFile, parsePayload, sealFile } from '../src/host/rendezvous/payload.ts'
+import { buildPayload, openFile, parsePayload, sealFile, type RendezvousFile } from '../src/host/rendezvous/payload.ts'
 import { GiteeClient, GiteeError } from '../src/host/rendezvous/gitee.ts'
 import { RendezvousService, RendezvousUnavailableError } from '../src/host/rendezvous/service.ts'
 import type { WorkspaceDatabase } from '../src/host/database.ts'
@@ -330,6 +330,44 @@ describe('会合服务', () => {
     await service.login('me@example.com', 'pw')
     await service.publish()
     expect(paths).not.toContain('state.json')
+  })
+
+  it('发布期间地址变化不丢：当前轮结束后补发一次', async () => {
+    const addresses = ['http://192.168.1.2:3090']
+    let gate: Promise<void> | null = null
+    const contents: string[] = []
+    const client = fakeClient() as unknown as Record<string, unknown>
+    client.writeFile = async (_t: unknown, _r: unknown, _p: unknown, content: string) => {
+      contents.push(content)
+      if (gate !== null) await gate
+      return { sha: '' }
+    }
+    const service = new RendezvousService({
+      database: memoryDatabase(),
+      deviceId: 'dev-1',
+      deviceName: '电脑',
+      resolveAddresses: () => addresses,
+      client: client as unknown as GiteeClient,
+    })
+    await service.login('me@example.com', 'pw')
+    const roomKey = service.status().roomKey
+    if (roomKey === null) throw new Error('room key missing')
+    let release!: () => void
+    gate = new Promise<void>(resolve => { release = resolve })
+    contents.length = 0
+    addresses.push('https://new.trycloudflare.com')
+    const first = service.publish()
+    void service.publish()
+    release()
+    gate = null
+    await first
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(contents.length).toBe(2)
+    const addressesOf = (content: string): string => {
+      const file = JSON.parse(content) as RendezvousFile
+      return openFile(roomKey, file).addresses.join(',')
+    }
+    expect(addressesOf(contents[1]!)).toContain('https://new.trycloudflare.com')
   })
 
   it('登录即默认拉起隧道（起不来只记 lastError，不阻塞登录）', async () => {

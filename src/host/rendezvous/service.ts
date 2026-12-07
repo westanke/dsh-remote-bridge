@@ -111,6 +111,7 @@ export class RendezvousService {
   private readonly filePath: string
   private started = false
   private inFlight: Promise<number> | null = null
+  private publishPending = false
 
   constructor(options: RendezvousServiceOptions) {
     this.database = options.database
@@ -322,8 +323,19 @@ export class RendezvousService {
 
   /** 立即发布一次。并发调用合并成一次（定时器与隧道事件可能同时触发）。 */
   async publish(input: RendezvousPublishInput = {}): Promise<number> {
-    if (this.inFlight !== null) return this.inFlight
-    this.inFlight = this.publishOnce(input).finally(() => { this.inFlight = null })
+    // 发布期间又来了新地址（典型：ensureReachable 先发局域网，隧道 URL 随后才抓到）：
+    // 不能简单复用 inFlight，否则这次地址变化永远丢；记一笔，当前这轮结束后补发。
+    if (this.inFlight !== null) {
+      this.publishPending = true
+      return this.inFlight
+    }
+    this.inFlight = this.publishOnce(input).finally(() => {
+      this.inFlight = null
+      if (this.publishPending) {
+        this.publishPending = false
+        void this.publish().catch(() => {})
+      }
+    })
     return this.inFlight
   }
 
