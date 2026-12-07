@@ -12,6 +12,21 @@ const STYLE_ID = 'dsh-workspace-style'
  * 类型检查、单测、构建全都发现不了，只有肉眼看渲染或量计算样式才抓得到。
  */
 export const WORKSPACE_CSS = `
+.daw-scene{border:1px solid var(--dsw-alias-border-l2,var(--daw-line));border-radius:16px;background:var(--dsw-alias-bg-layer-2,var(--daw-panel));overflow:hidden;display:flex;flex-direction:column;box-shadow:0 1px 2px #0000000a}
+.daw-scene-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 20px 14px}
+.daw-scene-hero-text{display:flex;flex-direction:column;gap:4px;min-width:0}
+.daw-scene-title{font-size:20px;font-weight:700;line-height:1.3;color:var(--dsw-alias-label-primary,var(--daw-ink))}
+.daw-scene-subtitle{font-size:13px;line-height:1.5;color:var(--dsw-alias-label-tertiary,var(--daw-muted))}
+.daw-scene-list .daw-card{border:0;border-radius:0;background:transparent;border-top:1px solid var(--dsw-alias-border-l2,var(--daw-line))}
+.daw-scene-list .daw-card:hover{background:var(--dsw-alias-bg-module-platform,var(--daw-accent-soft))}
+.daw-scene-list .daw-card-open{background:transparent;border-color:var(--dsw-alias-border-l2,var(--daw-line))}
+.daw-scene-list .daw-card-header{padding:14px 20px}
+.daw-scene-list .daw-card-body{margin:0 20px}
+.daw-scene-footer{padding:16px 20px 20px;border-top:1px solid var(--dsw-alias-border-l2,var(--daw-line));display:grid;gap:8px}
+.daw-scene-primary{height:44px;border-radius:10px;border:0;cursor:pointer;background:var(--dsw-alias-label-primary,#111827);color:var(--dsw-alias-bg-layer-1,#fff);font-weight:600;font-size:14px}
+.daw-scene-primary:hover{opacity:.9}
+.daw-scene-primary:disabled{opacity:.5;cursor:default}
+.daw-scene-hint{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary,var(--daw-muted))}
 .daw-root,.daw-settings-section,.daw-plugins-tab{--daw-bg:var(--dsw-alias-bg-base,var(--dsw-alias-bg-layer-2,#f7f8fa));--daw-panel:var(--dsw-alias-bg-layer-3,var(--dsw-alias-bg-layer-2,#fff));--daw-ink:var(--dsw-alias-label-primary,#18202a);--daw-muted:var(--dsw-alias-label-tertiary,#687381);--daw-line:var(--dsw-alias-border-l2,#dfe4e8);--daw-accent:var(--dsw-alias-brand-primary,#087f8c);--daw-accent-soft:var(--dsw-alias-bg-module-platform,#e5f5f6);--daw-good:var(--dsw-alias-state-success-primary,#2f7d4a);--daw-danger:var(--dsw-alias-state-error-primary,#b33a3a);color:var(--daw-ink);background:transparent;font:13px/1.45 Inter,ui-sans-serif,system-ui,sans-serif;letter-spacing:0;min-width:0}
 .daw-root *,.daw-settings-section *,.daw-plugins-tab *{box-sizing:border-box;letter-spacing:0}
 /* 输入控件基线（UI-04）：此前只有 :focus-visible 一条，非聚焦态全靠浏览器默认（2px inset/Arial/灰底），

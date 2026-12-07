@@ -432,6 +432,7 @@ export function AdminPanel(props: {
     generateConfigForUrl,
   }
 
+  const online = tunnel?.running === true || status?.remoteEnabled === true
   return <CardsProvider value={cards}>
     <main className="daw-admin">
       <div className="daw-admin-topbar">
@@ -440,10 +441,25 @@ export function AdminPanel(props: {
       {error !== undefined && <div className="daw-warning" role="alert">{messageOf(error, t)}</div>}
       {notice !== undefined && <div className="daw-success" role="status">{t(notice.key, notice.params)}</div>}
       {managementLocked && <div className="daw-warning" role="status">{t('managementLockedWhileTunnel')}</div>}
-      <RemoteCard open={isOpen('remote')} onToggle={() => toggleCard('remote')} />
-      <TunnelCard open={isOpen('tunnel')} onToggle={() => toggleCard('tunnel')} />
-      <DevicesCard open={isOpen('devices')} onToggle={() => toggleCard('devices')} />
-      <AppDownloadCard open={isOpen('app-download')} onToggle={() => toggleCard('app-download')} />
+      <section className="daw-scene">
+        <header className="daw-scene-hero">
+          <div className="daw-scene-hero-text">
+            <span className="daw-scene-title">{t('sceneTitle')}</span>
+            <span className="daw-scene-subtitle">{t('sceneSubtitle')}</span>
+          </div>
+          <span className={`daw-pill${online ? ' on' : ''}`}>{online ? t('sceneOnline') : t('sceneOffline')}</span>
+        </header>
+        <div className="daw-scene-list">
+          <RemoteCard open={isOpen('remote')} onToggle={() => toggleCard('remote')} />
+          <TunnelCard open={isOpen('tunnel')} onToggle={() => toggleCard('tunnel')} />
+          <DevicesCard open={isOpen('devices')} onToggle={() => toggleCard('devices')} />
+          <AppDownloadCard open={isOpen('app-download')} onToggle={() => toggleCard('app-download')} />
+        </div>
+        <footer className="daw-scene-footer">
+          <button type="button" className="daw-scene-primary" onClick={() => { void props.api.rendezvousRegenerateCode().then(() => refresh()).catch(setError) }}>{t('sceneRegenerate')}</button>
+          <div className="daw-scene-hint">{t('sceneHint')}</div>
+        </footer>
+      </section>
       {/* 高级设置：主列表不显示，但功能照旧 —— 点开就能改。见 ADVANCED_TABS。 */}
       <AdvancedGroup open={advancedOpen} onToggle={() => setAdvancedOpen(v => !v)}>
         <RootsCard open={isOpen('roots')} onToggle={() => toggleCard('roots')} />
