@@ -83,14 +83,15 @@ describe('docs contract gate — real repository snapshot', () => {
     expect(failures).toEqual([])
   })
 
-  it('当前无鉴权豁免恰好是 healthz 与 pairings/exchange（SEC-H1 回归）', () => {
+  it('当前无鉴权豁免恰好是 healthz、pairings/exchange 与 devices/auto-pair（SEC-H1 回归）', () => {
     const routerSource = realRouteSource()
     const publicOps = extractUnauthenticatedOperations(extractCodeRoutes(routerSource))
-    expect(publicOps).toEqual(['GET /healthz', 'POST /pairings/exchange'])
+    expect(publicOps).toEqual(['GET /healthz', 'POST /devices/auto-pair', 'POST /pairings/exchange'])
 
     const openApiYaml = readFileSync(path.join(root, 'docs/api/openapi.yaml'), 'utf8')
     expect(extractOpenApiOperations(openApiYaml).exemptions).toEqual([
       'GET /healthz',
+      'POST /devices/auto-pair',
       'POST /pairings/exchange',
     ])
   })

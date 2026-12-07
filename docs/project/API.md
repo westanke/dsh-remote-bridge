@@ -95,6 +95,11 @@ curl -X POST http://192.168.1.20:3090/api/v1/pairings/exchange \
 
 响应中的 `token` 只出现一次。后续请求使用 `Authorization: Bearer <token>`。
 
+会合服务的「同账号自动配对」走另一条免鉴权、共用同一个限流桶的路径
+（`POST /api/v1/devices/auto-pair`，请求体 `{"key": "<state.json 的 autoPairKey>", "deviceName": "..."}`）：
+密钥只出现在**私有**会合仓库的 `state.json` 里，仓库权限即信任边界，校验通过直接签发设备令牌，
+不需要一次性配对码；公开仓库从不写这个字段。失败 `401 PAIRING_INVALID`。
+
 ## 生成配置文本
 
 回环管理接口 `POST /manage/config/text` 直接产出一行可粘贴的 `DSH1:` 文本，

@@ -281,6 +281,49 @@ export class WorkspaceDatabase {
     }
   }
 
+  /**
+   * 会合服务同账号自动配对：信任来自「私有 Gitee 仓库的 autoPairKey」，
+   * 不再需要一次性配对码。事务结构与 `exchangePairing` 相同（设备行 + 授权 + 审计同生共死），
+   * 只是没有 pairings 行可查、无需 markUsed。
+   */
+  pairTrustedDevice(
+    deviceName: string,
+    options: { rootIds: string[]; scopes: DeviceScope[]; requestId?: string },
+  ): { token: string; device: DeviceView } {
+    const now = Date.now()
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const token = randomBytes(32).toString('base64url')
+      const id = randomUUID()
+      const name = deviceName.trim().slice(0, 120) || 'Mobile device'
+      this.devices.insertForPairing({
+        id,
+        name,
+        tokenHash: hashSecret(token),
+        scopes: options.scopes,
+        createdAt: now,
+        nameSource: 'declared',
+      })
+      this.devices.grantRoots(id, options.rootIds)
+      this.auditTable.audit('device', id, 'pairing.exchange', undefined, undefined, { name, via: 'rendezvous' }, options.requestId)
+      this.db.exec('COMMIT')
+      this.devicesRevisionCounter += 1
+      const device: DeviceView = {
+        id,
+        name,
+        scopes: options.scopes,
+        rootIds: options.rootIds,
+        createdAt: now,
+        nameSource: 'declared',
+        allowAllPaths: false,
+      }
+      return { token, device }
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // devices 表族委托
   // ---------------------------------------------------------------------------

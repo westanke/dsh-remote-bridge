@@ -16,7 +16,7 @@ import { closeRemoteForCommand, openRemoteForCommand, type RemoteCommandResult }
 import { openTunnelForCommand } from './routes/cloudflare.ts'
 import { imageFallbackDir } from './routes/files.ts'
 import { API_ROUTE_BLOCKS, MANAGE_ROUTE_BLOCKS } from './routes/registry.ts'
-import { readJson, readBytes, sendJson, header, decodePathSegment, makeRouteContext, matchJobRoute, type JobRouteMatch, type ApiRouteCtx } from './routes/shared.ts'
+import { DEFAULT_CONFIG_SCOPES, readJson, readBytes, sendJson, header, decodePathSegment, makeRouteContext, matchJobRoute, type JobRouteMatch, type ApiRouteCtx } from './routes/shared.ts'
 import { type RendezvousService } from './rendezvous/service.ts'
 import { type DshSettingsAdapter } from './settings-adapter.ts'
 import { type HostRemoteHandle } from './ws-host-services.ts'
@@ -261,6 +261,27 @@ export class ApiRouter {
 
     if (method === 'GET' && pathname === '/api/v1/healthz') {
       sendJson(res, 200, { ok: true, version: 'v1', pluginVersion: PLUGIN_VERSION })
+      return
+    }
+
+    // 会合服务同账号自动配对：手机从私有 Gitee 仓库读到 autoPairKey 后直接换设备令牌，
+    // 不需要一次性配对码。密钥随私有仓库走 Gitee 权限，公开仓库从不发布。
+    // 与 pairings/exchange 共用同一个免令牌限流桶（都是「无凭据可消耗配额」的路径）。
+    if (method === 'POST' && pathname === '/api/v1/devices/auto-pair') {
+      this.options.auth.pairingLimiter(req).consume(requestAddress(req))
+      const body = await readJson(req, 16_384) as { key?: unknown; deviceName?: unknown }
+      if (typeof body.key !== 'string' || body.key === '' || typeof body.deviceName !== 'string') {
+        throw new ApiError(400, 'BODY_INVALID', 'key and deviceName are required strings.')
+      }
+      if (this.options.rendezvous?.verifyAutoPairKey(body.key) !== true) {
+        throw new ApiError(401, 'PAIRING_INVALID', 'The auto-pair key is invalid.')
+      }
+      const result = this.options.database.pairTrustedDevice(body.deviceName, {
+        rootIds: this.options.database.listRoots().map(root => root.id),
+        scopes: [...DEFAULT_CONFIG_SCOPES],
+        requestId,
+      })
+      sendJson(res, 201, result)
       return
     }
 

@@ -308,6 +308,9 @@ describe('会合服务', () => {
     }
     expect(state.addresses).toEqual(['https://a.trycloudflare.com', 'http://192.168.1.5:3090'])
     expect(state.deviceName).toBe('书房电脑')
+    expect(typeof (state as unknown as { autoPairKey?: string }).autoPairKey).toBe('string')
+    expect(service.verifyAutoPairKey((state as unknown as { autoPairKey: string }).autoPairKey)).toBe(true)
+    expect(service.verifyAutoPairKey('wrong-key')).toBe(false)
   })
 
   it('公开仓库不写明文 state.json', async () => {

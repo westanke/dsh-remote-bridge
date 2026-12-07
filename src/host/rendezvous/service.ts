@@ -1,5 +1,5 @@
 import type { WorkspaceDatabase } from '../database.ts'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { buildConfigCode, createBridgeIdentity, createRoomKey, deviceFile, parseRoomKey, signSnapshot } from './crypto.ts'
 import { buildPayload, sealFile, type RendezvousPairing } from './payload.ts'
 import { GiteeClient, GiteeError, type GiteeRepo, type GiteeTokens } from './gitee.ts'
@@ -37,6 +37,8 @@ interface StoredConfig {
   privateKey: string
   publicKey: string
   codeExpiresAt: number
+  /** 同账号自动配对密钥（私有仓库 state.json 里下发；公开仓库从不下发） */
+  autoPairKey: string
   seq: number
   lastPublishedAt: number
   lastError: string | null
@@ -206,6 +208,7 @@ export class RendezvousService {
       config.publicKey = identity.publicKey
     }
     if (config.codeExpiresAt <= this.now()) config.codeExpiresAt = this.now() + CODE_TTL_MS
+    if (config.autoPairKey === '') config.autoPairKey = randomBytes(24).toString('base64url')
     config.login = tokens.login
     config.repo = repo
     config.privateRepo = privateRepo
@@ -222,6 +225,16 @@ export class RendezvousService {
       this.saveConfig(config)
     }
     return this.status()
+  }
+
+  /** 校验手机从私有 state.json 读到的自动配对密钥（定长比较，避免时序侧信道）。 */
+  verifyAutoPairKey(candidate: string): boolean {
+    const key = this.loadConfig().autoPairKey
+    if (key === '' || candidate === '') return false
+    const expected = Buffer.from(key)
+    const actual = Buffer.from(candidate)
+    if (expected.length !== actual.length) return false
+    return timingSafeEqual(expected, actual)
   }
 
   logout(): RendezvousStatus {
@@ -315,6 +328,7 @@ export class RendezvousService {
           deviceId: this.deviceId,
           deviceName: this.deviceName,
           addresses,
+          autoPairKey: config.autoPairKey,
           bridge: PLUGIN_VERSION,
           updatedAt: payload.updatedAt,
         }
@@ -369,6 +383,7 @@ export class RendezvousService {
           privateKey: typeof parsed.privateKey === 'string' ? parsed.privateKey : '',
           publicKey: typeof parsed.publicKey === 'string' ? parsed.publicKey : '',
           codeExpiresAt: Number.isFinite(parsed.codeExpiresAt) ? Number(parsed.codeExpiresAt) : 0,
+          autoPairKey: typeof parsed.autoPairKey === 'string' ? parsed.autoPairKey : '',
           seq: Number.isInteger(parsed.seq) && Number(parsed.seq) > 0 ? Number(parsed.seq) : 0,
           lastPublishedAt: Number.isFinite(parsed.lastPublishedAt) ? Number(parsed.lastPublishedAt) : 0,
           lastError: typeof parsed.lastError === 'string' && parsed.lastError !== '' ? parsed.lastError : null,
@@ -387,6 +402,7 @@ export class RendezvousService {
       privateKey: '',
       publicKey: '',
       codeExpiresAt: 0,
+      autoPairKey: '',
       seq: 0,
       lastPublishedAt: 0,
       lastError: null,
