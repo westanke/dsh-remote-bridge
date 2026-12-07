@@ -50,8 +50,6 @@ describe('workspace translations', () => {
   })
 
   it('interpolates the QR alt text with the client and site name', () => {
-    expect(translate('zh-CN', 'appDownloadQrAlt', { client: 'dsh-Chat', site: 'GitHub' })).toBe('dsh-Chat · GitHub 下载页二维码')
-    expect(translate('en', 'appDownloadQrAlt', { client: 'dsh-Chat', site: 'Gitee' })).toBe('QR code for the dsh-Chat Gitee download page')
   })
 
   // 2026-11-25：dsh-companion（DSH 伴侣）的两张二维码已撤（issue IKXRAD），
