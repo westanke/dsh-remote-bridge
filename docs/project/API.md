@@ -183,7 +183,9 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/manage/rendezvous/status` | `{ available, passwordLogin, enabled, scope, login, repo, privateRepo, roomKey, seq, lastPublishedAt, lastError, filePath, rawUrl, code, codeExpiresAt, codeExpired }`。`passwordLogin:false` 表示没有配置 Gitee OAuth 应用（此时仍可用私人令牌登录）；`code` 是 `DSH1:` 配置码（仓库坐标 + 房间密钥 + 过期时间 + 账号），`null` 表示还没登录 |
+| `GET` | `/manage/rendezvous/status` | `{ available, passwordLogin, oauthLogin, enabled, scope, login, repo, privateRepo, roomKey, seq, lastPublishedAt, lastError, filePath, rawUrl, code, codeExpiresAt, codeExpired }`。`oauthLogin:false` 表示本机没配 Gitee OAuth 应用（`gitee.clientId` / `gitee.clientSecret`，或环境变量 `DSH_GITEE_CLIENT_ID` / `DSH_GITEE_CLIENT_SECRET`），「登录 Gitee」不可用、只能走私人令牌；`passwordLogin` 与之同义，为兼容保留。`code` 是 `DSH1:` 配置码（仓库坐标 + 房间密钥 + 过期时间 + 账号），`null` 表示还没登录 |
+| `GET` | `/manage/rendezvous/oauth/start` | 302 跳 Gitee 授权页。可选查询参数 `repo`（仓库名）、`private=1`（建私有仓）。一次性 `state` 10 分钟有效；回调固定为 `http://127.0.0.1:<当前端口>/manage/rendezvous/oauth/callback`，**必须在 Gitee OAuth 应用里登记一致** |
+| `GET` | `/manage/rendezvous/oauth/callback` | Gitee 回调：校验 `state` → `authorization_code` 换令牌 → 自动建仓/生成配置码，返回一个可关闭的 HTML 页。失败返回 400 HTML，`OAUTH_STATE_INVALID` 等 code 在页面文案里（不落令牌） |
 | `POST` | `/manage/rendezvous/login` | 请求体 `{ "username", "password", "repoName"?, "privateRepo"? }`；用 OAuth2 密码模式换令牌（**密码不落盘**，只存 access/refresh token），自动建仓。失败 `401 RENDEZVOUS_LOGIN_FAILED` |
 | `POST` | `/manage/rendezvous/token` | 请求体 `{ "token": "<Gitee 私人令牌>", "repoName"?, "privateRepo"? }`；不需要 OAuth 应用，令牌只存本机。失败 `401 RENDEZVOUS_LOGIN_FAILED` |
 | `POST` | `/manage/rendezvous/logout` | 清掉本机令牌；房间密钥与仓库保留 |

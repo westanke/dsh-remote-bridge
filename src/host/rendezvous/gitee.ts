@@ -82,6 +82,44 @@ export class GiteeClient {
     return this.clientId !== '' && this.clientSecret !== ''
   }
 
+  /** 浏览器授权页地址：用户点「登录 Gitee」后由面板打开，回调带 code 回来。 */
+  authorizeUrl(redirectUri: string, state: string): string {
+    if (!this.hasOauthApp()) {
+      throw new GiteeError('OAUTH_NOT_CONFIGURED', '还没有配置 Gitee OAuth 应用（client_id / client_secret）')
+    }
+    const params = new URLSearchParams({
+      client_id: this.clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'projects user_info',
+      state,
+    })
+    return `https://gitee.com/oauth/authorize?${params.toString()}`
+  }
+
+  /** 授权码换令牌（authorization_code 模式）。 */
+  async exchangeCode(code: string, redirectUri: string): Promise<GiteeTokens> {
+    if (!this.hasOauthApp()) {
+      throw new GiteeError('OAUTH_NOT_CONFIGURED', '还没有配置 Gitee OAuth 应用（client_id / client_secret）')
+    }
+    if (code.trim() === '') throw new GiteeError('AUTH_FAILED', '授权码为空')
+    const body = new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: code.trim(),
+      client_id: this.clientId,
+      client_secret: this.clientSecret,
+      redirect_uri: redirectUri,
+    })
+    const raw = await this.requestJson('POST', this.oauthBase, {
+      body,
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      safeError: '授权码无效或已过期，请重新登录',
+    })
+    const tokens = this.tokensFrom(raw, '')
+    const login = await this.fetchLogin(tokens.accessToken)
+    return { ...tokens, login }
+  }
+
   /** OAuth2 密码模式：Gitee 是少数还支持账号密码换令牌的平台。 */
   async passwordLogin(username: string, password: string): Promise<GiteeTokens> {
     if (!this.hasOauthApp()) {
@@ -103,9 +141,7 @@ export class GiteeClient {
       safeError: '账号或密码不对，或应用没有密码模式权限',
     })
     const tokens = this.tokensFrom(raw, '')
-    const user = await this.requestJson('GET', `${this.apiBase}/user?access_token=${encodeURIComponent(tokens.accessToken)}`, {})
-    const login = typeof user.login === 'string' ? user.login : ''
-    if (login === '') throw new GiteeError('BAD_RESPONSE', 'Gitee 没有返回用户名')
+    const login = await this.fetchLogin(tokens.accessToken)
     return { ...tokens, login }
   }
 
@@ -113,12 +149,7 @@ export class GiteeClient {
   async tokenLogin(token: string): Promise<GiteeTokens> {
     const value = token.trim()
     if (value === '') throw new GiteeError('AUTH_FAILED', '令牌为空')
-    const user = await this.requestJson('GET', `${this.apiBase}/user`, {
-      headers: { authorization: `token ${value}` },
-      safeError: '令牌无效或没有 user_info 权限',
-    })
-    const login = typeof user.login === 'string' ? user.login : ''
-    if (login === '') throw new GiteeError('BAD_RESPONSE', 'Gitee 没有返回用户名')
+    const login = await this.fetchLogin(value, true)
     // 私人令牌不会过期，也没有 refresh_token。
     return { accessToken: value, refreshToken: '', expiresAt: 0, login }
   }
@@ -214,6 +245,20 @@ export class GiteeClient {
   rawUrl(repo: GiteeRepo, filePath: string): string {
     const encodedPath = filePath.split('/').map(encodeURIComponent).join('/')
     return `https://gitee.com/${repo.owner}/${repo.name}/raw/${encodeURIComponent(repo.branch)}/${encodedPath}`
+  }
+
+  /** 用 access token 取当前用户登录名；OAuth 令牌走 query，私人令牌走 Authorization 头。 */
+  private async fetchLogin(accessToken: string, useHeader = false): Promise<string> {
+    const user = await this.requestJson(
+      'GET',
+      useHeader ? `${this.apiBase}/user` : `${this.apiBase}/user?access_token=${encodeURIComponent(accessToken)}`,
+      useHeader
+        ? { headers: { authorization: `token ${accessToken}` }, safeError: '令牌无效或没有 user_info 权限' }
+        : {},
+    )
+    const login = typeof user.login === 'string' ? user.login : ''
+    if (login === '') throw new GiteeError('BAD_RESPONSE', 'Gitee 没有返回用户名')
+    return login
   }
 
   private tokensFrom(raw: RawJson, fallbackLogin: string): GiteeTokens {

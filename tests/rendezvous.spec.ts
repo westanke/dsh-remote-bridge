@@ -189,6 +189,26 @@ describe('Gitee 客户端', () => {
     await expect(client.passwordLogin('a', 'b')).rejects.toBeInstanceOf(GiteeError)
     await expect(client.passwordLogin('a', 'b')).rejects.toMatchObject({ code: 'OAUTH_NOT_CONFIGURED' })
   })
+
+  it('浏览器授权：authorizeUrl 带 state，exchangeCode 走 authorization_code', async () => {
+    const calls: { url: string; body: string }[] = []
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), body: String(init?.body ?? '') })
+      if (String(url).includes('/user')) {
+        return new Response(JSON.stringify({ login: 'westanke' }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ access_token: 'at', refresh_token: 'rt', expires_in: 3600 }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as typeof fetch
+    const client = new GiteeClient({ clientId: 'id', clientSecret: 'secret', fetchImpl })
+    const url = client.authorizeUrl('http://127.0.0.1:3090/manage/rendezvous/oauth/callback', 'state-1')
+    expect(url).toContain('response_type=code')
+    expect(url).toContain('state=state-1')
+    expect(url).toContain('scope=projects+user_info')
+    const tokens = await client.exchangeCode('code-1', 'http://127.0.0.1:3090/manage/rendezvous/oauth/callback')
+    expect(tokens).toMatchObject({ accessToken: 'at', login: 'westanke' })
+    expect(calls[0]?.body).toContain('grant_type=authorization_code')
+    expect(calls[0]?.body).toContain('code=code-1')
+  })
 })
 
 function memoryDatabase(): WorkspaceDatabase {
@@ -204,6 +224,8 @@ function fakeClient(): GiteeClient {
     hasOauthApp: () => true,
     passwordLogin: async () => ({ accessToken: 'at', refreshToken: 'rt', expiresAt: Date.now() + 86_400_000, login: 'westanke' }),
     tokenLogin: async (token: string) => ({ accessToken: token, refreshToken: '', expiresAt: 0, login: 'westanke' }),
+    authorizeUrl: (_redirectUri: string, state: string) => `https://gitee.com/oauth/authorize?state=${state}`,
+    exchangeCode: async (code: string) => ({ accessToken: `oauth-${code}`, refreshToken: 'rt', expiresAt: 0, login: 'westanke' }),
     ensureRepo: async () => ({ owner: 'westanke', name: 'dsh-rendezvous', branch: 'master' }),
     refresh: async () => { throw new Error('should not refresh') },
     writeFile: async () => ({ sha: '' }),
@@ -212,6 +234,31 @@ function fakeClient(): GiteeClient {
 }
 
 describe('会合服务', () => {
+  it('浏览器授权：state 一次性，回调后完成登录', async () => {
+    const service = new RendezvousService({
+      database: memoryDatabase(),
+      deviceId: 'dev-1',
+      deviceName: '书房电脑',
+      resolveAddresses: () => ['http://192.168.1.2:3090'],
+      client: fakeClient(),
+    })
+    const started = service.beginOAuth('http://127.0.0.1:3090/manage/rendezvous/oauth/callback', { privateRepo: false })
+    expect(started.url).toContain(started.state)
+    const status = await service.completeOAuth('code-9', started.state)
+    expect(status.login).toBe('westanke')
+    await expect(service.completeOAuth('code-9', started.state)).rejects.toMatchObject({ code: 'OAUTH_STATE_INVALID' })
+  })
+
+  it('没有 OAuth 应用时 beginOAuth 直接拒绝', () => {
+    const service = new RendezvousService({
+      database: memoryDatabase(),
+      deviceId: 'dev-1',
+      deviceName: '书房电脑',
+      resolveAddresses: () => ['http://192.168.1.2:3090'],
+    })
+    expect(() => service.beginOAuth('http://127.0.0.1:3090/manage/rendezvous/oauth/callback')).toThrow(RendezvousUnavailableError)
+  })
+
   it('发布固定取 all 范围：即使桥设了 lan/tun，会合点也四类地址都给', async () => {
     const scopes: string[] = []
     const client = fakeClient()

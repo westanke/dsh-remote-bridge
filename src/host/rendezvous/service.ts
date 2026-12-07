@@ -1,4 +1,5 @@
 import type { WorkspaceDatabase } from '../database.ts'
+import { randomBytes } from 'node:crypto'
 import { buildConfigCode, createBridgeIdentity, createRoomKey, deviceFile, parseRoomKey, signSnapshot } from './crypto.ts'
 import { buildPayload, sealFile, type RendezvousPairing } from './payload.ts'
 import { GiteeClient, GiteeError, type GiteeRepo, type GiteeTokens } from './gitee.ts'
@@ -15,9 +16,13 @@ import { PLUGIN_VERSION } from '../../shared/version.ts'
 
 const CONFIG_KEY = 'rendezvous.config'
 const TOKENS_KEY = 'rendezvous.tokens'
+const GITEE_CLIENT_ID_KEY = 'gitee.clientId'
+const GITEE_CLIENT_SECRET_KEY = 'gitee.clientSecret'
 const DEFAULT_REPO = 'dsh-rendezvous'
 /** 配置码有效期：够把码贴到另一台设备，过期后需在面板重新生成。 */
 export const CODE_TTL_MS = 24 * 60 * 60 * 1000
+/** 浏览器授权一次性 state 的有效期。 */
+export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000
 /** 提前 2 分钟刷新，避免正好卡在过期点发布失败。 */
 const REFRESH_MARGIN_MS = 2 * 60 * 1000
 
@@ -39,8 +44,10 @@ interface StoredConfig {
 
 export interface RendezvousStatus {
   available: boolean
-  /** 是否配置了 OAuth 应用（账号密码模式需要它；私人令牌模式不需要）。 */
+  /** 是否配置了 OAuth 应用（浏览器授权登录需要它；私人令牌模式不需要）。 */
   passwordLogin: boolean
+  /** 与 passwordLogin 同义，语义更准确：面板据此显示「登录 Gitee」按钮。 */
+  oauthLogin: boolean
   enabled: boolean
   scope: CandidateScope
   login: string
@@ -87,7 +94,11 @@ export class RendezvousService {
   private readonly deviceName: string
   private readonly resolveAddresses: (scope: CandidateScope) => string[]
   private readonly client: GiteeClient
+  /** 测试注入的固定 client；真实运行按设置里的 OAuth 应用临时构造。 */
+  private readonly injectedClient: GiteeClient | undefined
   private readonly now: () => number
+  /** 浏览器授权的一次性 state → 回调参数；10 分钟过期，进程重启即清空。 */
+  private readonly pendingOAuth = new Map<string, { redirectUri: string; expiresAt: number; repoName?: string; privateRepo: boolean }>()
   /** 这台桥在会合仓库里的固定文件：devices/<deviceId 哈希>.json */
   private readonly filePath: string
   private started = false
@@ -98,6 +109,7 @@ export class RendezvousService {
     this.deviceId = options.deviceId
     this.deviceName = options.deviceName
     this.resolveAddresses = options.resolveAddresses
+    this.injectedClient = options.client
     this.client = options.client ?? new GiteeClient()
     this.now = options.now ?? Date.now
     this.filePath = deviceFile(this.deviceId)
@@ -121,7 +133,8 @@ export class RendezvousService {
     }
     return {
       available: true,
-      passwordLogin: this.client.hasOauthApp(),
+      passwordLogin: this.oauthClient().hasOauthApp(),
+      oauthLogin: this.oauthClient().hasOauthApp(),
       enabled: config.enabled,
       scope: config.scope,
       login: config.login,
@@ -140,7 +153,40 @@ export class RendezvousService {
   }
 
   async login(username: string, password: string, options: { repoName?: string; privateRepo?: boolean } = {}): Promise<RendezvousStatus> {
-    return this.completeLogin(await this.client.passwordLogin(username, password), options)
+    return this.completeLogin(await this.oauthClient().passwordLogin(username, password), options)
+  }
+
+  /** 浏览器 authorization_code 登录：先拿授权页地址，回调时再换令牌。 */
+  beginOAuth(redirectUri: string, options: { repoName?: string; privateRepo?: boolean } = {}): { url: string; state: string } {
+    const client = this.oauthClient()
+    if (!client.hasOauthApp()) {
+      throw new RendezvousUnavailableError('OAUTH_NOT_CONFIGURED', '还没有配置 Gitee OAuth 应用（client_id / client_secret）')
+    }
+    const state = randomBytes(16).toString('hex')
+    const now = this.now()
+    // 顺手清理过期项，state 表不会无限长。
+    for (const [key, pending] of this.pendingOAuth) {
+      if (pending.expiresAt <= now) this.pendingOAuth.delete(key)
+    }
+    this.pendingOAuth.set(state, {
+      redirectUri,
+      expiresAt: now + OAUTH_STATE_TTL_MS,
+      ...(options.repoName === undefined ? {} : { repoName: options.repoName }),
+      privateRepo: options.privateRepo === true,
+    })
+    return { url: client.authorizeUrl(redirectUri, state), state }
+  }
+
+  async completeOAuth(code: string, state: string): Promise<RendezvousStatus> {
+    const pending = this.pendingOAuth.get(state)
+    if (pending === undefined) throw new RendezvousUnavailableError('OAUTH_STATE_INVALID', '登录状态已失效，请回到面板重新点「登录 Gitee」')
+    this.pendingOAuth.delete(state)
+    if (pending.expiresAt <= this.now()) throw new RendezvousUnavailableError('OAUTH_STATE_INVALID', '登录等待超时，请重新点「登录 Gitee」')
+    const tokens = await this.oauthClient().exchangeCode(code, pending.redirectUri)
+    return this.completeLogin(tokens, {
+      ...(pending.repoName === undefined ? {} : { repoName: pending.repoName }),
+      privateRepo: pending.privateRepo,
+    })
   }
 
   /** 私人令牌登录：不需要 OAuth 应用。 */
@@ -260,6 +306,27 @@ export class RendezvousService {
     config.lastError = null
     this.saveConfig(config)
     return seq
+  }
+
+  /**
+   * OAuth 应用凭据：优先读本机设置（`gitee.clientId/Secret`），其次读环境变量。
+   * 不写进代码：这是应用级密钥，仓库是公开的。
+   */
+  private oauthApp(): { clientId: string; clientSecret: string } {
+    const clientId = String(this.database.getSetting(GITEE_CLIENT_ID_KEY) ?? '').trim()
+    const clientSecret = String(this.database.getSetting(GITEE_CLIENT_SECRET_KEY) ?? '').trim()
+    if (clientId !== '' && clientSecret !== '') return { clientId, clientSecret }
+    return {
+      clientId: String(process.env.DSH_GITEE_CLIENT_ID ?? '').trim(),
+      clientSecret: String(process.env.DSH_GITEE_CLIENT_SECRET ?? '').trim(),
+    }
+  }
+
+  private oauthClient(): GiteeClient {
+    if (this.injectedClient !== undefined) return this.injectedClient
+    const app = this.oauthApp()
+    if (app.clientId === '' || app.clientSecret === '') return this.client
+    return new GiteeClient({ clientId: app.clientId, clientSecret: app.clientSecret, now: this.now })
   }
 
   private loadConfig(): StoredConfig {

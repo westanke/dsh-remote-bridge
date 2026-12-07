@@ -56,6 +56,39 @@ export async function manageRendezvous(ctx: RouteCtx): Promise<boolean> {
     return true
   }
 
+  if (pathname === '/manage/rendezvous/oauth/start') {
+    if (method !== 'GET') return false
+    const repoName = (ctx.url.searchParams.get('repo') ?? '').trim()
+    const privateRepo = ctx.url.searchParams.get('private') === '1'
+    try {
+      const { url } = service.beginOAuth(oauthRedirectUri(req), {
+        ...(repoName === '' ? {} : { repoName }),
+        privateRepo,
+      })
+      res.statusCode = 302
+      res.setHeader('location', url)
+      res.setHeader('cache-control', 'no-store')
+      res.end()
+    } catch (error) {
+      throw new ApiError(503, 'RENDEZVOUS_LOGIN_FAILED', safe(error))
+    }
+    return true
+  }
+
+  if (pathname === '/manage/rendezvous/oauth/callback') {
+    if (method !== 'GET') return false
+    const code = (ctx.url.searchParams.get('code') ?? '').trim()
+    const state = (ctx.url.searchParams.get('state') ?? '').trim()
+    try {
+      const status = await service.completeOAuth(code, state)
+      options.database.audit('admin', 'loopback-admin', 'rendezvous.login', undefined, undefined, { login: status.login, mode: 'oauth' }, requestId)
+      sendHtml(res, 200, 'Gitee 登录成功', `已登录为 ${escapeHtml(status.login)}，可以关闭这个窗口，回到 DSH 设置页继续。`)
+    } catch (error) {
+      sendHtml(res, 400, 'Gitee 登录失败', escapeHtml(safe(error)))
+    }
+    return true
+  }
+
   if (pathname === '/manage/rendezvous/logout') {
     if (method !== 'POST') return false
     sendJson(res, 200, service.logout())
@@ -123,5 +156,33 @@ function optionalText(value: unknown, label: string): string | null {
 
 function safe(error: unknown): string {
   return error instanceof Error && error.message !== '' ? error.message : '会合服务操作失败'
+}
+
+/**
+ * OAuth 回调地址：Gitee 只认登记过的 redirect_uri，所以固定成回环地址 + 当前端口，
+ * 不接受请求里的任意 Host（前面已过 adminRefusal 的 Host 回环判据，这里再收一次口）。
+ */
+function oauthRedirectUri(req: RouteCtx['req']): string {
+  const host = req.headers.host ?? ''
+  const match = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::(\d+))?$/.exec(host)
+  const port = match?.[1] ?? '3090'
+  return `http://127.0.0.1:${port}/manage/rendezvous/oauth/callback`
+}
+
+function escapeHtml(value: string): string {
+  // 不用带引号的正则字面量：docs:check 的 maskNonCode 不认正则，会把引号当字符串起点。
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+function sendHtml(res: RouteCtx['res'], status: number, title: string, body: string): void {
+  res.statusCode = status
+  res.setHeader('content-type', 'text/html; charset=utf-8')
+  res.setHeader('cache-control', 'no-store')
+  res.end(`<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font-family:system-ui;padding:40px;max-width:520px;margin:auto"><h2>${title}</h2><p>${body}</p></body>`)
 }
 

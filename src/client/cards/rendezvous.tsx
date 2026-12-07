@@ -17,8 +17,7 @@ export function RendezvousSection(): JSX.Element {
   const { api, setError } = useCards()
   const [status, setStatus] = useState<RendezvousStatus | undefined>(undefined)
   const [busy, setBusy] = useState(false)
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
+  const [oauthPending, setOauthPending] = useState(false)
   const [repoName, setRepoName] = useState('')
   const [token, setToken] = useState('')
   const [privateRepo, setPrivateRepo] = useState(false)
@@ -40,9 +39,34 @@ export function RendezvousSection(): JSX.Element {
     return () => { alive = false }
   }, [status?.code])
 
+  // 浏览器授权是异步的：回调在另一个窗口完成，这里轮询到 login 出现为止。
+  useEffect(() => {
+    if (!oauthPending) return
+    let alive = true
+    let tries = 0
+    const timer = setInterval(() => {
+      tries += 1
+      void api.rendezvousStatus().then(next => {
+        if (!alive) return
+        if (next.login !== '') { setStatus(next); setOauthPending(false) } else if (tries >= 75) { setOauthPending(false) }
+      }).catch(() => { if (alive && tries >= 75) setOauthPending(false) })
+    }, 2000)
+    return () => { alive = false; clearInterval(timer) }
+  }, [oauthPending, api])
+
   function run(action: () => Promise<RendezvousStatus>): void {
     setBusy(true)
-    void action().then(next => { setStatus(next); setPassword('') }).catch(setError).finally(() => setBusy(false))
+    void action().then(next => { setStatus(next) }).catch(setError).finally(() => setBusy(false))
+  }
+
+  function startOauth(): void {
+    const params = new URLSearchParams()
+    if (repoName.trim() !== '') params.set('repo', repoName.trim())
+    if (privateRepo) params.set('private', '1')
+    const suffix = params.toString() === '' ? '' : `?${params.toString()}`
+    const opened = window.open(`${api.manageBase}/rendezvous/oauth/start${suffix}`, '_blank')
+    if (opened === null) { setError(t('rendezvousOauthBlocked')); return }
+    setOauthPending(true)
   }
 
   const loggedIn = status !== undefined && status.login !== ''
@@ -57,33 +81,31 @@ export function RendezvousSection(): JSX.Element {
     {status?.lastError !== undefined && status?.lastError !== null && <div className="daw-warning" role="alert" style={{ marginTop: 8 }}>{t('rendezvousError', { message: status.lastError })}</div>}
 
     {status?.available === true && !loggedIn && <div style={{ marginTop: 10 }}>
-      {status.passwordLogin && <label className="daw-field"><span>{t('rendezvousAccount')}</span>
-        <input className="daw-input" value={username} autoComplete="username" spellCheck={false} disabled={busy} onChange={event => setUsername(event.target.value)} />
-      </label>}
-      {status.passwordLogin && <label className="daw-field"><span>{t('rendezvousPassword')}</span>
-        <input className="daw-input" type="password" value={password} autoComplete="current-password" disabled={busy} onChange={event => setPassword(event.target.value)} />
-      </label>}
       <label className="daw-field"><span>{t('rendezvousRepoLabel')}</span>
-        <input className="daw-input" value={repoName} spellCheck={false} disabled={busy} onChange={event => setRepoName(event.target.value)} />
+        <input className="daw-input" value={repoName} spellCheck={false} disabled={busy || oauthPending} onChange={event => setRepoName(event.target.value)} />
       </label>
       <label className="daw-check" style={{ marginTop: 4 }}>
-        <input type="checkbox" checked={privateRepo} disabled={busy} onChange={event => setPrivateRepo(event.target.checked)} /> {t('rendezvousPrivateRepo')}
+        <input type="checkbox" checked={privateRepo} disabled={busy || oauthPending} onChange={event => setPrivateRepo(event.target.checked)} /> {t('rendezvousPrivateRepo')}
       </label>
-      {status.passwordLogin && <button
+      {status.oauthLogin && <button
         className="daw-command primary"
-        disabled={busy || username.trim() === '' || password === ''}
-        onClick={() => run(() => api.rendezvousLogin(username.trim(), password, repoName.trim() === '' ? undefined : repoName.trim(), privateRepo))}
-      >{t('rendezvousLogin')}</button>}
-      <label className="daw-field" style={{ marginTop: 8 }}><span>{t('rendezvousTokenLabel')}</span>
-        <input className="daw-input" type="password" value={token} spellCheck={false} disabled={busy} onChange={event => setToken(event.target.value)} />
-      </label>
-      <div className="daw-list-meta" style={{ marginTop: 4 }}>{t('rendezvousTokenHint')}</div>
-      <button
-        className="daw-command"
         style={{ marginTop: 8 }}
-        disabled={busy || token.trim() === ''}
-        onClick={() => run(() => api.rendezvousTokenLogin(token.trim(), repoName.trim() === '' ? undefined : repoName.trim(), privateRepo))}
-      >{t('rendezvousTokenLogin')}</button>
+        disabled={busy || oauthPending}
+        onClick={startOauth}
+      >{oauthPending ? t('rendezvousOauthPending') : t('rendezvousOauthLogin')}</button>}
+      <details style={{ marginTop: 10 }}>
+        <summary className="daw-list-meta" style={{ cursor: 'pointer' }}>{t('rendezvousAdvancedToken')}</summary>
+        <label className="daw-field" style={{ marginTop: 8 }}><span>{t('rendezvousTokenLabel')}</span>
+          <input className="daw-input" type="password" value={token} spellCheck={false} disabled={busy} onChange={event => setToken(event.target.value)} />
+        </label>
+        <div className="daw-list-meta" style={{ marginTop: 4 }}>{t('rendezvousTokenHint')}</div>
+        <button
+          className="daw-command"
+          style={{ marginTop: 8 }}
+          disabled={busy || token.trim() === ''}
+          onClick={() => run(() => api.rendezvousTokenLogin(token.trim(), repoName.trim() === '' ? undefined : repoName.trim(), privateRepo))}
+        >{t('rendezvousTokenLogin')}</button>
+      </details>
     </div>}
 
     {loggedIn && status !== undefined && <div style={{ marginTop: 10 }}>

@@ -83,6 +83,7 @@ export interface ConfigTextEndpoint {
 export interface RendezvousStatus {
   available: boolean
   passwordLogin: boolean
+  oauthLogin: boolean
   enabled: boolean
   scope: CandidateScope
   login: string

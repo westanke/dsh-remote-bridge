@@ -158,6 +158,11 @@ const TUNNEL_MODE_EXEMPT_PATHS = new Set([
   '/manage/rendezvous/enable',
   '/manage/rendezvous/code',
   '/manage/rendezvous/publish',
+  // 浏览器 OAuth：start 只是 302 到 Gitee（不含凭据），callback 必须拿到 start 发出的
+  // 一次性 state 才有意义；两者都仍过判据 1/2/3，真实隧道流量带 cf-* 头照样被拒。
+  // 不豁免的话，隧道一开就登录不了——而那正是用户最需要会合服务的时候。
+  '/manage/rendezvous/oauth/start',
+  '/manage/rendezvous/oauth/callback',
 ])
 
 
