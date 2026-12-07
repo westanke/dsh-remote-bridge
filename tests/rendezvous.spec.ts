@@ -285,6 +285,50 @@ describe('会合服务', () => {
     expect(opened.addresses).toHaveLength(4)
   })
 
+  it('私有仓库额外写明文 state.json：同账号客户端不用密钥就能拿地址', async () => {
+    const files: Array<{ path: string; content: string }> = []
+    const client = fakeClient()
+    ;(client as unknown as { writeFile: unknown }).writeFile = async (_t: unknown, _r: unknown, path: string, content: string) => {
+      files.push({ path, content })
+      return { sha: '' }
+    }
+    const service = new RendezvousService({
+      database: memoryDatabase(),
+      deviceId: 'dev-1',
+      deviceName: '书房电脑',
+      resolveAddresses: () => ['https://a.trycloudflare.com', 'http://192.168.1.5:3090'],
+      client,
+    })
+    await service.login('me@example.com', 'pw', { privateRepo: true })
+    await service.publish()
+    expect(files.map((f) => f.path)).toContain('state.json')
+    const state = JSON.parse(files.find((f) => f.path === 'state.json')?.content ?? '{}') as {
+      addresses: string[]
+      deviceName: string
+    }
+    expect(state.addresses).toEqual(['https://a.trycloudflare.com', 'http://192.168.1.5:3090'])
+    expect(state.deviceName).toBe('书房电脑')
+  })
+
+  it('公开仓库不写明文 state.json', async () => {
+    const paths: string[] = []
+    const client = fakeClient()
+    ;(client as unknown as { writeFile: unknown }).writeFile = async (_t: unknown, _r: unknown, path: string) => {
+      paths.push(path)
+      return { sha: '' }
+    }
+    const service = new RendezvousService({
+      database: memoryDatabase(),
+      deviceId: 'dev-1',
+      deviceName: '电脑',
+      resolveAddresses: () => ['https://a.trycloudflare.com'],
+      client,
+    })
+    await service.login('me@example.com', 'pw')
+    await service.publish()
+    expect(paths).not.toContain('state.json')
+  })
+
   it('未登录时发布给明确的 NOT_LOGGED_IN，而不是空地址', async () => {
     const service = new RendezvousService({
       database: memoryDatabase(),
