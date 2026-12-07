@@ -153,11 +153,13 @@ const TUNNEL_MODE_EXEMPT_PATHS = new Set([
   '/manage/cloudflare/activity',
   '/manage/cloudflare/stop',
   // 会合服务：隧道运行正是「地址变成公网地址」的时候，状态/开关/上报必须还能从本机
-  // 面板驱动，否则用户永远报不上去（登录与退出不豁免：凭据面不在这条通道里开）。
+  // 面板驱动，否则用户永远报不上去。登录本身不豁免（要读凭据/写令牌）；退出必须豁免：
+  // 现在登录默认拉起隧道，不豁免的话「退出 Gitee」永远被判据 0 挡在门外。
   '/manage/rendezvous/status',
   '/manage/rendezvous/enable',
   '/manage/rendezvous/code',
   '/manage/rendezvous/publish',
+  '/manage/rendezvous/logout',
   // 浏览器 OAuth：start 只是 302 到 Gitee（不含凭据），callback 必须拿到 start 发出的
   // 一次性 state 才有意义；两者都仍过判据 1/2/3，真实隧道流量带 cf-* 头照样被拒。
   // 不豁免的话，隧道一开就登录不了——而那正是用户最需要会合服务的时候。
