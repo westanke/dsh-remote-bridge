@@ -583,6 +583,21 @@ GET /api/v1/attachments/{attachmentId}?sessionId=<sessionId>
 `GET /chat/sessions/{sessionId}/messages` 返回会话历史（`events` + `hasMore`，可选 `projections`），
 要求 `chat.read` 与对应 session 授权；`beforeSeq` 往回翻、`maxMessages` 限制条数。
 
+### 助手消息里的媒体块（`media-blocks-v1`，2026-12-09 起）
+
+`assistant/message` 的 `content` 数组里可能出现 `{type:'media', mediaType, path, name}`
+（`src/host/chat/assistant-media.ts`，决策见 `decisions/ADR-0012-assistant-media-blocks.md`）：
+桥把正文里**绝对路径 + 媒体扩展名**（视频 mp4/mov/webm/mkv/avi、音频 mp3/m4a/aac/wav/flac/ogg/opus、
+`svg`）的段落摘出来换成块，单条消息最多 8 条、同路径去重。
+
+**不读盘**：块只说明「这里有个路径」，不保证文件存在、不 sniff 内容、不设体积上限。
+取字节仍走两步：`POST /roots/resolve` 把 `path` 换 `rootId + relativePath`（未授权路径由
+服务端按设备授权位拒绝），再 `GET /roots/{rootId}/content`（支持 `Range` 边下边播）。
+
+只投影**助手**消息；用户自己贴的路径保持原样（不猜意图）。图片不走这条（仍按 ADR-0011
+走附件 `attachmentId`），两条路线不抢同一段文本。客户端可据此能力位跳过「正文路径兜底」
+（`dsh-Chat` 的 `mediaRefsFromText`）。
+
 ### 子会话（团队成员）历史：受成员关系校验的只读窄口
 
 `GET /chat/sessions/{leadSessionId}/subagents/{subagentId}/messages` 读**子会话**历史，
