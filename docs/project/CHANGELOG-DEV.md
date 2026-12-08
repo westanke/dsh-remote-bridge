@@ -1,6 +1,25 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## v2.23.0 · 助手回复里的视频/音频投影成媒体块（2026-12-09）
+
+**为什么**：真机上「助手回复里贴了一段视频路径，手机上只有一行文字，点不动」。
+ADR-0011 当时定的是「先补客户端媒体渲染再回来讨论投影」—— 客户端（`dsh-Chat`
+`lib/bridge/media.dart` + `media_player.dart`）已经补齐媒体块模型与 Range 取字节，
+所以这次补上服务端这一层。
+
+**做法**：
+- 新增 `src/host/chat/assistant-media.ts`：把 `assistant/message` 文本里**绝对路径 +
+  媒体扩展名**（mp4/mov/webm/mkv/avi、mp3/aac/wav/flac/ogg/opus、svg）摘出来，
+  追加 `{type:'media', mediaType, path, name}` 块；单条最多 8 条、同路径去重。
+- **不碰文件系统**：不 stat、不嗅探、不设体积上限。是否可读由客户端
+  `roots/resolve` + `roots/{id}/content`（带 Range）回答，授权仍在服务端。
+- 接在图片投影之后（`sessions.history`），图片扩展名不在媒体表里，两条路线不抢文本。
+- 能力位 `media-blocks-v1`（纯投影、无新路径，依据记在 `tests/capabilities.spec.ts`）。
+
+**回归**：`tests/assistant-media.spec.ts`（9 条：包装形状、字符串正文、Windows 反斜杠、
+URL 不误伤、用户消息不动、去重与上限、非媒体扩展名原样）。
+
 ## v2.23.0 · Gitee 会合服务：账号登录、自动配对与多地址发布（2026-12-07）
 
 **为什么**：桥的地址会变（Quick 隧道重启就换域名、局域网 IPv6 前缀也会变），

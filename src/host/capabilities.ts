@@ -99,6 +99,10 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // WS `history` 帧的 `compact: true` 参数（2026-11-24，issue #IKXGYV）：请求有界摘要投影 ——
   // 事件里每个超长字符串压到「首 512 + 标记 + 尾 512」，响应带 `compact: true` 标明
   // 「这批是摘要、别当全文缓存」。纯服务端投影，`beforeSeq` 翻页照旧可用。
+  // 助手消息里的媒体路径投影（2026-12-09，ADR-0012）：history 的 assistant/message
+  // content 里会出现 `{type:'media', mediaType, path, name}` 块（视频/音频/svg）。
+  // 纯服务端投影，不新增路径/端帧；依据是既有 history 契约 + API.md 的块说明。
+  'media-blocks-v1',
   'history-compact-v1', // 见 history-budget.ts compactHistoryEvents：AsyncAPI history 帧 description
   // 「只列每轮用户提问」的窄口帧（2026-12-02，用户报「读取全部轮次很慢」）：服务端自己翻页
   // 抽 `user/message`（滤掉 runtime-context / skill-catalog 等注入变体），回一份扁平清单。

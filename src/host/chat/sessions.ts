@@ -9,6 +9,7 @@
  */
 import { HISTORY_FORMAT_VERSION } from '../capabilities.ts'
 import { expandAssistantImages } from './assistant-images.ts'
+import { expandAssistantMedia } from './assistant-media.ts'
 import { cachedSessions, invalidateSessions } from './session-cache.ts'
 import { ApiError } from '../errors.ts'
 import { applyHistoryBudget, compactHistoryEvents } from '../history-budget.ts'
@@ -282,7 +283,10 @@ export const sessionsMethods = {
     const budgeted = applyHistoryBudget(raw)
     // 助手消息里的图片标记 → 客户端认识的 {type:'image'} 块（assistant-images.ts）。
     // 放在预算之后：预算按原始字节裁，裁完再换成块，避免图片块的 JSON 体积参与裁剪。
-    const events = await expandAssistantImages(sessionId, budgeted.events)
+    // 图片之后再把媒体路径投影成 {type:'media'} 块（ADR-0012）：图片走附件索引，
+    // 视频/音频走客户端 `roots/resolve + content`（带 Range），两条路线不抢同一段文本。
+    const withImages = await expandAssistantImages(sessionId, budgeted.events)
+    const events = expandAssistantMedia(withImages)
     if (options.compact !== true) return { ...budgeted, events, historyFormatVersion: HISTORY_FORMAT_VERSION }
     // 请求式摘要（history-compact-v1，issue #IKXGYV）：先按预算兜底，再做有界摘要。
     // 摘要必然改形状，所以靠 `compact: true` 标记让客户端知道「这批不是全文缓存」。
