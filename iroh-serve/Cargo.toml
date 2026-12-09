@@ -1,0 +1,38 @@
+[package]
+name = "iroh-serve"
+version = "0.1.0"
+edition = "2024"
+description = "本仓自用的 iroh 隧道端点：serve 把本机 TCP 端口桥成 iroh 流，dial 把 iroh ticket 桥回本地回环端口"
+license = "AGPL-3.0"
+
+# 两种产物共用一套源码：
+# - `[[bin]]` → 桌面上跑的 `iroh-serve`（桥 spawn 它，见 src/host/iroh.ts）；
+# - `[lib] cdylib` → Android 上被 App 进程 `System.loadLibrary` 加载（见 src/jni_bridge.rs）。
+[lib]
+name = "iroh_serve"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "iroh-serve"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+# portmapper 在无 JVM 上下文的 Android shell 进程里会 panic（ndk-context 未初始化），
+# 自测时关掉；正式路径跑在 App 进程内（有 Android context），保留 tls-ring 即可。
+iroh = { version = "1.6.0", default-features = false, features = ["tls-ring"] }
+iroh-tickets = "1.0.0"
+sha2 = "0.10"
+tokio = { version = "1.54.1", features = ["full"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
+
+# 发布产物：体积优先（20MB → 8–12MB）。CI 用 `--release` 走这套配置。
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"

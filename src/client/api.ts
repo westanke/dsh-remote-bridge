@@ -157,6 +157,36 @@ export interface CloudflareTunnelState {
   configText?: ConfigTextResult
 }
 
+/** iroh 隧道（实验性第二 provider）的错误键；面板按 key 本地化，不读英文短消息。 */
+export type IrohErrorKey =
+  | 'irohErrorBinaryMissing'
+  | 'irohErrorExited'
+  | 'irohErrorTicketTimeout'
+  | 'irohErrorRelayRequired'
+  | 'irohErrorDisabled'
+  | 'irohErrorAlreadyRunning'
+
+export interface IrohSettings {
+  enabled: boolean
+  relayMode: 'ap' | 'custom' | 'off'
+  relayUrl: string
+}
+
+/** iroh 隧道的对外状态视图。与 CloudflareTunnelState 的差别：给 ticket 而不是 url。 */
+export interface IrohTunnelState {
+  enabled: boolean
+  running: boolean
+  relayMode: 'ap' | 'custom' | 'off'
+  relayUrl?: string
+  /** 端点 ticket，null = 未就绪。 */
+  ticket: string | null
+  error?: string
+  errorKey?: IrohErrorKey
+  errorParams?: Record<string, string | number>
+  /** 一键「启动并出码」时搭车返回的配置文本。 */
+  configText?: ConfigTextResult
+}
+
 /** 创建云隧道进行中任务的阶段进度（与后端 TunnelActivity 对应）。 */
 export interface CloudflareTunnelActivity {
   stage: 'idle' | 'locating' | 'downloading' | 'unpacking' | 'starting'
@@ -450,6 +480,32 @@ export class WorkspaceApi {
   /** 停止当前隧道。 */
   async tunnelStop(): Promise<CloudflareTunnelState> {
     return this.manageJson('/cloudflare/stop', { method: 'POST' })
+  }
+
+  // ── iroh 隧道（实验性；与 Cloudflare 并列的第二条公网入口）────────────────
+  /** 当前 iroh 状态（未启用时 enabled:false / running:false）。 */
+  async irohStatus(): Promise<IrohTunnelState> {
+    return this.manageJson('/iroh/status')
+  }
+
+  /** 改设置并落盘（enabled / relayMode / relayUrl）。relay 变了会重启 serve。 */
+  async irohSettings(patch: Partial<IrohSettings>): Promise<{ settings: IrohSettings; state: IrohTunnelState }> {
+    return this.manageJson('/iroh/settings', { method: 'POST', body: JSON.stringify(patch) })
+  }
+
+  /**
+   * 启动 serve。`withConfig=true` 时服务端在同一次调用里等 ticket 并把配置文本搭车返回
+   * ——iroh 一跑起来 `/manage/config/text` 同样被判据 0 挡住，必须搭这班车。
+   */
+  async irohStart(withConfig = false): Promise<IrohTunnelState> {
+    return this.manageJson('/iroh/start', {
+      method: 'POST',
+      ...(withConfig ? { body: JSON.stringify({ configText: true }) } : {}),
+    })
+  }
+
+  async irohStop(): Promise<IrohTunnelState> {
+    return this.manageJson('/iroh/stop', { method: 'POST' })
   }
 
   /** 识图路径：当前值 + 出厂默认（只读）+ 兜底目录（只读）。 */

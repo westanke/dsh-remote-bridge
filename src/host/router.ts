@@ -6,6 +6,7 @@ import { type AuthService, isByteStreamRequest, requestAddress } from './auth.ts
 import { createBffRest, type BffRest } from './bff-rest.ts'
 import { type DshChatAdapter } from './chat-adapter.ts'
 import { type CloudflaredTunnelManager } from './cloudflared.ts'
+import { type IrohTunnelManager } from './iroh.ts'
 import { DEFAULT_CANDIDATE_SCOPE, type CandidateScope } from './config-text.ts'
 import { type WorkspaceDatabase } from './database.ts'
 import { ApiError, asApiError } from './errors.ts'
@@ -67,6 +68,10 @@ export interface RouterOptions {
    * Cloudflare 隧道管理器。可选：不注入则该端点不可用（返回 404），测试不必每条都补。
    */
   tunnels?: CloudflaredTunnelManager
+  /**
+   * iroh 隧道管理器（实验性，第二个 provider）。可选：不注入则 `/manage/iroh/*` 全部 404。
+   */
+  iroh?: IrohTunnelManager
   /**
    * 会合服务（把当前地址加密上报到 Gitee 公开文件）。可选：不注入则
    * `/manage/rendezvous/*` 全部 404，测试不必逐条补。
@@ -148,10 +153,14 @@ export interface RouterOptions {
 // 若连「停隧道」也关，本机面板就没有任何体面的收场手段（只能杀进程）；而且 stop 的
 // 唯一效果正是「重新锁上管理面」，让外部能调它也没有收益（DoS 自己的隧道，隧道本来
 // 就可以被本机任何人停掉）。config/text 绝不进这个集合（它吐设备令牌）。
-const TUNNEL_MODE_EXEMPT_PATHS = new Set([
+export const TUNNEL_MODE_EXEMPT_PATHS = new Set([
   '/manage/cloudflare/status',
   '/manage/cloudflare/activity',
   '/manage/cloudflare/stop',
+  // iroh（第二个 provider）：status 让面板知道在跑、stop 是唯一收场出口；
+  // settings 刻意不豁免（管理面关门时改 relay 走向没有任何正当用途）。
+  '/manage/iroh/status',
+  '/manage/iroh/stop',
   // 会合服务：隧道运行正是「地址变成公网地址」的时候，状态/开关/上报必须还能从本机
   // 面板驱动，否则用户永远报不上去。登录本身不豁免（要读凭据/写令牌）；退出必须豁免：
   // 现在登录默认拉起隧道，不豁免的话「退出 Gitee」永远被判据 0 挡在门外。

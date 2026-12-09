@@ -180,6 +180,35 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 | `POST` | `/manage/cloudflare/stop` | 停止当前隧道，返回 `200` 与状态。**唯一豁免判据 0 的写操作**（v2.5.2）：本机面板在隧道运行时仍可停机；经边缘（带转发/`cf-*` 头）仍 403 |
 | `GET` | `/manage/cloudflare/activity` | 创建期间的阶段进度（用户侧用它轮询画进度条）：`{ stage, labelKey, labelParams?, percent }`（v2.5.2 起文案为可本地化的 `labelKey`，不再下发拼好的中文）；`create` 结束即清空 |
 
+## iroh 隧道（实验性，第二 provider）
+
+与 Cloudflare 隧道**并列**的第二条公网入口，用于「国内直连更快 / 不想依赖 Cloudflare」的场景。
+只有注入了 `iroh`（`IrohTunnelManager`）的构建可用；未注入时 `/manage/iroh/*` 全部 `404`。
+与 cloudflared 的形态差异：cloudflared 给浏览器能直接打开的 `https://` 地址，iroh 给**端点 ticket**，
+必须由客户端**本地** dial 成 `http://127.0.0.1:<port>` 才能被现有客户端消费（客户端需带一个
+dial sidecar，见 `dsh-Chat` 的「连接 → iroh」开关）。
+
+服务端侧只负责 `serve`：`spawn <IROH_SERVE_BIN 或 dataDir/iroh-bin/iroh-serve> serve --target 127.0.0.1:<隧道专用端口> --relay-mode <ap|custom|off> [--relay-url <https://…>]`，
+从 stdout 抓 `TICKET=` 行。转发目标仍是**隧道专用数据端口**（`/ws/mobile` + `/api/v1/**`，
+管理面拓扑上不存在），与 cloudflared 同一套守门。
+
+设置落盘在 `<dataDir>/iroh-tunnel.json`：`{ enabled, relayMode: 'ap'|'custom'|'off', relayUrl }`。
+**`relayMode=custom` 时 `relayUrl` 必填且必须是 `https://`**（不静默退回公共 relay）；改 relay
+会停掉正在跑的 serve（旧进程还挂在旧 relay 上，不重启就是假生效）。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/manage/iroh/status` | `{ enabled, running, relayMode, relayUrl?, ticket, error?, errorKey? }`。`ticket:null` = 未就绪。豁免判据 0（面板要知道在跑） |
+| `POST` | `/manage/iroh/settings` | 请求体 `{ enabled?, relayMode?, relayUrl? }`；返回 `{ settings, state }`。非法值 `400 IROH_SETTINGS_INVALID`（`errorKey:irohErrorRelayRequired`）。**不豁免判据 0**：隧道运行时改 relay 没有正当用途，先停再改 |
+| `POST` | `/manage/iroh/start` | 启动 serve，`201` 返回状态。可选 `{ "ticket": true }` 等 ticket 再返回；`{ "configText": true }` 额外搭车生成 `DSH1:` 配置文本（结构同 `/manage/config/text`，并多一个 `iroh:{ticket,relayMode,relayUrl?}` 字段）。15s 内拿不到 ticket 回 `504 IROH_TICKET_TIMEOUT` |
+| `POST` | `/manage/iroh/stop` | 停止 serve，`200` 返回状态。豁免判据 0（唯一收场出口） |
+
+`errorKey` 取值：`irohErrorBinaryMissing` / `irohErrorExited` / `irohErrorTicketTimeout` /
+`irohErrorRelayRequired` / `irohErrorDisabled` / `irohErrorAlreadyRunning`，面板按 key 本地化。
+
+判据 0 的输入变成「**任一**隧道在跑」：cloudflared 或 iroh 开着，整个管理面就关门
+（`auth.ts` 的 `tunnelActive` 闭包读两者的并集）。
+
 ## 会合服务（Gitee 地址上报）
 
 把「当前可达地址」加密后写到 Gitee 公开仓库的一个文件里，App 凭二维码里的仓库坐标 + 房间密钥读取，

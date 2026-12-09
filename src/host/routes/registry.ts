@@ -4,6 +4,7 @@
 import type { ApiRouteCtx, RouteCtx } from './shared.ts'
 import { workspacesAndPresets, sessionsApi, sessionActions, schedulesAndSpeech } from './chat.ts'
 import { manageCloudflare } from './cloudflare.ts'
+import { manageIroh } from './iroh.ts'
 import { deviceSelf, manageStatus, manageDevicesAndAccess } from './devices.ts'
 import { rootsApi, attachmentsAndImage, uploadsApi, manageRoots, manageFiles } from './files.ts'
 import { pluginRoutes } from './plugins.ts'
@@ -43,5 +44,6 @@ export const MANAGE_ROUTE_BLOCKS: readonly ManageRouteBlock[] = [
   { name: 'manageDevicesAndAccess', routes: ['/manage/devices', '/manage/devices/prune', '/manage/pairings', '/manage/config/text', '/manage/remote/enable', '/manage/remote/disable', '/manage/remote/listener', '/manage/audit', '/manage/devices/{deviceId}/permissions'], handler: manageDevicesAndAccess },
   { name: 'manageFiles', routes: ['/manage/image'], handler: manageFiles },
   { name: 'manageCloudflare', routes: ['/manage/cloudflare/status', '/manage/cloudflare/activity', '/manage/cloudflare/create', '/manage/cloudflare/stop'], handler: manageCloudflare },
+  { name: 'manageIroh', routes: ['/manage/iroh/status', '/manage/iroh/settings', '/manage/iroh/start', '/manage/iroh/stop'], handler: manageIroh },
   { name: 'manageRendezvous', routes: ['/manage/rendezvous/status', '/manage/rendezvous/oauth-app', '/manage/rendezvous/login', '/manage/rendezvous/logout', '/manage/rendezvous/enable', '/manage/rendezvous/publish', '/manage/rendezvous/token'], handler: manageRendezvous },
 ]

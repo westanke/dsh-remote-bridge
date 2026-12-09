@@ -1,6 +1,28 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · iroh 隧道端点（`iroh-serve`）自带 + 三站分发
+
+**为什么**：iroh 隧道此前要用户自己搞一个 iroh 端点程序，桥内侧只认 `IROH_SERVE_BIN`
+指向的现成文件 —— 装不上、也不知道该装哪个平台的哪个版本。
+
+- **crate 入库**：`iroh-serve/`（Rust，`serve` 把本机 TCP 端口桥成 iroh 流 / `dial` 反方向），
+  `[profile.release]` 用 `lto=fat + opt-level=s + strip + panic=abort`，产物 20MB → **5.5MB**；
+  Android 变体编成 `cdylib` 供客户端 `System.loadLibrary`（JNI，进程内跑，见 PITFALLS）。
+- **客户端自动分发**：新增 `src/host/iroh-bin.ts`。`IrohTunnelManager.start()` 发现二进制缺失时
+  按「平台+架构」拼资产名（`iroh-serve-<ver>-<os>-<arch>[.exe]`），对 **AtomGit → Gitee → GitHub**
+  三条 Release 源并发 HEAD 测速，按最快的那条下载，校验同名 `.sha256` 后原子落盘到
+  `<dataDir>/iroh-bin/`。已有文件直接复用（离线可用）；`IROH_SERVE_MIRRORS` 可整体覆盖；
+  显式 `IROH_SERVE_BIN` 时**不自动下载**（用户指定了包，就别偷偷换）。
+- **发版管线**：`.github/workflows/iroh-serve.yml` 在 `iroh-serve-v*` 标签上按 5 个目标
+  （linux-amd64/arm64、darwin-amd64/arm64、windows-amd64）编译并挂 GitHub Release；
+  `.gitcode/workflows/iroh-serve.yml` 在 AtomGit 侧镜像同一批资产；
+  `scripts/sync-iroh-serve.sh <tag>` 在本机把资产补传到 Gitee（GitHub runner 到 Gitee 不通）。
+  版本号三方一致由 `scripts/build-iroh-serve.sh` 与 `scripts/sync-iroh-serve.sh` 双重校验。
+
+**回归**：`tests/iroh-bin.spec.ts`（11 例：资产命名 5 平台、win32→windows 翻译、镜像覆盖、
+测速排序与全挂保序、sha256 解析、已就位不联网、全挂错误聚合）。
+
 ## v2.24.1 · 媒体链硬化 + 媒体块识别增强（2026-12-09）
 
 从 `asulada/dsh-remote-bridge` fork 移植（分叉点 `ad4db52`，只取本仓缺的语义，

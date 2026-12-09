@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { stat } from 'node:fs/promises'
 import { AuthService } from './host/auth.ts'
+import { IrohTunnelManager } from './host/iroh.ts'
 import { CloudflaredTunnelManager, ensureCloudflared } from './host/cloudflared.ts'
 import { DEFAULT_CONFIG_SCOPES } from './host/routes/shared.ts'
 import { DshChatAdapter } from './host/chat-adapter.ts'
@@ -201,7 +202,13 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   // 而那条判据读的是这个实例的实时状态。所有请求都发生在 `remote.start()` 之后，
   // 那时实例一定已就绪；auth 里存的是闭包而不是快照，所以隧道后来启停也能跟上。
   const tunnels = new CloudflaredTunnelManager()
-  const auth = new AuthService(database, { tunnelActive: () => tunnels.tunnelActive })
+  // iroh（实验性第二条公网入口）：二进制路径可由 IROH_SERVE_BIN 覆盖，默认 dataDir/iroh-bin。
+  // 设置落盘在 `dataDir/iroh-tunnel.json`；构造时就读出来，所以面板首帧就是真值。
+  const iroh = new IrohTunnelManager(dataDir)
+  // 判据 0 的输入是"任一隧道在跑"：两个 provider 并列，任何一个开着管理面都关门。
+  const auth = new AuthService(database, {
+    tunnelActive: () => tunnels.tunnelActive || iroh.tunnelActive,
+  })
   const files = new FileService(database, event => events.emit(event))
   // Rebuild the pre-0.2 `apiProxy` facade over the 0.2.x host services so both
   // adapters keep the contract they were written against.
@@ -519,6 +526,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     settings,
     remote,
     tunnels,
+    iroh,
     rendezvous,
     cloudflaredBinDir,
     // 空根时现场补一次工作区根（issue #8）：启动那次可能还没工作区可登记。

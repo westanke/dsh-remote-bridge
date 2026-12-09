@@ -2123,3 +2123,24 @@ WS 事件流那一路还多一层 `type:'event'`。而 `expandEvent` 早先只�
   `src/client/qrcode-browser.d.ts` 的 `declare module` 声明；构建后确认
   `grep -o 'require("[a-z:/@.-]*")' lib/client.cjs | sort -u` 只剩 `react` / `react/jsx-runtime`。
 - 为什么难发现：宿主侧 HTTP 200、手机能连、`pnpm check` 全绿（客户端 bundle 没有做浏览器加载测试）。
+
+### Windows 的 process.platform 是 win32，资产名是 windows
+
+2026-12-10 实测（`tests/iroh-bin.spec.ts` 抓到）：`iroh-serve` 的发布资产在 CI 矩阵里按
+`windows-amd64.exe` 命名（GitHub runner 叫 Windows），但 `irohServePlatformKey()` 直接拿
+`process.platform` 拼，得到 `win32-amd64.exe` —— **Windows 客户端永远下不到**，报的是
+「已试 3 条源」而不是「平台不支持」，最容易当成镜像挂了。
+
+- 判据：看 `ensureIrohServe` 的报错里资产名；`win32-` 开头就是命中本条。
+- 修法：`platform === 'win32' ? 'windows' : platform`，并且**任何按平台拼文件名的函数都要有单测**
+  （这类错误在 Linux/macOS 上跑一万次测试都不会暴露）。
+
+### 本机到 github.com:443 被阻断时，裸 curl 会挂到 TCP 超时
+
+2026-12-10 实测：`scripts/sync-iroh-serve.sh --dry-run` 在沙箱里跑了 3 分钟没结束 —— 每个
+`curl -fsSL --retry 2` 都在等 TCP 超时（约 2 分钟/个），8 个资产就是十几分钟。脚本自己的
+「探测失败就换下一个」逻辑一步都走不到，看起来像死循环。
+
+- 判据：脚本「什么都没打印、也不退出」。
+- 修法：所有非预期可达的下载都带 `--connect-timeout 5 --max-time 60`；dry-run 下缺失资产
+  只累加进报告、不 `exit 1`，让「哪几条缺」一次性说清。

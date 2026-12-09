@@ -21,7 +21,7 @@
 import { createContext, useContext } from 'react'
 
 import type { DeviceScope, ImageHandoffSettings, RootView } from '../../shared/contracts.ts'
-import type { CloudflareTunnelActivity, CloudflareTunnelState, ConfigTextResult, WorkspaceApi } from '../api.ts'
+import type { CloudflareTunnelActivity, CloudflareTunnelState, ConfigTextResult, IrohSettings, IrohTunnelState, WorkspaceApi } from '../api.ts'
 import type { MessageKey, Translate } from '../i18n.tsx'
 
 /** 一张卡的标识。与 `workspace.tsx` 的 `AdminTab` 同源，这里不重复定义。 */
@@ -109,6 +109,19 @@ export interface CardsContextValue {
   tunnelConfigClick(): Promise<void>
   /** 由隧道地址生成 `DSH1:` 配置文本。返回是否成功。 */
   generateConfigForUrl(baseUrl: string, noticeKey?: MessageKey): Promise<boolean>
+
+  // ── iroh 隧道（实验性第二 provider）────────────────────────────────────
+  //
+  // 与 Cloudflare 并列而不是替换：两条公网入口的取舍（国内打洞 vs 浏览器可直开）由用户决定，
+  // 面板上是一个独立分区 + 一个总开关。状态同样住在 AdminPanel —— 它也是判据 0 的输入
+  // （iroh 在跑 ⇒ 管理面关门），必须和 `tunnel` 放在同一层才能算出 `managementLocked`。
+  iroh: IrohTunnelState | undefined
+  irohBusy: boolean
+  /** 保存 enabled / relayMode / relayUrl；relay 变了服务端会重启 serve。 */
+  saveIrohSettings(patch: Partial<IrohSettings>): Promise<boolean>
+  /** 启动 iroh 并（默认）把配置文本搭车取回。 */
+  startIroh(): Promise<void>
+  stopIroh(): Promise<void>
 }
 
 const CardsContext = createContext<CardsContextValue | undefined>(undefined)

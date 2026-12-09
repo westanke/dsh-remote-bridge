@@ -1,0 +1,180 @@
+name: iroh-serve
+
+# 编 `iroh-serve/`（我们自己的 Rust 隧道端点）并把 5 个平台的裸二进制挂到 GitHub Release。
+#
+# 为什么在 CI 编：Rust 产物按目标三元组编，**没有通用包**；而本地只有一台 x86_64 Linux，
+# macOS(arm64/x64) 与 Windows 都编不了。GitHub 的托管 runner 正好覆盖这五种组合。
+#
+# 触发与命名：
+#   推 tag `iroh-serve-v<ver>`（ver 与 `iroh-serve/Cargo.toml` / `src/host/iroh-bin.ts`
+#   的 IROH_SERVE_VERSION 三方一致，`scripts/build-iroh-serve.sh` 会先校验前两者）。
+#   资产名：`iroh-serve-<ver>-<platform>-<arch>[.exe]`，另有 `<asset>.sha256`。
+#   客户端按这份命名下载（`src/host/iroh-bin.ts` 的 irohServeAssetName）。
+#
+# 三站分工（与仓库其余发版一致）：
+#   GitHub = 从站，本工作流在这里**构建并首发**（runner 齐全）；
+#   Gitee  = 主站，附件由 `scripts/sync-iroh-serve.sh` 在本机补传（GitHub runner 到 Gitee 不通）；
+#   AtomGit = 备站，`.gitcode/workflows/iroh-serve.yml` 在该站上把 GitHub 的资产镜像过去。
+
+on:
+  push:
+    tags:
+      - 'iroh-serve-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的标签（如 iroh-serve-v0.1.0）；留空则按 Cargo.toml 版本推导'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: iroh-serve-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # 与 Cargo.toml 的 [profile.release] 互补：CI 里不重复设，只保证不编 debug 符号。
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: '1'
+
+jobs:
+  build:
+    name: build ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: ''
+            asset: linux-amd64
+          # arm64 Linux 用 cross 编译器（runner 自带 gcc-aarch64-linux-gnu 的安装包）
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            asset: linux-arm64
+            cross: '1'
+          - os: macos-13
+            target: ''
+            asset: darwin-amd64
+          - os: macos-14
+            target: ''
+            asset: darwin-arm64
+          - os: windows-latest
+            target: ''
+            asset: windows-amd64.exe
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 读版本
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' iroh-serve/Cargo.toml | head -1)"
+          JS_VERSION="$(sed -n "s/.*IROH_SERVE_VERSION = '\(.*\)'.*/\1/p" src/host/iroh-bin.ts | head -1)"
+          [ -n "$VERSION" ] || { echo "读不到 iroh-serve/Cargo.toml 的 version"; exit 1; }
+          if [ "$VERSION" != "$JS_VERSION" ]; then
+            echo "版本不一致：Cargo.toml=${VERSION}，iroh-bin.ts=${JS_VERSION:-<缺>}"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: 装 Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: 装交叉编译器（linux-arm64）
+        if: ${{ matrix.cross == '1' }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+
+      - name: 缓存 cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: iroh-serve
+
+      - name: 构建
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARGS=(--release --manifest-path iroh-serve/Cargo.toml)
+          [ -n "${{ matrix.target }}" ] && ARGS+=(--target "${{ matrix.target }}")
+          cargo build "${ARGS[@]}"
+          SRC="iroh-serve/target/${{ matrix.target && format('{0}/', matrix.target) || '' }}release/iroh-serve"
+          [ -f "$SRC" ] || SRC="$SRC.exe"
+          mkdir -p artifacts
+          cp "$SRC" "artifacts/iroh-serve-${{ steps.ver.outputs.version }}-${{ matrix.asset }}"
+
+      - name: 校验和（跨平台用 node，runner 都自带）
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd artifacts
+          for f in iroh-serve-*; do node -e "
+            const c=require('node:crypto'),fs=require('node:fs');
+            process.stdout.write(c.createHash('sha256').update(fs.readFileSync(process.argv[1])).digest('hex')+'  '+require('node:path').basename(process.argv[1])+'\n')
+          " "$f" > "$f.sha256"; cat "$f.sha256"; done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iroh-serve-${{ matrix.asset }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: 挂到 GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 取版本
+        id: ver
+        run: |
+          echo "version=$(sed -n 's/^version = "\(.*\)"/\1/p' iroh-serve/Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 拼 SHA256SUMS
+        run: |
+          cd dist && ls -l && sha256sum *.sha256 | sort -k2 > /dev/null && cat *.sha256 > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: 建/补 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          # 手动触发时按 Cargo.toml 版本拼标签；推 tag 触发时用既有 tag。
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && format('iroh-serve-v{0}', steps.ver.outputs.version) || github.ref_name }}
+          name: iroh-serve v${{ steps.ver.outputs.version }}
+          body: |
+            ## iroh-serve v${{ steps.ver.outputs.version }}
+
+            `iroh-serve` 是 dsh-remote-bridge 自带的 iroh 隧道端点（serve 把本机 TCP 端口桥成 iroh 流），
+            由本仓 `iroh-serve/`（Rust）编译，**不是 iroh 官方 CLI 的替代品**。
+
+            桥在需要时自动下载对应平台的裸二进制（`src/host/iroh-bin.ts`：先三站测速、再下载、再校 sha256），
+            也支持用 `IROH_SERVE_BIN` 指向自备文件。
+
+            | 平台 | 资产 |
+            |---|---|
+            | Linux x86_64 | `iroh-serve-${{ steps.ver.outputs.version }}-linux-amd64` |
+            | Linux arm64 | `iroh-serve-${{ steps.ver.outputs.version }}-linux-arm64` |
+            | macOS Intel | `iroh-serve-${{ steps.ver.outputs.version }}-darwin-amd64` |
+            | macOS Apple Silicon | `iroh-serve-${{ steps.ver.outputs.version }}-darwin-arm64` |
+            | Windows x64 | `iroh-serve-${{ steps.ver.outputs.version }}-windows-amd64.exe` |
+
+            校验和见 `SHA256SUMS.txt` 与各资产同名 `.sha256` 文件。
+            Android 不走这里：`.so` 随客户端 APK 打进 `jniLibs/arm64-v8a/libiroh_bridge.so`。
+          files: dist/*
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false

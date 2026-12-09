@@ -1,0 +1,126 @@
+name: iroh-serve
+
+# AtomGit 备站：把 GitHub Release 上的 `iroh-serve` 资产镜像到本站 Release。
+#
+# 为什么不在这里重新编译：AtomGit 托管 runner 只有 Ubuntu，编不出 macOS / Windows 产物；
+# 而「每个平台各编一份、再对齐版本」比「一处编全、其余站镜像」更容易漂。
+# 所以分工固定：**.github/workflows/iroh-serve.yml 负责编，这里只搬运**。
+#
+# 触发：推 `iroh-serve-v*` 标签（与 GitHub 侧同一标签），或手动补跑并传标签。
+#
+# 上传接口（与 `dsh-Chat/.gitcode/workflows/release-android.yml` 同一套）：
+#   GET  /api/v5/repos/{owner}/{repo}/releases/{tag}/upload_url?access_token=…&file_name=…
+#   PUT  <返回的 url>（带返回的 headers）
+
+on:
+  push:
+    tags:
+      - 'iroh-serve-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要镜像的标签（如 iroh-serve-v0.1.0）'
+        required: true
+        type: string
+
+permissions:
+  repository: write
+
+env:
+  # GitHub 是**构建首发站**；本工作流只从它拉资产。
+  GITHUB_REPO: westanke/dsh-remote-bridge
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 定标签
+        id: tag
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "ver=${TAG#iroh-serve-v}" >> "$GITHUB_OUTPUT"
+
+      - name: 从 GitHub 拉资产
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.tag.outputs.tag }}"
+          VER="${{ steps.tag.outputs.ver }}"
+          BASE="https://github.com/${GITHUB_REPO}/releases/download/${TAG}"
+          mkdir -p artifacts
+          # 资产清单与 iroh-bin.ts 的 irohServeAssetName 一致：裸二进制 + 同名 .sha256
+          for suffix in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64.exe; do
+            name="iroh-serve-${VER}-${suffix}"
+            for f in "$name" "$name.sha256"; do
+              curl -fsSL --retry 3 -o "artifacts/$f" "$BASE/$f" || {
+                echo "拉不到 $BASE/$f（GitHub 侧 Release 还没建好，或该平台没编成功）" >&2
+                exit 1
+              }
+            done
+          done
+          cat artifacts/*.sha256 > artifacts/SHA256SUMS.txt
+          ls -l artifacts
+
+      - name: 建 Release 并上传
+        env:
+          TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.tag.outputs.tag }}"
+          VER="${{ steps.tag.outputs.ver }}"
+          REPO="${ATOMGIT_REPOSITORY}"
+          API="https://atomgit.com/api/v5/repos/${REPO}"
+          T="${TOKEN:-${ATOMGIT_TOKEN:-}}"
+          [ -n "$T" ] || { echo "缺少令牌：请在该仓库配置 secrets.ATOMGIT_TOKEN"; exit 1; }
+
+          if curl -fsS -H "Authorization: Bearer $T" "$API/releases/tags/$TAG" -o /tmp/release.json 2>/dev/null; then
+            echo "Release $TAG 已存在，只补缺失附件"
+          else
+            python3 - "$TAG" "$VER" <<'PY' > /tmp/newrelease.json
+          import json, sys
+          tag, ver = sys.argv[1], sys.argv[2]
+          body = "\n".join([
+              f"## iroh-serve v{ver}",
+              "",
+              "`iroh-serve` 是 dsh-remote-bridge 自带的 iroh 隧道端点（不是 iroh 官方 CLI 的替代品）。",
+              "资产由 GitHub 构建后镜像到本站，内容与 GitHub 侧逐字节一致。",
+              "",
+              "| 平台 | 资产 |",
+              "|---|---|",
+              f"| Linux x86_64 | `iroh-serve-{ver}-linux-amd64` |",
+              f"| Linux arm64 | `iroh-serve-{ver}-linux-arm64` |",
+              f"| macOS Intel | `iroh-serve-{ver}-darwin-amd64` |",
+              f"| macOS Apple Silicon | `iroh-serve-{ver}-darwin-arm64` |",
+              f"| Windows x64 | `iroh-serve-{ver}-windows-amd64.exe` |",
+              "",
+              "校验和见 `SHA256SUMS.txt` 与各资产同名 `.sha256`。",
+              "",
+              "> 由 .gitcode/workflows/iroh-serve.yml 镜像。",
+          ])
+          print(json.dumps({"tag_name": tag, "name": f"iroh-serve v{ver}", "body": body, "prerelease": False},
+                           ensure_ascii=False))
+          PY
+            curl -fsS -X POST -H "Authorization: Bearer $T" \
+              -H "Content-Type: application/json" \
+              --data-binary @/tmp/newrelease.json "$API/releases" > /dev/null
+            echo "已创建 Release $TAG"
+            curl -fsS -H "Authorization: Bearer $T" "$API/releases/tags/$TAG" -o /tmp/release.json
+          fi
+
+          python3 -c "import json;print('\n'.join(a['name'] for a in json.load(open('/tmp/release.json')).get('assets',[])))" > /tmp/assets.txt 2>/dev/null || true
+
+          for f in artifacts/*; do
+            name=$(basename "$f")
+            if grep -qx "$name" /tmp/assets.txt; then
+              echo "附件已存在，跳过：$name"
+              continue
+            fi
+            curl -fsS -H "Authorization: Bearer $T" \
+              "$API/releases/$TAG/upload_url?access_token=$T&file_name=$name" -o /tmp/up.json
+            url=$(python3 -c "import json;print(json.load(open('/tmp/up.json'))['url'])")
+            python3 -c "import json;[print(k+': '+v) for k,v in json.load(open('/tmp/up.json'))['headers'].items()]" \
+              > /tmp/headers.txt
+            curl -fsS -X PUT -H @/tmp/headers.txt --data-binary @"$f" "$url"
+            echo "已上传：$name"
+          done

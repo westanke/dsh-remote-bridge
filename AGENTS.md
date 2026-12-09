@@ -390,6 +390,8 @@ minor、`openapi.yaml` 里 `deprecated` 已存在至少一个 minor、`dsh-Chat`
 - `测试占位文件名必须跟生产口径走`
 - `源码文本机检不能依赖 LF 行尾`
 - `浏览器 bundle 引了 Node 的 fs（客户端入口整条不激活）`
+- `Windows 的 process.platform 是 win32，资产名是 windows`
+- `本机到 github.com:443 被阻断时，裸 curl 会挂到 TCP 超时`
 
 > 新坑位：名字加进上面清单 + 原文写进 `PITFALLS.md` 并补 `### 同名` 锚点。
 
