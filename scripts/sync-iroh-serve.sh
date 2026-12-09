@@ -121,12 +121,13 @@ body = "\n".join([
 print(json.dumps({"tag_name": tag, "name": f"iroh-serve v{ver}", "body": body,
                   "target_commitish": "main", "prerelease": False}, ensure_ascii=False))
 PY
+  # body 必须走**字符串字段**：`body=@file` 会被当成附件上传，Gitee 那边 Release 正文就空了。
   REL_ID="$(curl -fsS -X POST "$GE_API/releases" \
       -F "access_token=$TOKEN" \
       -F "tag_name=$TAG" \
       -F "name=iroh-serve v$VER" \
       -F "target_commitish=main" \
-      -F "body=@$BODY_FILE;type=application/json" \
+      --form-string "body=$(cat "$BODY_FILE")" \
       | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")"
   echo "已创建 Release id=$REL_ID"
 fi
