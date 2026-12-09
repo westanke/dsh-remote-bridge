@@ -28,6 +28,8 @@
  * 未必是「想让你播」）。
  */
 
+import { isAbsolute, relative, resolve, sep } from 'node:path'
+
 /** 媒体扩展名 → MIME。只收客户端有渲染器或明确降级为文件行的类型。 */
 const MEDIA_TYPES: ReadonlyMap<string, string> = new Map([
   // 视频
@@ -61,6 +63,12 @@ const MAX_PER_MESSAGE = 8
  */
 const MEDIA_PATH = /(?<![\w:/])(?:[A-Za-z]:[\\/]|\/)(?:[^\s'"`<>|*?\n]|\\ )+?\.([A-Za-z0-9]{1,8})(?![\w.])/g
 
+/** markdown 图片/链接：`![alt](target)` / `[label](target)`，允许 `<…>` 与可选标题。 */
+const MARKDOWN_TARGET = /(!?)\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"]*")?\s*\)/g
+
+/** `file://` 前缀的裸写法（`file:///D:/x.mp4`）。 */
+const FILE_URL = /file:\/\/[^\s'"`<>|*?\n]+/gi
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -78,6 +86,51 @@ function canonicalPath(raw: string): string {
   return raw.replace(/\\ /g, ' ').replace(/\\/g, '/')
 }
 
+/** 绝对路径（POSIX `/…` 或 Windows `C:/…` / `C:\\…`）。 */
+function isAbsoluteWire(path: string): boolean {
+  return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path)
+}
+
+/**
+ * 相对媒体路径 → 会话 cwd 下的绝对路径（`/` 分隔）。
+ *
+ * 越出 cwd（`../..`、绝对路径、空基准）返回 undefined：解析出来客户端也会以
+ * `PATH_OUTSIDE_ROOTS` 拒掉，不如不给块。已知取舍：会话换过根时，旧消息里的
+ * 相对路径会用「今天的 cwd」当基准（历史里没有记录当时的 cwd），可能指到新根下的
+ * 同名文件 —— 这比「相对路径一律不显示」划算（交付脚本/出图流程常写相对路径）。
+ */
+export function resolveMediaPath(ref: string, baseDir: string): string | undefined {
+  const base = baseDir.trim()
+  if (base === '') return undefined
+  if (isAbsoluteWire(ref)) return undefined
+  const root = resolve(base)
+  const absolute = resolve(root, ...ref.split('/'))
+  const rel = relative(root, absolute)
+  if (rel === '') return undefined
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined
+  return absolute.replace(/\\/g, '/')
+}
+
+/** 候选串清理：去 `file://`、解码、去尾随标点、反斜杠归一到 `/`。 */
+function cleanupCandidate(raw: string): string | undefined {
+  let value = raw.trim()
+  if (value === '') return undefined
+  if (value.toLowerCase().startsWith('file://')) {
+    value = value.slice('file://'.length)
+    try {
+      value = decodeURIComponent(value)
+    } catch {
+      // 孤立的 `%`（正文里写 100%.mp4）解不开就原样留着。
+    }
+    value = value.replace(/^\/+/, '/')
+  }
+  // `file:///D:/x` → `/D:/x`，Windows 上这种多一个斜杠的写法必须还原。
+  value = value.replace(/^\/([A-Za-z]:[\\/])/, '$1')
+  value = value.replace(/[.,;:!?]+$/, '')
+  if (value === '') return undefined
+  return value.replace(/\\/g, '/')
+}
+
 function baseNameOf(path: string): string {
   const slash = path.lastIndexOf('/')
   return slash < 0 ? path : path.slice(slash + 1)
@@ -89,6 +142,11 @@ export interface MediaRef {
   mediaType: string
 }
 
+/** 投影选项：`baseDir` 有值才会解析 markdown 目标里的**相对**路径（会话 cwd）。 */
+export interface MediaProjectionOptions {
+  baseDir?: string
+}
+
 /**
  * 从一段文本里挑出媒体路径，并把这些路径从文本里去掉。
  *
@@ -96,19 +154,52 @@ export interface MediaRef {
  * 投影成卡片后再留着裸路径等于同一内容显示两遍。句子中间提到的路径会被
  * 删成空档（保留两侧文字），与图片标记的处理相同。
  */
-export function splitMediaPaths(text: string): { text: string; refs: MediaRef[] } {
+export function splitMediaPaths(text: string, options: MediaProjectionOptions = {}): { text: string; refs: MediaRef[] } {
   const refs: MediaRef[] = []
   const seen = new Set<string>()
-  let stripped = text.replace(MEDIA_PATH, (match: string, ext: string) => {
+  const addRef = (path: string): boolean => {
+    if (refs.length >= MAX_PER_MESSAGE) return false
+    const mediaType = mediaTypeOf(path)
+    if (mediaType === undefined) return false
+    if (seen.has(path)) return true
+    seen.add(path)
+    refs.push({ path, name: baseNameOf(path), mediaType })
+    return true
+  }
+
+  // ① markdown 图片/链接目标：明确引用，允许相对路径（按会话 cwd 解析）。
+  let stripped = text.replace(MARKDOWN_TARGET, (match: string, bang: string, label: string, angle: string | undefined, plain: string | undefined) => {
+    const cleaned = cleanupCandidate(angle ?? plain ?? '')
+    if (cleaned === undefined) return match
+    const absolute = isAbsoluteWire(cleaned)
+      ? cleaned
+      : options.baseDir === undefined ? undefined : resolveMediaPath(cleaned, options.baseDir)
+    if (absolute === undefined) return match
+    if (!addRef(absolute)) return match
+    // 图片语法整段删掉（留着 `![]()` 是坏图）；链接保留可读的 label 文字。
+    return bang === '!' ? '' : label
+  })
+
+  // ② `file://` 前缀的绝对写法：裸路径那支的左定界符不含半角冒号，收不到。
+  stripped = stripped.replace(FILE_URL, (match: string) => {
+    const cleaned = cleanupCandidate(match)
+    if (cleaned === undefined) return match
+    return addRef(cleaned) ? '' : match
+  })
+
+  // ③ 正文裸绝对路径。
+  stripped = stripped.replace(MEDIA_PATH, (match: string, ext: string, offset: number, whole: string) => {
     const mediaType = MEDIA_TYPES.get(ext.toLowerCase())
     if (mediaType === undefined) return match
+    // `../../etc/x.mp4` 这类相对片段：正则从中间的 `/` 起匹配，前面紧邻 `..`。
+    // 裸路径只认绝对路径，相对路径必须走 markdown 目标那支（有 cwd 基准才解析）。
+    const before = whole.slice(Math.max(0, offset - 2), offset)
+    if (before === '..' || before === '.' || /^\.[\w.-]?$/.test(before)) return match
     // 相对路径不会被误伤：正则要求盘符或根斜杠；但 `http://x/a.mp4` 里
     // 那段 `/a.mp4` 也会匹配 —— 交由「前面是 `:` 或 `/`」的断言挡掉（见正则）。
     if (refs.length >= MAX_PER_MESSAGE) return match
     const path = canonicalPath(match)
-    if (seen.has(path)) return ''
-    seen.add(path)
-    refs.push({ path, name: baseNameOf(path), mediaType })
+    if (!addRef(path)) return match
     return ''
   })
   stripped = stripped.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
@@ -125,15 +216,15 @@ function mediaBlocks(refs: readonly MediaRef[]): unknown[] {
 }
 
 /** 把一个 text 块换成「去路径后的 text 块 + 媒体块」。 */
-function rewriteTextBlock(text: string): { text: string; refs: MediaRef[] } {
-  return splitMediaPaths(text)
+function rewriteTextBlock(text: string, options: MediaProjectionOptions): { text: string; refs: MediaRef[] } {
+  return splitMediaPaths(text, options)
 }
 
-function expandEvent(event: unknown): unknown {
+function expandEvent(event: unknown, options: MediaProjectionOptions): unknown {
   if (!record(event)) return event
   const inner = event.event
   if (record(inner) && typeof inner.type === 'string') {
-    const expanded = expandEvent(inner)
+    const expanded = expandEvent(inner, options)
     return expanded === inner ? event : { ...event, event: expanded }
   }
   if (event.type !== 'assistant/message') return event
@@ -144,7 +235,7 @@ function expandEvent(event: unknown): unknown {
 
   // 字符串正文：拆成「一个 text 块 + 媒体块」。
   if (typeof message.content === 'string') {
-    const split = rewriteTextBlock(message.content)
+    const split = rewriteTextBlock(message.content, options)
     if (split.refs.length === 0) return event
     const content: unknown[] = []
     if (split.text !== '') content.push({ type: 'text', text: split.text })
@@ -165,7 +256,7 @@ function expandEvent(event: unknown): unknown {
       content.push(block)
       continue
     }
-    const split = rewriteTextBlock(block.text)
+    const split = rewriteTextBlock(block.text, options)
     if (split.refs.length === 0) {
       content.push(block)
       continue
@@ -183,11 +274,14 @@ function expandEvent(event: unknown): unknown {
  *
  * 与 `expandAssistantImages` 一样：没有可换的就返回原数组。
  */
-export function expandAssistantMedia(events: readonly unknown[]): unknown[] {
+export function expandAssistantMedia(
+  events: readonly unknown[],
+  options: MediaProjectionOptions = {},
+): unknown[] {
   let changed = false
   const out: unknown[] = []
   for (const event of events) {
-    const next = expandEvent(event)
+    const next = expandEvent(event, options)
     if (next !== event) changed = true
     out.push(next)
   }

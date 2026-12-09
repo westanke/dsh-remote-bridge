@@ -1,5 +1,5 @@
 import { TestCleanup } from './test-cleanup.ts'
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -183,6 +183,29 @@ describe('assistant image blocks', () => {
         data: { message: { role: 'assistant', content: '纯文字' } },
       }
       const [expanded] = (await expandAssistantImages('sess-1', [event])) as [Record<string, unknown>]
+      expect(expanded).toBe(event)
+    })
+  })
+
+  describe('相对路径（交付脚本、出图流程常写 data/…）', () => {
+    it('给了 cwd 基准时按基准展开并登记', async () => {
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'daw-assistant-image-'))
+      cleanup.dir(dir)
+      await mkdir(path.join(dir, 'out'), { recursive: true })
+      await writeFile(path.join(dir, 'out', 'chart.png'), PNG_BYTES)
+      const [expanded] = (await expandAssistantImages(
+        'sess-rel',
+        [assistantEvent('出图：![](out/chart.png)')],
+        { baseDir: dir },
+      )) as [Record<string, unknown>]
+      const blocks = (expanded.data as { message: { content: unknown[] } }).message.content
+      expect(blocks).toHaveLength(2)
+      expect((blocks[1] as { type: string }).type).toBe('image')
+    })
+
+    it('没有 cwd 基准时不猜基准，原样保留', async () => {
+      const event = assistantEvent('出图：![](out/chart.png)')
+      const [expanded] = (await expandAssistantImages('sess-rel', [event])) as [Record<string, unknown>]
       expect(expanded).toBe(event)
     })
   })

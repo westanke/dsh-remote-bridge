@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DeepSeek Harness Mobile API
-  version: 2.24.0
+  version: 2.24.1
   description: Versioned file and chat BFF for mobile and third-party DSH clients. HTTP and HTTPS are both supported.
 servers:
   - url: http://127.0.0.1:3090/api/v1
@@ -121,7 +121,7 @@ paths:
                   token: { type: string }
                   device: { $ref: '#/components/schemas/Device' }
         '401': { $ref: '#/components/responses/Error' }
-        '429': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /devices/auto-pair:
     post:
       security: []
@@ -149,7 +149,7 @@ paths:
                   token: { type: string }
                   device: { $ref: '#/components/schemas/Device' }
         '401': { $ref: '#/components/responses/Error' }
-        '429': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /devices/self:
     get:
       operationId: getCurrentDevice
@@ -1906,6 +1906,18 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    RateLimited:
+      description: >-
+        Request quota exhausted. `Retry-After` 是整秒（向上取整），
+        `error.details.retryAfterMs` 是精确毫秒。字节读路由（roots/resolve、
+        roots/{id}/content、attachments/{id}、image-handoff）走独立的 600/60s 配额。
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
   schemas:
     PluginEntry:
       type: object
@@ -2036,7 +2048,7 @@ components:
         path: { $ref: '#/components/schemas/WirePath' }
         kind: { type: string, enum: [file, directory, symlink, other] }
         size: { type: integer, minimum: 0 }
-        modifiedAt: { type: number }
+        modifiedAt: { type: integer }
         writable: { type: boolean }
     DirectoryPage:
       type: object

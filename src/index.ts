@@ -7,7 +7,7 @@ import { DEFAULT_CONFIG_SCOPES } from './host/routes/shared.ts'
 import { DshChatAdapter } from './host/chat-adapter.ts'
 import { attachDshGoPanel, type DshGoHost } from './host/dsh-go-panel.ts'
 import { WorkspaceDatabase } from './host/database.ts'
-import { createDsh02ApiProxy, readHandoffImageFile, type Dsh02HostServices } from './host/dsh-0.2-bridge.ts'
+import { createDsh02ApiProxy, readHandoffImageFile, resolveHandoffImageFile, type Dsh02HostServices } from './host/dsh-0.2-bridge.ts'
 import { WorkspaceEventBus } from './host/event-bus.ts'
 import { FileService } from './host/file-service.ts'
 import { probeHostServices, type HostServiceReport } from './host/host-service-probe.ts'
@@ -267,7 +267,12 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     handoffSubdir: () => readHandoffSubdir(database),
     ...(kernelGateway === undefined ? {} : { kernel: kernelGateway }),
   })
-  const chat = new DshChatAdapter(apiProxy, database, { agents: ctx.agents, commands: ctx.commands })
+  // 交接图片的「只要位置」解析：REST 的两条字节读路由拿它 `createReadStream().pipe(res)`，
+  // 一张 32 MiB 的交接图不再每请求占一份缓冲。守门条件与 `readHandoffImageFile` 是
+  // 同一份（`resolveHandoffImageFile` 只解析、不读字节）。位置不外发 —— 它只挂在适配器
+  // 内部，`api.sessions` 那个通用调用面上没有它。
+  const chat = new DshChatAdapter(apiProxy, database, { agents: ctx.agents, commands: ctx.commands }, (sessionId, name) =>
+    resolveHandoffImageFile(ctx, handoffRootsOf(), imageHandoffDir, readHandoffSubdir(database), sessionId, name))
   const settings = new DshSettingsAdapter(apiProxy, {
     writeNamespaces: config.settingsWriteNamespaces ?? [],
     allowPrivateProviderHosts: config.allowPrivateProviderHosts ?? [],

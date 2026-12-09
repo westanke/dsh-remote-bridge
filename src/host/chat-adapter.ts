@@ -20,7 +20,7 @@
  * - `models-commands.ts`：模型/权限档位/预设/斜杠命令
  */
 import type { WorkspaceDatabase } from './database.ts'
-import type { DshApiProxy, DshCommandServices, PendingApprovalRecord } from './chat-contracts.ts'
+import type { DshApiProxy, DshCommandServices, HandoffImagePath, PendingApprovalRecord } from './chat-contracts.ts'
 import { accessMethods } from './chat/access.ts'
 import type { AccessMethods } from './chat/access.ts'
 import { contentMethods } from './chat/content.ts'
@@ -70,6 +70,13 @@ export class DshChatAdapter {
     private readonly api: DshApiProxy,
     private readonly database: WorkspaceDatabase,
     private readonly commandServices?: DshCommandServices,
+    /**
+     * 交接图片的「只要位置」解析（`index.ts` 注入）。
+     *
+     * 公开字段而不是 `private`：它属于 `ChatAdapterInternals` 那个契约面，content 家族要读它；
+     * 测试实例则完全可以缺席 —— 缺席就退回「读字节」那条老路，语义不变。
+     */
+    readonly handoffImagePath?: HandoffImagePath,
   ) {}
 }
 

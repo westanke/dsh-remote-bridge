@@ -11,7 +11,7 @@ import { FILE_UPLOAD_STREAM_UNSUPPORTED } from '../bridge/file-upload-stream.ts'
 import { lookupSyntheticAttachment } from './assistant-images.ts'
 import { ApiError } from '../errors.ts'
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import type { Principal } from '../../shared/contracts.ts'
 import type { HandoffLocale } from '../dsh-0.2-bridge.ts'
 import { unwrapDsh } from '../chat-contracts.ts'
@@ -61,12 +61,38 @@ export interface ContentMethods {
     sessionId: string,
     attachmentId: string,
 ): Promise<{ bytes: Uint8Array; mediaType: string }>
+  /** 同一个附件的「位置或字节」版本 —— REST 的两条字节读路由用它。 */
+  openAttachment(
+    principal: Principal,
+    sessionId: string,
+    attachmentId: string,
+  ): Promise<AttachmentSource>
   readHandoffImage(
     principal: Principal,
     sessionId: string,
     name: string,
 ): Promise<{ bytes: Uint8Array; mediaType: string }>
+  /** 交接图片的「位置或字节」版本（REST 字节读路由用）。 */
+  openHandoffImage(
+    principal: Principal,
+    sessionId: string,
+    name: string,
+  ): Promise<AttachmentSource>
 }
+
+/**
+ * 字节读的两种来源：有路径就流，没路径就回字节。
+ *
+ * `size` 是 `stat` 出来的确切字节数，路由拿它做 `Content-Length`；`bytes` 那一支的
+ * 上限在内核侧/桥侧各自已有的闸门里，不在这里重复判。
+ *
+ * 为什么加这一层（移植自 asulada fork 5bac2b8，2026-12-08）：这两条 REST 读路由原先
+ * 一律 `readFile` 整份进内存再 `res.end`，一屏 40 张图并发就是 40 份缓冲同时驻留 ——
+ * 用户看到的是「图片一直显示取图中」。
+ */
+export type AttachmentSource =
+  | { path: string; size: number; mediaType: string }
+  | { bytes: Uint8Array; mediaType: string }
 
 export const contentMethods = {
   async prompt(
@@ -223,12 +249,12 @@ export const contentMethods = {
    * 因此 **sessionId 是必需参数**：它既是归属校验的闸，也是内核权限域
    * 和 ref 解析的搜索范围。
    */
-  async readAttachment(
+  async openAttachment(
     this: ChatAdapterInternals,
     principal: Principal,
     sessionId: string,
     attachmentId: string,
-  ): Promise<{ bytes: Uint8Array; mediaType: string }> {
+  ): Promise<AttachmentSource> {
     if (attachmentId.trim() === '') {
       throw new ApiError(400, 'BODY_INVALID', 'attachmentId is required.')
     }
@@ -245,8 +271,9 @@ export const contentMethods = {
     // 授权仍由上面那条 requireSession 把关（会话归属 + scope），语义与内核那条一致。
     const synthetic = lookupSyntheticAttachment(sessionId, attachmentId)
     if (synthetic !== undefined) {
-      const bytes = new Uint8Array(await readFile(synthetic.path))
-      return { bytes, mediaType: synthetic.mediaType }
+      // 合成附件在盘上有确切路径：交给路由流式发送，不再整份读进内存。
+      const info = await stat(synthetic.path)
+      return { path: synthetic.path, size: info.size, mediaType: synthetic.mediaType }
     }
     return unwrapDsh(await this.api.sessions.readAttachment({
       rpcId: randomUUID(),
@@ -255,8 +282,44 @@ export const contentMethods = {
   },
 
   /**
+   * [openAttachment] 的字节版：WS 帧与既有调用方要的就是字节。
+   */
+  async readAttachment(
+    this: ChatAdapterInternals,
+    principal: Principal,
+    sessionId: string,
+    attachmentId: string,
+  ): Promise<{ bytes: Uint8Array; mediaType: string }> {
+    const source = await this.openAttachment(principal, sessionId, attachmentId)
+    if ('bytes' in source) return source
+    return { bytes: new Uint8Array(await readFile(source.path)), mediaType: source.mediaType }
+  },
+
+  /**
    * 取回一张**交接图片**（纯文本模型发图时落在工作区 `.dsh-images/` 的那份）。
    * 与 [readAttachment] 同样要求会话归属；文件名在桥里还有一道白名单校验。
+   */
+  async openHandoffImage(
+    this: ChatAdapterInternals,
+    principal: Principal,
+    sessionId: string,
+    name: string,
+  ): Promise<AttachmentSource> {
+    if (name.trim() === '') throw new ApiError(400, 'BODY_INVALID', 'name is required.')
+    if (sessionId.trim() === '') throw new ApiError(400, 'BODY_INVALID', 'sessionId is required.')
+    await this.requireSession(principal, sessionId)
+    // 桥侧给出位置时（生产：`index.ts` 注入 `resolveHandoffImageFile`）路由直接流式发送；
+    // 注入面缺席时退回字节 —— 语义、授权、体积闸门都是同一份。
+    const resolve = this.handoffImagePath
+    if (resolve !== undefined) return resolve(sessionId, name)
+    return unwrapDsh(await this.api.sessions.readHandoffImage({
+      rpcId: randomUUID(),
+      payload: { sessionId, name },
+    }))
+  },
+
+  /**
+   * [openHandoffImage] 的字节版：WS 帧那条用（帧本身就是字节）。
    */
   async readHandoffImage(
     this: ChatAdapterInternals,
@@ -264,12 +327,8 @@ export const contentMethods = {
     sessionId: string,
     name: string,
   ): Promise<{ bytes: Uint8Array; mediaType: string }> {
-    if (name.trim() === '') throw new ApiError(400, 'BODY_INVALID', 'name is required.')
-    if (sessionId.trim() === '') throw new ApiError(400, 'BODY_INVALID', 'sessionId is required.')
-    await this.requireSession(principal, sessionId)
-    return unwrapDsh(await this.api.sessions.readHandoffImage({
-      rpcId: randomUUID(),
-      payload: { sessionId, name },
-    }))
+    const source = await this.openHandoffImage(principal, sessionId, name)
+    if ('bytes' in source) return source
+    return { bytes: new Uint8Array(await readFile(source.path)), mediaType: source.mediaType }
   }
 }

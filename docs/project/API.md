@@ -587,8 +587,16 @@ GET /api/v1/attachments/{attachmentId}?sessionId=<sessionId>
 
 `assistant/message` 的 `content` 数组里可能出现 `{type:'media', mediaType, path, name}`
 （`src/host/chat/assistant-media.ts`，决策见 `decisions/ADR-0012-assistant-media-blocks.md`）：
-桥把正文里**绝对路径 + 媒体扩展名**（视频 mp4/mov/webm/mkv/avi、音频 mp3/m4a/aac/wav/flac/ogg/opus、
-`svg`）的段落摘出来换成块，单条消息最多 8 条、同路径去重。
+桥把正文里的**媒体路径**摘出来换成块，单条消息最多 8 条、同路径去重。认三种写法：
+
+1. 裸**绝对路径**（`/media/out/final.mp4`、Windows `D:/a.mp4`）—— 整段（到行尾/空白）摘掉；
+2. markdown 目标（`[录屏](clip.mp4)`、`![demo](/abs/demo.webm)`）—— 链接保留 label 文字、
+   图片整段删掉，块里给的是解出的路径；
+3. `file://` URL（`file:///D:/a.mp3`、`file:///abs/a.mp4`）—— 整段摘掉，路径去前缀、`decodeURIComponent`。
+
+相对路径（`out/clip.mp4`）**只在历史入口给得出会话 cwd 时**按 `ChatSessionView.cwdAbsolute`
+解析 —— 实时事件泵与子会话历史拿不到基准，那两路只认绝对路径（不猜基准：猜错会显示同名错误的文件）。
+扩展名表：视频 mp4/m4v/mov/webm/mkv/avi、音频 mp3/m4a/aac/wav/flac/ogg/opus、`svg`。
 
 **不读盘**：块只说明「这里有个路径」，不保证文件存在、不 sniff 内容、不设体积上限。
 取字节仍走两步：`POST /roots/resolve` 把 `path` 换 `rootId + relativePath`（未授权路径由

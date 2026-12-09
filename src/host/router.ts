@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { type IncomingMessage, type ServerResponse } from 'node:http'
 import { type DeviceScope, type Principal } from '../shared/contracts.ts'
 import { PLUGIN_VERSION } from '../shared/version.ts'
-import { type AuthService, requestAddress } from './auth.ts'
+import { type AuthService, isByteStreamRequest, requestAddress } from './auth.ts'
 import { createBffRest, type BffRest } from './bff-rest.ts'
 import { type DshChatAdapter } from './chat-adapter.ts'
 import { type CloudflaredTunnelManager } from './cloudflared.ts'
@@ -246,6 +246,14 @@ export class ApiRouter {
         return
       }
       const apiError = asApiError(error)
+      // 429 带 `Retry-After`（秒，向上取整）。客户端否则只能猜退避时长。
+      // 上限不动：`retryAfterMs` 来自固定窗口的 `resetAt - now`，天然 ≤ 窗口长度。
+      if (apiError.status === 429) {
+        const retryAfterMs = apiError.details?.retryAfterMs
+        if (typeof retryAfterMs === 'number' && Number.isFinite(retryAfterMs) && retryAfterMs > 0) {
+          res.setHeader('Retry-After', String(Math.ceil(retryAfterMs / 1000)))
+        }
+      }
       sendJson(res, apiError.status, {
         error: {
           code: apiError.code,
@@ -320,7 +328,14 @@ export class ApiRouter {
       return
     }
 
-    const principal = this.options.auth.principal(req, { allowAdmin: true })
+    // 字节流只读路由（文件/附件/交接图片的字节）走**独立的读桶** 600/60s：
+    // 一屏 40 张图是 80 次读，落在主桶 120/60s 里等于「滚动一屏就把配额吃光」，
+    // 之后连 `chat/sessions/{id}/messages` 也 429。判据只看 `GET` + 精确路径，
+    // 没命中一律走主桶（fail-closed，见 `auth.ts` 的 `isByteStreamRequest`）。
+    const principal = this.options.auth.principal(req, {
+      allowAdmin: true,
+      ...(isByteStreamRequest(method, pathname) ? { bucket: 'read' as const } : {}),
+    })
 
     // 宿主服务注入面探针。回答一个此前只能靠猜的问题：**这个内核版本上，
     // 插件 inject 声明的服务到底有几个真的注进来了。**

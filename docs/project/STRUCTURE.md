@@ -280,13 +280,14 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/index.ts` | file | 插件入口：apply / inject / 生命周期装配 |
 | `src/host/` | dir | 宿主侧实现（HTTP、路由、adapter、持久层） |
 | `src/host/auth.ts` | file | 设备 token / loopback admin 鉴权与限流 |
+| `src/host/stat-metadata.ts` | file | 文件元数据对外取整（ADR-0013）：`modifiedAtOf(info)` 把 `mtimeMs` 的 100ns 小数 `Math.floor` 成整数毫秒，根解析/文件列表/内容/ETag/WS 传输六处共用 |
 | `src/host/capabilities.ts` | file | 能力位清单与 connection.ready 载荷 |
 | `src/host/bff-rest.ts` | file | App 侧 REST BFF 分发（分块上传/定时任务/官方语音九条路由的薄路由层，逻辑在 bff-*.ts） |
 | `src/host/bff-schedule.ts` | file | REST 定时任务（五段 Vixie cron 与 IANA 时区校验、内核记录↔REST cron 视图映射、PATCH 局部更新） |
 | `src/host/bff-speech.ts` | file | REST 官方语音（catalog/transcriptions/config，复用 ws-speech 的上限与归一，缺服务回 200 available:false） |
 | `src/host/bff-upload.ts` | file | REST 分块上传票据与 spool（1 MiB 切片、1 小时票据、断点续传 alreadyReceived、缺块 409 details.missing） |
 | `src/host/bridge/` | dir | 0.2.x 适配层按链路拆的模块（2026-10-31 自 dsh-0.2-bridge.ts 拆出，issue #2） |
-| `src/host/bridge/attachments.ts` | file | 图片交接与附件读取：handoff 落盘判定（currentModelSelection/modelIsConfirmedTextOnly）、readHandoffImageFile、HandoffLocale |
+| `src/host/bridge/attachments.ts` | file | 图片交接与附件读取：handoff 落盘判定（currentModelSelection/modelIsConfirmedTextOnly）、readHandoffImageFile、**resolveHandoffImageFile**（交路径给路由流式发送，ADR-0013）、HandoffLocale |
 | `src/host/bridge/chat.ts` | file | 审批桥 ApprovalBridge 与提问桥 QuestionBridge（挂起态与超时） |
 | `src/host/bridge/file-upload-stream.ts` | file | 流式附件上传接线：uploadAttachmentStreamToKernel（走内核 `ctx.fileUploads.uploadStream`）+ 不可流式时的稳定 code FILE_UPLOAD_STREAM_UNSUPPORTED（issue #23） |
 | `src/host/bridge/frame-hub.ts` | file | FrameHub 帧中枢（背压/重建）+ SessionEventRelay + wireSessionRegistryRelay（原工厂内联接线） |
@@ -312,7 +313,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/chat/assistant-media.ts` | file | 助手消息里的媒体路径（视频/音频/svg）：把正文里的绝对路径换成 `{type:'media', mediaType, path, name}` 块（ADR-0012），**不碰文件系统**——客户端拿 path 走 `roots/resolve` + `roots/{id}/content`（带 Range）；`splitMediaPaths`/`expandAssistantMedia`。只认 `assistant/message`，包装形状与字符串正文同 `assistant-images.ts` |
 | `src/host/chat/session-cache.ts` | file | 会话列表 / 模型清单短 TTL 缓存（整改项 A/E）：`cachedSessions`(3s)/`cachedModels`(10s)/`invalidateSessions`/`invalidateModels`/`clearCaches`；键含排序后的 rootIds；同键单飞 + 失败退 10 分钟内的上一份（内核慢一拍时抽屉不整片报错） |
 | `src/host/chat/access.ts` | file | 可见性/授权根/事件接入（581 行）：`isSessionAuthorized`/`startEvents` + 私有 `requireSession`/`rememberVisibility`/`requireWorkspace`/`visibleWorkspaces`（async，根匹配走 `matchRootResolved`）/`requireAuthorizedRoot`/`authorizedRoots`/`sessionRootId`/`commandAgent` + `normalizeDshEvent`/`turnFailureOf`/`hasReplyContentOf` |
-| `src/host/chat/content.ts` | file | 会话内容（204 行）：`prompt`/`uploadAttachment`/`uploadAttachmentStream`/`readAttachment`/`readHandoffImage` |
+| `src/host/chat/content.ts` | file | 会话内容：`prompt`/`uploadAttachment`/`uploadAttachmentStream`/`openAttachment`/`readAttachment`/`openHandoffImage`/`readHandoffImage`（`AttachmentSource` = 路径+size 或字节，ADR-0013） |
 | `src/host/chat/hitl.ts` | file | 审批与提问（374 行）：`listPendingApprovals`/`replayPendingApprovals`/`replayPendingQuestions`/`decideApproval`/`listUserQuestions`/`answerUserQuestion`/`cancelUserQuestion` + 私有 `captureApproval`/`hasPendingApproval` + `publicApproval`/`approvalKey`/`approvalReplayEvents`/`questionReplayEvents` 等纯函数 |
 | `src/host/chat/models-commands.ts` | file | 预设/模型/命令（163 行）：`listAgentPresets`/`listPermissionPresets`/`selectAgentPreset`/`models`/`selectModel`/`listCommands`/`executeCommand` |
 | `src/host/chat/sessions.ts` | file | 会话与工作区读写（599 行）：`listSessions`（可 `cached`）/`listWorkspaces`/`createWorkspace`/`renameWorkspace`/`deleteWorkspace`/`createSessionInWorkspace`/`createSession`/`history`/`subagentHistory`/`cancel`/`renameSession`/`forkSession`/`archiveSession`/`sessionWait`/`sessionProjections` + 私有 `reusableBlankId`/`blankSessionInWorkspace`/`blankSessionAtPath` |

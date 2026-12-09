@@ -48,3 +48,19 @@ ADR-0011 定下「图片走桥侧字节 + attachmentId，不引入媒体块投�
   路径要写在代码块里（代码块按文本扫描，仍会被摘掉 —— 已知取舍，见 PITFALLS）。
 - 相关回归：`tests/assistant-media.spec.ts`（包装形状、字符串正文、URL 不误伤、
   用户消息不动、去重与上限）。
+
+## 补记（2026-12-09，2.24.1 移植自 asulada fork）
+
+- **认 markdown 目标**：`[label](clip.mp4)` / `![img](x.webm)` / `<…>` 角度包法 /
+  可选 title 属性。链接保留 label 文字，图片整段删。此前只认裸绝对路径，真机上
+  「`[录屏](/abs/a.mp4)`」这种常见写法漏投影。
+- **相对路径按会话 cwd 解析**：只有 `ChatSessionView.cwdAbsolute` 知道「这条消息当时在
+  哪个目录」；`history()` 把它作为 `baseDir` 传给 `expandAssistantImages` /
+  `expandAssistantMedia`。实时事件泵、子会话历史拿不到基准 —— **不猜基准**，
+  相对路径原样留在文本里（猜错会显示同名的错误文件）。
+- **`file://` URL**：去前缀后按文件系统路径处理（Windows `file:///D:/a.mp4` → `D:/a.mp4`）。
+- **仍然不投影 `committed` 帧里的 `media` 数组**（fork 做了，我们不做）：客户端收到
+  `committed` 会防抖重拉历史，历史里已有媒体块；再在帧里带一份等于两条路径维护同一语义，
+  而帧没有「cwd 基准」可传，相对路径那部分注定不一致。只靠历史投影一处。
+- **仍然不加图片扩展名**：图片走 ADR-0011 的 `attachmentId`（一次往返、能带鉴权），
+  媒体块是给「必须 Range 流式」的视频/音频/svg 用的，两套机制不抢同一段文本。

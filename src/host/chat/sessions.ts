@@ -266,7 +266,7 @@ export const sessionsMethods = {
     sessionId: string,
     options: { beforeSeq?: number; maxMessages?: number; compact?: boolean },
   ): Promise<{ events: unknown[]; hasMore: boolean; projections?: unknown; bytes?: number; truncated?: boolean; compact?: boolean; historyFormatVersion?: number }> {
-    await this.requireSession(principal, sessionId)
+    const view = await this.requireSession(principal, sessionId)
     const payload = {
       sessionId,
       ...(options.beforeSeq === undefined ? {} : { beforeSeq: options.beforeSeq }),
@@ -285,8 +285,12 @@ export const sessionsMethods = {
     // 放在预算之后：预算按原始字节裁，裁完再换成块，避免图片块的 JSON 体积参与裁剪。
     // 图片之后再把媒体路径投影成 {type:'media'} 块（ADR-0012）：图片走附件索引，
     // 视频/音频走客户端 `roots/resolve + content`（带 Range），两条路线不抢同一段文本。
-    const withImages = await expandAssistantImages(sessionId, budgeted.events)
-    const events = expandAssistantMedia(withImages)
+    // 媒体/图片的**相对路径**按会话 cwd 解析（交付脚本、出图流程常写 `![](data/…)`）。
+    // `cwdAbsolute` 是唯一知道「这条消息当时在哪个目录」的地方：实时事件泵拿不到，
+    // 子会话历史拿不到子会话自己的 cwd —— 那两路不传基准，只认绝对路径。
+    const projection = view.cwdAbsolute === undefined ? {} : { baseDir: view.cwdAbsolute }
+    const withImages = await expandAssistantImages(sessionId, budgeted.events, projection)
+    const events = expandAssistantMedia(withImages, projection)
     if (options.compact !== true) return { ...budgeted, events, historyFormatVersion: HISTORY_FORMAT_VERSION }
     // 请求式摘要（history-compact-v1，issue #IKXGYV）：先按预算兜底，再做有界摘要。
     // 摘要必然改形状，所以靠 `compact: true` 标记让客户端知道「这批不是全文缓存」。

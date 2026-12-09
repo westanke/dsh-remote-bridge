@@ -100,4 +100,48 @@ describe('assistant media blocks', () => {
       { path: 'C:/z/w.webm', name: 'w.webm', mediaType: 'video/webm' },
     ])
   })
+
+  it('markdown 链接目标里的绝对媒体路径也投影（链接保留 label 文字）', () => {
+    const [expanded] = expandAssistantMedia([
+      assistantEvent('看这个 [录屏](/abs/screen.mp4) 和 ![封面](/abs/cover.png)'),
+    ]) as [Record<string, unknown>]
+    expect(contentOf(expanded)).toEqual([
+      { type: 'text', text: '看这个 录屏 和 ![封面](/abs/cover.png)' },
+      { type: 'media', mediaType: 'video/mp4', path: '/abs/screen.mp4', name: 'screen.mp4' },
+    ])
+  })
+
+  it('markdown 图片目标是视频时整段删掉', () => {
+    const [expanded] = expandAssistantMedia([
+      assistantEvent('预览：![demo](/abs/demo.webm) 完'),
+    ]) as [Record<string, unknown>]
+    expect(contentOf(expanded)).toEqual([
+      { type: 'text', text: '预览： 完' },
+      { type: 'media', mediaType: 'video/webm', path: '/abs/demo.webm', name: 'demo.webm' },
+    ])
+  })
+
+  it('markdown 目标里的相对路径按会话 cwd 解析，越界不投影', () => {
+    const events = [assistantEvent('出片了 ![v](out/clip.mp4) 和 [坏](../../etc/x.mp4)')]
+    const [expanded] = expandAssistantMedia(events, { baseDir: '/work/sess' }) as [Record<string, unknown>]
+    expect(contentOf(expanded)).toEqual([
+      { type: 'text', text: '出片了  和 [坏](../../etc/x.mp4)' },
+      { type: 'media', mediaType: 'video/mp4', path: '/work/sess/out/clip.mp4', name: 'clip.mp4' },
+    ])
+  })
+
+  it('没有 cwd 基准时相对路径保持原样', () => {
+    const events = [assistantEvent('![v](out/clip.mp4)')]
+    expect(expandAssistantMedia(events)).toEqual(events)
+  })
+
+  it('file:// 前缀还原成文件系统路径', () => {
+    const [expanded] = expandAssistantMedia([
+      assistantEvent('本机 file:///D:/media/a.mp3 可听'),
+    ]) as [Record<string, unknown>]
+    expect(contentOf(expanded)).toEqual([
+      { type: 'text', text: '本机  可听' },
+      { type: 'media', mediaType: 'audio/mpeg', path: 'D:/media/a.mp3', name: 'a.mp3' },
+    ])
+  })
 })

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { TestCleanup } from './test-cleanup.ts'
 import os from 'node:os'
 import path from 'node:path'
@@ -90,6 +90,20 @@ describe('inspectResolvedPath', () => {
     const entry = await inspectResolvedPath({ id: 'r1', realPath: root } as never, 'src')
 
     expect(entry).toMatchObject({ kind: 'directory', size: null, contentType: null })
+  })
+
+  it('rounds a fractional mtime down to integer milliseconds', async () => {
+    // NTFS 的 mtimeMs 带小数（如 1700000000500.4993）；wire 上声明的是 integer，
+    // 原样外发会让按 `as int?` 读的客户端直接抛 TypeError。
+    const root = await tempDir()
+    const file = path.join(root, 'fractional.txt')
+    await writeFile(file, 'x')
+    await utimes(file, 1_700_000_000.5, 1_700_000_000.5)
+
+    const entry = await inspectResolvedPath({ id: 'r1', realPath: root } as never, 'fractional.txt')
+
+    expect(Number.isInteger(entry.modifiedAt)).toBe(true)
+    expect(entry.modifiedAt).toBe(1_700_000_000_500)
   })
 
   it('resolves the root itself as a directory', async () => {

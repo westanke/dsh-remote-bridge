@@ -36,6 +36,7 @@ import {
   DEFAULT_FILE_UPLOAD_MAX_TRANSFERS,
 } from './ws-protocol.ts'
 import { matchAuthorizedRootResolved } from './root-resolver.ts'
+import { modifiedAtOf } from './stat-metadata.ts'
 import { isFileUploadStreamUnsupported } from './bridge/file-upload-stream.ts'
 import {
   BINARY_KIND_DOWNLOAD,
@@ -343,7 +344,7 @@ export class FileTransferHandler {
           name: basename(absolute),
           mediaType: mediaTypeFor(relative),
           size: info.size,
-          modifiedAt: info.mtimeMs,
+          modifiedAt: modifiedAtOf(info),
         },
       })
     } catch (error) {

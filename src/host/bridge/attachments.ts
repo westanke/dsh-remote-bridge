@@ -155,6 +155,26 @@ export async function readHandoffImageFile(
   sessionId: string,
   name: string,
 ): Promise<{ bytes: Uint8Array; mediaType: string }> {
+  const resolved = await resolveHandoffImageFile(host, roots, fallbackDir, subdir, sessionId, name)
+  return { bytes: new Uint8Array(await readFile(resolved.path)), mediaType: resolved.mediaType }
+}
+
+/**
+ * [readHandoffImageFile] 的「只要位置」版本：同一套白名单、同一套目录解析、
+ * 同一套体积闸门，只是**不读字节**。
+ *
+ * REST 的两条字节读路由拿它 `createReadStream().pipe(res)`：一张 32 MiB 的交接图
+ * 不再每请求占一份缓冲；`size` 用于 `Content-Length`。位置是桥内部信息，
+ * 绝不外发（挂适配器内部，不进 `api.sessions` 通用调用面）。
+ */
+export async function resolveHandoffImageFile(
+  host: Dsh02HostServices,
+  roots: readonly HandoffRoot[],
+  fallbackDir: string,
+  subdir: string,
+  sessionId: string,
+  name: string,
+): Promise<{ path: string; size: number; mediaType: string }> {
   const fileName = name.split(/[/\\]/).pop() ?? name
   const match = HANDOFF_NAME.exec(fileName)
   if (match === null) throw new Error('BAD_HANDOFF_NAME')
@@ -190,7 +210,7 @@ export async function readHandoffImageFile(
   if (target === undefined) throw new Error('HANDOFF_IMAGE_NOT_FOUND')
   if (size === 0) throw new Error('HANDOFF_IMAGE_EMPTY')
   if (size > MAX_HANDOFF_BYTES) throw new Error('HANDOFF_IMAGE_TOO_LARGE')
-  return { bytes: new Uint8Array(await readFile(target)), mediaType }
+  return { path: target, size, mediaType }
 }
 
 

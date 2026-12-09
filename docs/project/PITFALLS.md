@@ -2045,6 +2045,28 @@ props。之后面板再刷新（定时轮询、或别的卡改了这台设备）
 再逐个 `setScopes(props.device.scopes)` / `setRootIds(props.device.rootIds)` /
 `setName(props.device.name)`。
 
+### 媒体传输的三处暗坑
+
+（mtime 小数 / 限流抢桶 / 整包读内存）
+
+**症状**：① 文件面板「最近修改」出现 `1765180800000.123`，Dart 客户端解析崩；
+② 手机滚动图片墙或拖视频进度条，一条链路上把 `roots/{id}/content` 打到 429，
+连「发消息/写文件」都被一起挡住；③ 大附件/大图请求期间桥 RSS 飙升、首字节很慢。
+
+**根因**：① `fs.Stats.mtimeMs` 在 NTFS/SMB 等文件系统带 100ns 小数，代码原样 JSON 发出，
+而 openapi 的 `modifiedAt` 声明是 `integer`；② 字节流 GET 与管理操作共用 60/60s 的同一个桶；
+③ 路由用 `readFile` 全量读进内存再 `res.end`。
+
+**现在怎么办（铁律，ADR-0013）**：
+- 任何对外 `modifiedAt` 走 `modifiedAtOf()`（`src/host/stat-metadata.ts`，`Math.floor`），
+  别再直接写 `mtimeMs`；新增文件元数据出口先搜这个函数。
+- 字节流路径的限流只走 `read` 桶（`isByteStreamRequest` 判定的四条 GET，600/60s，按 peer），
+  `router.ts` 命中才传 `bucket:'read'`；**新增字节流路由必须同步加进 `isByteStreamRequest`**，
+  否则又回到 60/60s 抢桶。
+- 附件/交接图一律流式：`openAttachment`/`openHandoffImage` 给 `{path,size,mediaType}`，
+  路由 `pipeline(createReadStream)`；嗅探只读前 12 字节、哈希用流式 `createHash`。
+  `readAttachment`/`readHandoffImage` 只是给 WS 帧用的字节版薄包装，不要在 HTTP 路由里用。
+
 ### 媒体块投影摘掉正文路径
 
 **症状**：上线 `assistant-media.ts` 后，助手回复里原本贴着的 `/abs/a.mp4` 文本不见了，

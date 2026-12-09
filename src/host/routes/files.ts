@@ -1,6 +1,8 @@
 // 文件/roots/附件/上传路由块 —— 从 router.ts 纯搬移（issue #3）。
+import { createReadStream } from 'node:fs'
 import { type IncomingMessage, type ServerResponse } from 'node:http'
 import path from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { type Principal } from '../../shared/contracts.ts'
 import { type StoredRoot } from '../database.ts'
 import { ApiError } from '../errors.ts'
@@ -111,14 +113,14 @@ export async function attachmentsAndImage(ctx: ApiRouteCtx): Promise<boolean> {
     if (!sessionId) {
       throw new ApiError(400, 'BODY_INVALID', 'sessionId query parameter is required.')
     }
-    const { bytes, mediaType } = await options.chat.readAttachment(principal, sessionId, attachmentId)
+    const source = await options.chat.openAttachment(principal, sessionId, attachmentId)
     res.statusCode = 200
-    res.setHeader('Content-Type', mediaType)
-    res.setHeader('Content-Length', String(bytes.byteLength))
+    res.setHeader('Content-Type', source.mediaType)
+    res.setHeader('Content-Length', String('size' in source ? source.size : source.bytes.byteLength))
     // 附件内容按 id（内容哈希）寻址，永不变更，可以放心长缓存。
     // `immutable` 是这里能长缓存的前提：客户端不必回来问「变了没」。
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable')
-    res.end(Buffer.from(bytes))
+    await sendSource(res, source)
     return true
   }
 
@@ -136,19 +138,42 @@ export async function attachmentsAndImage(ctx: ApiRouteCtx): Promise<boolean> {
     if (!name || !sessionId) {
       throw new ApiError(400, 'BODY_INVALID', 'name and sessionId query parameters are required.')
     }
-    const { bytes, mediaType } = await options.chat.readHandoffImage(principal, sessionId, name)
+    const source = await options.chat.openHandoffImage(principal, sessionId, name)
     res.statusCode = 200
-    res.setHeader('Content-Type', mediaType)
-    res.setHeader('Content-Length', String(bytes.byteLength))
+    res.setHeader('Content-Type', source.mediaType)
+    res.setHeader('Content-Length', String('size' in source ? source.size : source.bytes.byteLength))
     // 文件名是内容哈希，内容不变；但交接件是临时产物（会被清理），
     // 所以用「短缓存 + 必须重验」而不是 immutable。
     res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate')
-    res.end(Buffer.from(bytes))
+    await sendSource(res, source)
     return true
   }
   return false
 }
 
+
+/**
+ * 字节读的收尾：有路径就 `createReadStream` 流过去，没路径就整份回。
+ *
+ * 为什么（移植自 asulada fork 5bac2b8）：原先两条字节读路由一律 `readFile` 整份进内存
+ * 再 `res.end`，一屏 40 张图并发就是 40 份缓冲同时驻留 —— 用户看到的是「图片一直显示
+ * 取图中」。`Content-Length` 与体积闸门都是解析期由 `stat` 判完的，流的路上不再判任何东西。
+ *
+ * 流到一半出错（客户端断开、文件被清理）**绝不能**再往响应里写 JSON：头已经发出去了。
+ * 所以这里 `res.destroy()`，让连接干净地断掉，而不是留一段半截图片加一串错误体。
+ */
+async function sendSource(res: ServerResponse, source: { path: string } | { bytes: Uint8Array }): Promise<void> {
+  if ('bytes' in source) {
+    // `Buffer.from(view.buffer, …)` 不复制：`Buffer.from(view)` 会整份再拷一遍。
+    res.end(Buffer.from(source.bytes.buffer, source.bytes.byteOffset, source.bytes.byteLength))
+    return
+  }
+  try {
+    await pipeline(createReadStream(source.path), res)
+  } catch {
+    res.destroy()
+  }
+}
 
 // uploadsApi：（内部辅助路径见块内）（原 router.ts dispatch 块，issue #3 纯搬移）
 export async function uploadsApi(ctx: ApiRouteCtx): Promise<boolean> {

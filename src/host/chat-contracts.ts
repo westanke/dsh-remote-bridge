@@ -577,6 +577,14 @@ export function redactApprovalText(value: string, maxLength = 1_200): string {
  * 家族文件对 contracts 一律 `import type`，本文件对家族文件也只 `import type`：
  * 运行时没有任何从 contracts 出发的边，家族 → contracts 是单向的。
  */
+/**
+ * 交接图片的「只要位置」解析（由 `index.ts` 注入，缺席则退回字节）。
+ *
+ * 位置属于桥内部：绝对路径对客户端没有意义，也**不该**经帧或 REST 外发 ——
+ * 所以它挂在适配器内部，而不是 `api.sessions` 那个通用调用面上。
+ */
+export type HandoffImagePath = (sessionId: string, name: string) => Promise<{ path: string; size: number; mediaType: string }>
+
 export interface ChatAdapterInternals
   extends AccessMethods,
     AccessInternalMethods,
@@ -594,4 +602,5 @@ export interface ChatAdapterInternals
   readonly sessionRootIds: Map<string, string>
   readonly sessionRootLookups: Map<string, Promise<string | undefined>>
   readonly pendingApprovals: Map<string, PendingApprovalRecord>
+  readonly handoffImagePath?: HandoffImagePath
 }

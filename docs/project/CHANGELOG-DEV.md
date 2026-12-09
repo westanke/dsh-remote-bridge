@@ -1,6 +1,28 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## v2.24.1 · 媒体链硬化 + 媒体块识别增强（2026-12-09）
+
+从 `asulada/dsh-remote-bridge` fork 移植（分叉点 `ad4db52`，只取本仓缺的语义，
+理由见 `decisions/ADR-0013-media-pipeline-hardening.md`）：
+
+- **`modifiedAt` 只发整数毫秒**：`mtimeMs` 的 100ns 小数会让 Dart 客户端解析崩；
+  新增 `src/host/stat-metadata.ts`，根解析/文件列表/内容/ETag/WS 传输全走 `modifiedAtOf`，
+  openapi 从 `number` 收紧为 `integer`。
+- **字节流单独限流**：`roots/resolve`、`roots/{id}/content`、`attachments/{id}`、
+  `image-handoff` 四条 GET 走 `read` 桶（600/60s，按 peer），429 带 `Retry-After`；
+  管理接口仍是 60/60s。
+- **附件流式发送**：`openAttachment` / `openHandoffImage` 返回路径 + size，路由
+  `pipeline(createReadStream)`；嗅探只看前 12 字节、sha256 流式计算；交接图可注入
+  `handoffImagePath`（生产走 `resolveHandoffImageFile`），注入缺席退回字节模式。
+- **媒体块增强**（ADR-0012 补记）：认 markdown 目标（`[录屏](x.mp4)`、`![v](x.webm)`）、
+  `file://` URL；相对路径（`out/clip.mp4`）只在历史入口用会话 `cwdAbsolute` 解析，
+  实时泵/子会话历史不猜基准。图片仍走 attachmentId，不并入媒体块。
+
+**回归**：`tests/rate-limit-read-bucket.spec.ts`（9）、`tests/attachment-api.spec.ts`（流式 +1）、
+`tests/assistant-media.spec.ts`（14）、`tests/assistant-images.spec.ts`（相对路径 +2）、
+`tests/root-resolver.spec.ts`（mtime 取整 +1）。
+
 ## v2.24.0 · 助手回复里的视频/音频投影成媒体块（2026-12-09）
 
 **为什么**：真机上「助手回复里贴了一段视频路径，手机上只有一行文字，点不动」。

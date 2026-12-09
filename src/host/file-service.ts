@@ -21,6 +21,7 @@ import { pipeline } from 'node:stream/promises'
 import type { FileEntryView, WorkspaceEvent } from '../shared/contracts.ts'
 import type { StoredRoot, TrashRecord, WorkspaceDatabase } from './database.ts'
 import { ApiError } from './errors.ts'
+import { modifiedAtOf } from './stat-metadata.ts'
 import { parentWirePath, resolveAuthorizedPath, validateRelativePath } from './path-policy.ts'
 
 /**
@@ -95,7 +96,7 @@ export class FileService {
           path: childPath,
           kind: kindOf(info),
           size: info.isFile() ? info.size : 0,
-          modifiedAt: info.mtimeMs,
+          modifiedAt: modifiedAtOf(info),
           writable: (info.mode & 0o200) !== 0,
         } satisfies FileEntryView
       }))
@@ -118,7 +119,7 @@ export class FileService {
     return {
       absolutePath: resolved.absolutePath,
       size: info.size,
-      modifiedAt: info.mtimeMs,
+      modifiedAt: modifiedAtOf(info),
       etag: etagFromStat(info),
       contentType: contentTypeFor(relativePath),
     }
@@ -211,7 +212,7 @@ export class FileService {
     const info = await stat(resolved.absolutePath)
     const etag = etagFromStat(info)
     this.notify('file.changed', root.id, relativePath, { etag, size: info.size })
-    return { etag, size: info.size, modifiedAt: info.mtimeMs }
+    return { etag, size: info.size, modifiedAt: modifiedAtOf(info) }
   }
 
   async createEntry(
@@ -233,7 +234,7 @@ export class FileService {
       path: relativePath,
       kind,
       size: info.isFile() ? info.size : 0,
-      modifiedAt: info.mtimeMs,
+      modifiedAt: modifiedAtOf(info),
       writable: (info.mode & 0o200) !== 0,
     }
   }
@@ -410,7 +411,7 @@ function etagFromStat(info: { size: number; mtimeMs: number }): string {
   // `Math.floor`：mtimeMs 带小数，直接 toString(36) 会产出 `yx3k9q1.abc` 这种点号，
   // 而 ETag 里出现点号会让某些客户端的解析器困扰。毫秒精度足够。
   const size = Math.max(0, Math.trunc(info.size)).toString(36)
-  const mtime = Math.max(0, Math.floor(info.mtimeMs)).toString(36)
+  const mtime = Math.max(0, modifiedAtOf(info)).toString(36)
   return `W/"${size}-${mtime}"`
 }
 

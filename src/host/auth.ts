@@ -242,6 +242,43 @@ export function classifyPeer(req: IncomingMessage): PeerClass {
   return 'local'
 }
 
+/**
+ * 字节流只读路由的**穷举**白名单（走 `readsByPeer`，600/60s）。
+ *
+ * 判据不是「只读」（只读的还有 roots 列表、messages、entries…，那些一条都不放），
+ * 而是「**渲染一屏图片必然发出的那条请求链**」。客户端一张图发两次请求，两次都在这里：
+ * `roots/resolve`（拿 rootId + size + etag）与 `roots/{id}/content`（取字节）；
+ * 用户发图与手机照片则走 `attachments/{id}`、`image-handoff`。四条之外一律主桶。
+ *
+ * 只放 `resolve` 不放 `content` 是不够的 —— 一屏 40 张图仍有 40 次 `resolve`
+ * 落在 120/60s 里（33%），滚三屏照样 429。
+ *
+ * 方向性（这是选白名单而不是黑名单的原因）：**没命中就走主桶**。所以写错一个
+ * 名字的后果是「这条路由用回 120/60s」（更严），绝不会是「某条写操作被放宽成
+ * 600/60s」。同理 `method` 不是 `GET` 时一律不认。
+ */
+const BYTE_STREAM_GET_PATTERNS: readonly RegExp[] = [
+  /^\/api\/v1\/roots\/resolve$/,
+  /^\/api\/v1\/roots\/[^/]+\/content$/,
+  /^\/api\/v1\/attachments\/[^/]+$/,
+]
+
+/** `GET /api/v1/image-handoff?sessionId=…&ref=…`（精确路径，无参数段）。 */
+const BYTE_STREAM_GET_EXACT: ReadonlySet<string> = new Set(['/api/v1/image-handoff'])
+
+/**
+ * 这条请求是否走「字节流只读」配额桶。
+ *
+ * 参数是**已经去掉前缀与尾斜杠**的 pathname（`router.ts` 的 `dispatch` 里那份），
+ * 不是 `req.url` —— 拿着带前缀的原始路径比会永远不命中，而失败方向正好是
+ * 「悄悄退回主桶」，不会报错，只会让这条修复看起来没生效。
+ */
+export function isByteStreamRequest(method: string, pathname: string): boolean {
+  if (method !== 'GET') return false
+  if (BYTE_STREAM_GET_EXACT.has(pathname)) return true
+  return BYTE_STREAM_GET_PATTERNS.some(pattern => pattern.test(pathname))
+}
+
 export class AuthService {
   /**
    * 两个「按对端分类」分开计的桶（键 = `<class>:<remoteAddress>`）。
@@ -266,6 +303,21 @@ export class AuthService {
     local: new FixedWindowLimiter(120, 60_000),
     tunnelled: new FixedWindowLimiter(120, 60_000),
   }
+  /**
+   * 字节流只读路由的**独立配额**（600/60s）。
+   *
+   * 为什么单开：`requestsByPeer` 那 120/60s 是按「一屏应用层调用」估的预算，
+   * 而图片字节是「为了渲染一屏而必然发起、只读、幂等」的请求 —— 一屏 40 张图
+   * 客户端要发 80 次（`roots/resolve` + `roots/{id}/content` 两步），于是
+   * 一屏就把配额吃光，之后正常的 `chat/sessions/{id}/messages` 也跟着 429。
+   *
+   * 阈值两侧仍然**相等**，理由与 `requestsByPeer` 那段注释同源（伪装成本机零成本，
+   * 一侧更宽就等于两侧都失效）。白名单在 `isByteStreamRequest`，穷举且 fail-closed。
+   */
+  private readonly readsByPeer = {
+    local: new FixedWindowLimiter(600, 60_000),
+    tunnelled: new FixedWindowLimiter(600, 60_000),
+  }
 
   constructor(
     private readonly database: WorkspaceDatabase,
@@ -280,6 +332,11 @@ export class AuthService {
   /** 按对端取请求配额桶。 */
   requestLimiter(req: IncomingMessage): FixedWindowLimiter {
     return this.requestsByPeer[this.peerOf(req)]
+  }
+
+  /** 按对端取「字节流只读」桶（600/60s），只应由 `isByteStreamRequest` 命中的路由使用。 */
+  readLimiter(req: IncomingMessage): FixedWindowLimiter {
+    return this.readsByPeer[this.peerOf(req)]
   }
 
   /** 按对端取认证失败桶。 */
@@ -307,13 +364,17 @@ export class AuthService {
     }
   }
 
-  principal(req: IncomingMessage, options: { allowAdmin?: boolean } = {}): Principal {
+  principal(req: IncomingMessage, options: { allowAdmin?: boolean; bucket?: 'read' } = {}): Principal {
     const remote = requestAddress(req)
     // 键带上对端分类：本机侧与隧道侧各有一份配额，**互不连坐**。
     // 分类判据与 `adminRefusal` 同源（`classifyPeer`），不另写一套。
     const peer = this.peerOf(req)
     const key = `${peer}:${remote}`
-    this.requestsByPeer[peer].consume(key)
+    // 两条配额线：默认主桶（120/60s，所有能改状态的请求都在这条线上）；
+    // 只有调用方**显式**说 `bucket: 'read'` 才走读桶（600/60s）。
+    // 缺省必须是主桶 —— 忘记传、传错、或以后新增路由没登记，都只是「更严」。
+    const limiter = options.bucket === 'read' ? this.readsByPeer[peer] : this.requestsByPeer[peer]
+    limiter.consume(key)
     if (options.allowAdmin === true && req.headers['x-dsh-workspace-admin'] === '1') {
       // 声明了「我是回环管理员」的请求：判据不过**就明确拒绝**，而不是悄悄退回
       // Bearer 流程给一个 401。两者必须给同一个码 —— 否则 `/manage` 与 `/api/v1`

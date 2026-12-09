@@ -1,4 +1,4 @@
-import {mkdtemp,} from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { TestCleanup } from './test-cleanup.ts'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -38,7 +38,7 @@ describe('attachment REST contract', () => {
     const files = new FileService(database, () => undefined)
     const seen: { sessionId: string; attachmentId: string }[] = []
     const chat = {
-      readAttachment: async (_principal: unknown, sessionId: string, attachmentId: string) => {
+      openAttachment: async (_principal: unknown, sessionId: string, attachmentId: string) => {
         seen.push({ sessionId, attachmentId })
         return { bytes: new Uint8Array([1, 2, 3]), mediaType: 'image/png' }
       },
@@ -75,7 +75,7 @@ describe('attachment REST contract', () => {
     const auth = new AuthService(database)
     const files = new FileService(database, () => undefined)
     const chat = {
-      readAttachment: async () => ({ bytes: new Uint8Array([9]), mediaType: 'image/png' }),
+      openAttachment: async () => ({ bytes: new Uint8Array([9]), mediaType: 'image/png' }),
     }
     const router = new ApiRouter({
       database, auth, files, chat: chat as never, settings: {} as never, remote: {} as never, maxUploadBytes: 1024,
@@ -89,6 +89,43 @@ describe('attachment REST contract', () => {
       const response = await fetch(`${baseUrl}/attachments/sha256%3Aabc`, { headers })
       expect(response.status).toBe(400)
       await expect(response.json()).resolves.toMatchObject({ error: { code: 'BODY_INVALID' } })
+    } finally {
+      server.close()
+      database.close()
+    }
+  })
+
+  it('streams a file-backed attachment byte-for-byte with a Content-Length', async () => {
+    // 有路径的来源必须真流出去（而不是把整份读进内存再 end）：逐字比对 4096 字节，
+    // 只改长度不断言的实现骗不过它。移植自 asulada fork 5bac2b8。
+    const base = await mkdtemp(path.join(os.tmpdir(), 'daw-attachment-api-'))
+    cleanup.dir(base)
+    const payload = Buffer.alloc(4096)
+    for (let i = 0; i < payload.length; i += 1) payload[i] = i % 251
+    const file = path.join(base, 'blob.bin')
+    await writeFile(file, payload)
+
+    const database = cleanup.db(new WorkspaceDatabase(path.join(base, 'state')))
+    const auth = new AuthService(database)
+    const files = new FileService(database, () => undefined)
+    const chat = {
+      openAttachment: async () => ({ path: file, size: payload.length, mediaType: 'application/octet-stream' }),
+    }
+    const router = new ApiRouter({
+      database, auth, files, chat: chat as never, settings: {} as never, remote: {} as never, maxUploadBytes: 1024,
+    })
+    const server = createServer((req, res) => { void router.handle(req, res) })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`
+    const headers = { Origin: 'http://127.0.0.1:3080', 'X-Dsh-Workspace-Admin': '1' }
+
+    try {
+      const response = await fetch(`${baseUrl}/attachments/sha256%3Aabc?sessionId=session-1`, { headers })
+      expect(response.status).toBe(200)
+      expect(response.headers.get('content-length')).toBe(String(payload.length))
+      expect(response.headers.get('cache-control')).toContain('immutable')
+      const received = Buffer.from(await response.arrayBuffer())
+      expect(received.equals(payload)).toBe(true)
     } finally {
       server.close()
       database.close()

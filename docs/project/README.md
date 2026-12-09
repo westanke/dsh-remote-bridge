@@ -75,6 +75,7 @@
 | [ADR-0010](decisions/ADR-0010-kernel-endpoint-unification.md) | **proposed** | 内核端点归一（B2 全量换源）：桥不再手抄内核端点 DTO，31 条换源为描述符驱动、内核没有的 4 条语义永久留桥，手机协议零改动 |
 | [ADR-0011](decisions/ADR-0011-assistant-image-blocks.md) | accepted | 助手回复里的本地图片继续走「桥侧字节 + attachmentId」，不引入媒体块投影；只吸收「历史事件是双层包装」与「正文可能是纯字符串」两点语义 |
 | [ADR-0012](decisions/ADR-0012-assistant-media-blocks.md) | accepted | 助手回复里的视频/音频/svg 路径投影成 `{type:'media'}` 块（文本层、不读盘），客户端用 `roots/resolve` + Range 取字节；图片仍走 attachmentId |
+| [ADR-0013](decisions/ADR-0013-media-pipeline-hardening.md) | accepted | 媒体传输三处硬化：`modifiedAt` 只发整数毫秒、字节流路径单独限流 600/60s、附件/交接图流式发送（移植自 asulada fork） |
 
 ## 稳定任务 ID
 
