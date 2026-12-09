@@ -80,6 +80,20 @@ describe('会合点载荷', () => {
     expect(() => openFile(key, { ...file, seq: 8 })).toThrow()
   })
 
+  it('iroh 隧道信息随载荷往返：有则带上，无则缺省', () => {
+    const key = createRoomKey()
+    const withIroh = buildPayload({
+      deviceId: 'dev-1',
+      deviceName: '书房电脑',
+      addresses: ['https://a.trycloudflare.com'],
+      bridge: '2.22.0',
+      updatedAt: '2026-12-10T00:10:00.000Z',
+      iroh: { ticket: 'endpointabc', relayMode: 'ap' },
+    })
+    expect(openFile(key, sealFile(key, 3, withIroh)).iroh).toEqual({ ticket: 'endpointabc', relayMode: 'ap' })
+    expect(JSON.parse(JSON.stringify(payload)).iroh).toBeUndefined()
+  })
+
   it('非法地址、空地址、坏配对码都被拒', () => {
     expect(() => parsePayload(JSON.stringify({ ...payload, addresses: [] }))).toThrow()
     expect(() => parsePayload(JSON.stringify({ ...payload, addresses: ['ftp://x'] }))).toThrow()
@@ -286,6 +300,61 @@ describe('会合服务', () => {
     if (sealed === undefined) throw new Error('sealed file missing')
     const opened = openFile(logged.roomKey as string, { v: 1, seq: sealed.seq, blob: sealed.blob })
     expect(opened.addresses).toHaveLength(4)
+  })
+
+  it('iroh 跑起来时隧道信息一起上报：密文载荷与 state.json 都有', async () => {
+    const files: Array<{ path: string; content: string }> = []
+    const client = fakeClient()
+    ;(client as unknown as { writeFile: unknown }).writeFile = async (_t: unknown, _r: unknown, path: string, content: string) => {
+      files.push({ path, content })
+      return { sha: '' }
+    }
+    const service = new RendezvousService({
+      database: memoryDatabase(),
+      deviceId: 'dev-1',
+      deviceName: '书房电脑',
+      resolveAddresses: () => ['https://a.trycloudflare.com', 'http://192.168.1.5:3090'],
+      readIroh: () => ({ ticket: 'endpointiroh', relayMode: 'ap' }),
+      client,
+    })
+    const logged = await service.login('me@example.com', 'pw', { privateRepo: true })
+    await service.publish()
+    const sealed = files
+      .map((f) => JSON.parse(f.content) as { seq?: number; blob?: { v: 1; alg: 'A256GCM'; iv: string; ct: string } })
+      .find((file) => file.blob !== undefined)
+    if (sealed?.blob === undefined || sealed.seq === undefined) throw new Error('sealed file missing')
+    const opened = openFile(logged.roomKey as string, { v: 1, seq: sealed.seq, blob: sealed.blob })
+    expect(opened.iroh).toEqual({ ticket: 'endpointiroh', relayMode: 'ap' })
+    const state = JSON.parse(files.find((f) => f.path === 'state.json')?.content ?? '{}') as {
+      iroh?: { ticket: string; relayMode: string }
+    }
+    expect(state.iroh).toEqual({ ticket: 'endpointiroh', relayMode: 'ap' })
+  })
+
+  it('iroh 没开（readIroh 返回 null）时载荷里没有 iroh 字段', async () => {
+    const files: Array<{ path: string; content: string }> = []
+    const client = fakeClient()
+    ;(client as unknown as { writeFile: unknown }).writeFile = async (_t: unknown, _r: unknown, path: string, content: string) => {
+      files.push({ path, content })
+      return { sha: '' }
+    }
+    const service = new RendezvousService({
+      database: memoryDatabase(),
+      deviceId: 'dev-1',
+      deviceName: '书房电脑',
+      resolveAddresses: () => ['https://a.trycloudflare.com'],
+      readIroh: () => null,
+      client,
+    })
+    const logged = await service.login('me@example.com', 'pw', { privateRepo: true })
+    await service.publish()
+    const sealed = files
+      .map((f) => JSON.parse(f.content) as { seq?: number; blob?: { v: 1; alg: 'A256GCM'; iv: string; ct: string } })
+      .find((file) => file.blob !== undefined)
+    if (sealed?.blob === undefined || sealed.seq === undefined) throw new Error('sealed file missing')
+    const opened = openFile(logged.roomKey as string, { v: 1, seq: sealed.seq, blob: sealed.blob })
+    expect(opened.iroh).toBeUndefined()
+    expect(JSON.parse(files.find((f) => f.path === 'state.json')?.content ?? '{}')).not.toHaveProperty('iroh')
   })
 
   it('私有仓库额外写明文 state.json：同账号客户端不用密钥就能拿地址', async () => {

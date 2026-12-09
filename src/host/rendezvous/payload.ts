@@ -21,6 +21,22 @@ export interface RendezvousPairing {
   expiresAt: string
 }
 
+/**
+ * iroh 隧道的「怎么连」信息（实验性第二 provider）。
+ *
+ * 为什么走会合点而不是让客户端单独请求接口：会合点本来就是「我该怎么连」的唯一答案，
+ * 地址与隧道必须同一次上报，客户端一次拉取就同时拿到两条路；再单开一条取 ticket 的
+ * REST 也会撞上「REST 只减不增」（AGENTS.md §1.1）。
+ */
+export interface RendezvousIroh {
+  /** `endpoint…` 开头的端点 ticket */
+  ticket: string
+  /** `ap` / `custom` / `off` */
+  relayMode: string
+  /** 自建中继地址；空串表示没配 */
+  relayUrl?: string
+}
+
 export interface RendezvousPayload {
   v: 1
   deviceId: string
@@ -30,6 +46,8 @@ export interface RendezvousPayload {
   bridge: string
   updatedAt: string
   pairing?: RendezvousPairing
+  /** 隧道没开/没拿到 ticket 时缺省；App 据此判断能不能走 iroh */
+  iroh?: RendezvousIroh
 }
 
 const MAX_ADDRESSES = 16
@@ -47,6 +65,7 @@ export function buildPayload(input: Omit<RendezvousPayload, 'v'>): RendezvousPay
     bridge: input.bridge,
     updatedAt: input.updatedAt,
     ...(input.pairing === undefined ? {} : { pairing: input.pairing }),
+    ...(input.iroh === undefined ? {} : { iroh: input.iroh }),
   }
 }
 

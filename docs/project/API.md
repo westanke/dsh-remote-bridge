@@ -133,7 +133,7 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 | 整张表 | 会探活的新客户端（历史 `dsh-companion` 的 `EndpointSelection.rank`，该仓已停止更新）：LAN 延迟 ≤ 最快 ×1.5 即优先，其余按延迟 |
 
 所以「局域网优先」是**客户端探活排序**的结果，不是数组顺序：同一份码在家里落到 LAN、出门落到隧道。
-一键开隧道（HTTP 与 IM `/tunnel`）产出的码同样是「隧道 + 本机候选」两条以上，不再只有隧道。
+一键开隧道（HTTP 与 `/remote tunnel`）产出的码同样是「隧道 + 本机候选」两条以上，不再只有隧道。
 
 > P2P 与 TURN/Relay 的位置：桥是明文 HTTP/WS，拿不到 WebRTC 的 P2P 通道；真实可用的「直连」
 > 只有 ① 用户自备公网可达地址（DDNS + 端口映射 / IPv6，写进 `endpoints` 即可）与
@@ -227,11 +227,17 @@ dial sidecar，见 `dsh-Chat` 的「连接 → iroh」开关）。
 | `POST` | `/manage/rendezvous/code` | 重新生成配置码（续期 24 小时）。房间密钥不轮换，已导入的设备不受影响 |
 | `POST` | `/manage/rendezvous/publish` | 立即发布；可选 `{ "pairingCode": "<10 位 hex>", "expiresAt": "<ISO 时间>" }` 把一次性配对码一起加密带上。失败 `503 RENDEZVOUS_PUBLISH_FAILED`，`NOT_LOGGED_IN` / `NO_ADDRESS` 等 code 在错误文案里 |
 
+**iroh 隧道也随会合点上报**（密文载荷与 `state.json` 都有）：iroh 开启并拿到 ticket 时，
+载荷多一个 `iroh: { ticket, relayMode: "ap"\|"custom"\|"off", relayUrl? }`；
+没开或还没拿到 ticket 时**整个字段缺省**。客户端拿到地址与隧道是**同一次拉取**，
+所以启用 iroh 不需要额外的取票接口（`AGENTS.md` §1.1：REST 只减不增）。
+ticket 是异步就绪的：`serve` 起来后桥会补发一次，面板/客户端晚几秒才看到属正常。
+
 公开文件的形状：`{ v: 1, seq: <单调递增>, blob: { v, alg: "A256GCM", iv, ct }, sig }`；`sig` 是桥 Ed25519 身份对 `dsh-rdv-sig-v1|<seq>|<iv>|<ct>` 的签名，客户端首配时把配置码里的 `pub` 固定下来，之后每次地址更新都验签——密钥只保密，签名才保证「换地址的确实是那台桥」。文件按桥固定为 `devices/<deviceId 哈希前 12 位>.json`，同一 Gitee 账号下的多台桥各写各的，互不覆盖。
 `seq` 的 AAD 绑定在信封里，App 只接受更大的 `seq`（防回滚/重放）。
 
 **私有仓库的同账号捷径**：`privateRepo=true` 时，桥在同一个仓库根额外写 `state.json`
-（明文 `{ v, seq, deviceId, deviceName, addresses, bridge, updatedAt }`）—— 仓库是私有的，
+（明文 `{ v, seq, deviceId, deviceName, addresses, bridge, updatedAt, iroh? }`）—— 仓库是私有的，
 Gitee 权限本身就是访问控制，同账号客户端（手机登录同一个 Gitee 账号）直接读 `contents/state.json`
 就能拿到地址，不需要配置码/二维码/房间密钥。公开仓库**不写**这份，避免把局域网与 IPv6 地址暴露给所有人。
 
