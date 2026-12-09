@@ -24,12 +24,25 @@
  * 把「去对话里发 /remote」这句话写清楚（按钮只返回 `command` 效果，由 App 在**当前对话**
  * 执行命令，仍旧落在会话身份上）。
  *
- * ## 为什么不在这里开隧道
+ * ## 后缀式入口（2026-12-10 用户定：`/` 命令不增加，把 `/tunnel` 并进来）
  *
- * `tun` / `all` 在 `/tunnel` 里的语义包含公网隧道；本命令**不启动 cloudflared**
- * （一台 cloudflared 下载不下来的机器照样要能开家用访问，见 issue #1）。所以这里只接受
- * `lan` / `wan` / `all`，`tun` 明确提示改用 `/tunnel` —— 静默把 `tun` 当成 `all` 会让
- * 用户以为「隧道也开了」。
+ * 一条 `/remote` 加**功能后缀**，不再有并列的 `/tunnel`：
+ *
+ * | 写法 | 做什么 |
+ * |---|---|
+ * | `/remote` / `/remote lan\|wan\|all` | 开远程访问（本机监听）+ 一次性配对码 |
+ * | `/remote off` | 关远程访问 |
+ * | `/remote tunnel [lan\|wan\|tun\|all]` | 原来的 `/tunnel`：开 Cloudflare 隧道并回「地址#配对码」 |
+ * | `/remote iroh` | iroh 隧道状态与 ticket（只读，不改开关） |
+ *
+ * 前缀 `tunnel` / `iroh` 之后的部分交给各自的执行体；裸范围（`lan` 等）仍按远程访问解释，
+ * 所以老用法 `/remote lan` 不受影响。
+ *
+ * ## 为什么裸 `tun` 仍然拒绝
+ *
+ * `tun` 的语义包含公网隧道；不带 `tunnel` 前缀时本命令**不启动 cloudflared**
+ * （一台 cloudflared 下载不下来的机器照样要能开家用访问，见 issue #1）。静默把 `tun`
+ * 当成 `all` 会让用户以为「隧道也开了」，所以回一句用法，让人显式写 `/remote tunnel tun`。
  */
 
 import { DEFAULT_DEVICE_SCOPES } from '../shared/contracts.ts'
@@ -40,6 +53,11 @@ import {
   parseCandidateScope,
   type CandidateScope,
 } from './config-text.ts'
+import {
+  formatTunnelReply,
+  handleTunnelInvocation,
+  type TunnelCommandResult,
+} from './im-command.ts'
 import { type RemoteOperationView, type RouterOptions } from './router.ts'
 
 /** 命令名（与工具 `open_remote_access` 同一件事的两个入口）。 */
@@ -54,8 +72,9 @@ export const REMOTE_COMMAND_DESCRIPTION =
 
 /** 参数非法时原样回这句；**不消耗**一次开监听。 */
 const REMOTE_COMMAND_USAGE =
-  '用法：/remote [lan|wan|all]（默认 all）· /remote off\n' +
-  'lan=局域网地址 · wan=外网+虚拟网+IPv6（均只开本机监听，不开隧道；要公网隧道用 /tunnel）· off=关闭远程访问'
+  '用法：/remote [lan|wan|all]（默认 all）· /remote off · /remote tunnel [lan|wan|tun|all] · /remote iroh\n' +
+  'lan=局域网地址 · wan=外网+虚拟网+IPv6（均只开本机监听，不开隧道）· off=关闭远程访问\n' +
+  'tunnel=开 Cloudflare 公网隧道并回「地址#配对码」（可带范围）· iroh=看 iroh 隧道状态与 ticket'
 
 /**
  * 客户端下载页（与 `src/client/app-qr.ts` 里二维码指向的地址**必须一致**，
@@ -90,10 +109,28 @@ export interface RemoteCommandResult {
   rootCount: number
 }
 
+/** `/remote iroh` 要报的状态（只读，桥侧 `IrohTunnelState` 的结构子集）。 */
+export interface IrohSuffixState {
+  /** 隧道进程是否在跑。 */
+  running: boolean
+  /** 用户开关是否打开（关掉时 `running` 必然为 false）。 */
+  enabled: boolean
+  /** `ap` / `custom` / `off`。 */
+  relayMode: string
+  /** 自建中继地址（只有 `custom` 才有）。 */
+  relayUrl?: string
+  /** 隧道 ticket；没在跑就是 null。 */
+  ticket: string | null
+}
+
 /** 命令与工具共用的宿主侧依赖；测试里换成假实现即可。 */
 export interface RemoteCommandDeps {
   openRemote(scope: CandidateScope): Promise<RemoteCommandResult>
   closeRemote(): Promise<RemoteCommandResult>
+  /** `/remote tunnel`：与原来的 `/tunnel` 同一个执行体（`im-command.ts` 的 openTunnel）。 */
+  openTunnel?: (scope: CandidateScope) => Promise<TunnelCommandResult>
+  /** `/remote iroh`：只读状态，不开不停。 */
+  irohStatus?: () => IrohSuffixState
   logger?: { info(message: string): void; warn(error: Error): void }
 }
 
@@ -145,6 +182,30 @@ export function formatRemoteReply(result: RemoteCommandResult): string {
   return lines.join('\n')
 }
 
+/**
+ * `/remote iroh` 的回执。
+ *
+ * 只回答两件事：隧道在不在跑、ticket 是什么。**不复述开关怎么开**（WebUI 的
+ * 「手机设置 → iroh 隧道」），因为回执会进聊天记录，太长没人读；开关是本地偏好，
+ * 手机端的设置页就摆在那里。
+ */
+export function formatIrohSuffix(state: IrohSuffixState): string {
+  const relay =
+    state.relayMode === 'custom'
+      ? `自建中继 ${state.relayUrl ?? '(未填地址)'}`
+      : state.relayMode === 'off'
+        ? '不用中继（只打洞）'
+        : '公共中继（海外）'
+  if (!state.running) {
+    const why = state.enabled ? '开关是开的，但隧道还没起来（桥可能刚启动）' : '开关是关的'
+    return `iroh 隧道没在跑：${why}。在 WebUI「手机设置 → iroh 隧道」里打开或稍等几秒再发 /remote iroh。`
+  }
+  return [
+    state.ticket ?? '(ticket 还没就绪，稍等一两秒再发一次)',
+    `（iroh 隧道已开 · ${relay}；这行 ticket 就是手机端建隧道要的凭据，已随会合点上报，正常不需要手动复制）`,
+  ].join('\n')
+}
+
 /** 创建 `/remote` 的命令定义（不注册，纯数据，便于单测）。 */
 export function createRemoteCommand(deps: RemoteCommandDeps): {
   name: string
@@ -158,16 +219,39 @@ export function createRemoteCommand(deps: RemoteCommandDeps): {
   return {
     name: REMOTE_COMMAND_NAME,
     description: REMOTE_COMMAND_DESCRIPTION,
-    input: { hint: `[${REMOTE_SCOPES.join('|')}|off]` },
+    input: { hint: `[${REMOTE_SCOPES.join('|')}|off|tunnel|iroh]` },
     async handler(invocation) {
       const raw = invocation.rawInput.trim()
       const lowered = raw.toLowerCase()
+      const [head, ...tail] = lowered.split(/\s+/)
+      // 功能后缀：tunnel / iroh 在**变更加锁之前**分流，避免开隧道卡住远程访问的变更。
+      if (head === 'tunnel') {
+        if (deps.openTunnel === undefined) {
+          return { kind: 'error', text: '这台桥没有隧道能力：插件版本太旧或没有随包 cloudflared。' }
+        }
+        return await handleTunnelInvocation(
+          { openTunnel: deps.openTunnel, ...(deps.logger === undefined ? {} : { logger: deps.logger }) },
+          tail.join(' '),
+          () => {
+            if (inFlight) return false
+            inFlight = true
+            return true
+          },
+          () => { inFlight = false },
+        )
+      }
+      if (head === 'iroh') {
+        if (deps.irohStatus === undefined) {
+          return { kind: 'error', text: '这台桥没有 iroh 隧道能力：插件版本太旧。' }
+        }
+        return { kind: 'success', text: formatIrohSuffix(deps.irohStatus()) }
+      }
       const wantOff = lowered === 'off' || lowered === 'close' || lowered === 'stop'
       const scope = wantOff ? 'all' : (raw === '' ? 'all' : parseCandidateScope(raw))
       if (scope === null) return { kind: 'error', text: REMOTE_COMMAND_USAGE }
       // `tun` 明确拒绝：本命令不开隧道（静默当成 all 会让用户以为隧道也开了）。
       if (!wantOff && !REMOTE_SCOPES.includes(scope)) {
-        return { kind: 'error', text: `「${CANDIDATE_SCOPE_LABEL[scope]}」要开公网隧道，请用 /tunnel；${REMOTE_COMMAND_USAGE}` }
+        return { kind: 'error', text: `「${CANDIDATE_SCOPE_LABEL[scope]}」要开公网隧道，请用 /remote tunnel ${scope}；${REMOTE_COMMAND_USAGE}` }
       }
       if (inFlight) return { kind: 'error', text: '上一次远程访问变更还没结束，请稍等几秒再发一次。' }
       inFlight = true

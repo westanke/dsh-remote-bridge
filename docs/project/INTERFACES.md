@@ -125,19 +125,23 @@
 | GET | `/api/v1/chat/sessions/{sessionId}/commands` | `scope:chat.read` | 斜杠命令清单 | `router.ts` commandsRoute 块 |
 | POST | `/api/v1/chat/sessions/{sessionId}/commands` | `scope:chat.write` | 执行命令 | 同上 |
 
-**宿主命令 `/tunnel` 与工具 `open_tunnel_config`（2.6.0 起）** 都不在上表里：它不是 REST 路由，而是注册进内核命令表
+**隧道入口（2.6.0 起，2026-12-10 起并入 `/remote tunnel`）** 与工具 `open_tunnel_config` 都不在上表里：它不是 REST 路由，而是注册进内核命令表
 （`ctx.commands.register`，全局层）的一条人类命令，供 IM 适配器（`@xmanrui/dsh-im`）在聊天窗口里直接执行。
 语义：开 Cloudflare 隧道 → 等随机域名 → 回**一行短码 `<url1>,<url2>,…#<pairingCode>`**（候选地址表与配置文本同源 `composeCandidates`：隧道在前、其后 LAN/虚拟网；配对码 10 位 hex、10 分钟、单次；工具返回 `{addresses, pairingCode, expiresAt}`，`addresses` 为逗号分隔）；
 隧道已在运行时复用当前地址。**2.18.0 起接受一个地址范围参数**（`lan` / `wan` / `tun` / `all`，缺省 `all`，issue #2）：`filterCandidatesByScope()` 只裁剪回哪几条地址，`lan`/`wan` 不启动 cloudflared（审计记 `cloudflare.pairing`），`tun`/`all` 才建隧道（审计记 `cloudflare.create`，meta 带 `scope`）；范围筛完为空回可读错误而不是一行残码。**刻意不回 `DSH1:` 长文本**：400+ 字符单行经 IM 转发会掉字符，令牌变成库里不存在的一枚（issue #28）。
-两者共用 `ApiRouter.openTunnelForCommand()`；命令给「能发 `/tunnel` 的客户端」，
+两者共用 `ApiRouter.openTunnelForCommand()`；命令给「能发斜杠命令的客户端」，
 工具给「IM 里只会说自然语言」的场景（dsh-im 的斜杠命令表封闭，无通用派发）。
-实现 `src/host/im-command.ts`，宿主侧入口 `ApiRouter.openTunnelForCommand(scope)`（与 `POST /manage/cloudflare/create`
-共用 `createTunnel()`）；审计 `action=cloudflare.create`、来源标签 `im-command`。
+实现 `src/host/im-command.ts`（`handleTunnelInvocation` 是共用执行体），宿主侧入口
+`ApiRouter.openTunnelForCommand(scope)`（与 `POST /manage/cloudflare/create` 共用 `createTunnel()`）；
+审计 `action=cloudflare.create`、来源标签 `im-command`。
+**2026-12-10 起没有独立的 `/tunnel` 命令**（用户定：`/` 命令不增加，用功能后缀），写法是 `/remote tunnel [lan|wan|tun|all]`。
 
 **宿主命令 `/remote` 与工具 `open_remote_access`（issue #4 起）** 同样不在 REST 表里：不打开 WebUI 也能开启远程访问并取配对码。
-`/remote [lan|wan|all|off]`（缺省 `all`；`off`/`close`/`stop` 关闭）；工具收 `{action?: 'enable'|'disable', scope?: 'lan'|'wan'|'all'}`。
+`/remote [lan|wan|all|off|tunnel|iroh]`（缺省 `all`；`off`/`close`/`stop` 关闭；
+`tunnel [范围]` = 原 `/tunnel`；`iroh` = 只读隧道状态与 ticket）；工具收 `{action?: 'enable'|'disable', scope?: 'lan'|'wan'|'all'}`。
 回执形状与 `/tunnel` 一致：第一行 `<url1>,<url2>…#<pairingCode>`（**原样回给用户**），第二行注明范围/监听位置/有效期，
-关时只报监听位置。**`tun` 明确不接受**：要公网隧道用 `/tunnel`；本命令**不启动 cloudflared**（家用访问不该依赖它能否下载，见 issue #1）。
+关时只报监听位置。**裸 `tun` 明确不接受**：要公网隧道写全 `/remote tunnel tun`；本命令**不启动 cloudflared**（家用访问不该依赖它能否下载，见 issue #1）。
+`/remote iroh` 只读（`IrohTunnelManager.publicState`）：回 ticket 第一行 + 中继一句；没在跑就指回 WebUI「手机设置 → iroh 隧道」，不开不停。
 未开启时走 `remote.enable(rootIds, DEFAULT_DEVICE_SCOPES, scope)` 并用 operation 的 `pairingCode`/`pairingUrls`
 （审计 `listener.enable`）；已开启时直接 `createPairing()` 补齐新码（审计 `remote.pairing`）。没有授权根目录时先报错，不改监听。
 实现 `src/host/remote-command.ts`，宿主侧入口 `ApiRouter.openRemoteForCommand(scope, via?)` / `closeRemoteForCommand()`；
@@ -758,7 +762,9 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export function copyText` | `src/host/dsh-go-panel.ts` | function |
 | `export const PANEL_ID` | `src/host/dsh-go-panel.ts` | const |
 | `export const QR_ASSETS` | `src/host/dsh-go-panel.ts` | const（面板最底部并排的两张客户端下载二维码：`asset:` 引用 + 短标签 `caption`，须与 `package.json` 的 `dshGo.assets` 并存） |
-| `export function createRemoteCommand` | `src/host/remote-command.ts` | function（`/remote` 命令：空参=all，off/close/stop=关闭，tun 指路 /tunnel） |
+| `export function createRemoteCommand` | `src/host/remote-command.ts` | function（`/remote` 命令：空参=all，off/close/stop=关闭，`tunnel`/`iroh` 为功能后缀，裸 tun 指路 `/remote tunnel`） |
+| `export async function handleTunnelInvocation` | `src/host/im-command.ts` | function（`/remote tunnel` 与旧 `/tunnel` 共用的执行体：范围校验 + 回执 + 单飞） |
+| `export function formatIrohSuffix` | `src/host/remote-command.ts` | function（`/remote iroh` 回执：ticket 首行 + 中继一句） |
 | `export function formatRemoteReply` | `src/host/remote-command.ts` | function（回执：第一行短码，第二行范围/监听/有效期；`rootCount === 0` 时追加一句「码能用但手机看不到文件」，issue #8） |
 | `export async function openRemoteForCommand` | `src/host/remote-command.ts` | function（宿主半侧：未开→enable+轮询 operation；已开→createPairing；库里没有根时先按 `RouterOptions.ensureWorkspaceRoot()` 补登记一次，仍为空也照发码，issue #8） |
 | `export async function closeRemoteForCommand` | `src/host/remote-command.ts` | function |

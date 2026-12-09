@@ -37,7 +37,10 @@ import {
   type CandidateScope,
 } from './config-text.ts'
 
-/** 命令名（不带斜杠）。 */
+/**
+ * 曾经的命令名（不带斜杠）。2026-12-10 起 `/tunnel` 并进 `/remote`，
+ * 现在是 `/remote tunnel [lan|wan|tun|all]`；这个常量只留给兼容性说明与测试引用。
+ */
 export const TUNNEL_COMMAND_NAME = 'tunnel'
 
 /**
@@ -151,29 +154,43 @@ export function createTunnelCommand(deps: TunnelCommandDeps): {
     name: TUNNEL_COMMAND_NAME,
     description: TUNNEL_COMMAND_DESCRIPTION,
     input: { hint: `[${CANDIDATE_SCOPES.join('|')}]` },
-    async handler(invocation) {
-      const raw = invocation.rawInput.trim()
-      const scope = raw === '' ? DEFAULT_CANDIDATE_SCOPE : parseCandidateScope(raw)
-      if (scope === null) {
-        return { kind: 'error', text: TUNNEL_COMMAND_USAGE }
-      }
-      if (inFlight) {
-        return { kind: 'error', text: '上一次开隧道还没结束，请稍等几秒再发一次。' }
-      }
+    handler: invocation => handleTunnelInvocation(deps, invocation.rawInput, () => {
+      if (inFlight) return false
       inFlight = true
-      try {
-        const result = await deps.openTunnel(scope)
-        deps.logger?.info(`[dsh-remote-bridge] /tunnel ${scope} 已取到地址 ${result.urls[0] ?? '(no url)'}`)
-        return { kind: 'success', text: formatTunnelReply(result, scope) }
-      } catch (cause) {
-        const message = cause instanceof Error ? cause.message : String(cause)
-        // 命令返回值会原样进聊天记录，所以这里**只回可读原因**，不拼接堆栈。
-        deps.logger?.warn(cause instanceof Error ? cause : new Error(message))
-        return { kind: 'error', text: `开隧道失败：${message}` }
-      } finally {
-        inFlight = false
-      }
-    },
+      return true
+    }, () => { inFlight = false }),
+  }
+}
+
+/**
+ * `/remote tunnel [scope]` 的实际执行体（2026-12-10 起 `/tunnel` 并进 `/remote`）。
+ *
+ * 与命令定义分开，是因为两个入口（独立命令 `/tunnel`、合并后的 `/remote tunnel`）
+ * 必须共用同一份参数校验与回执格式 —— 各写一份必然漂。`raw` 是**后缀之后**的参数。
+ */
+export async function handleTunnelInvocation(
+  deps: TunnelCommandDeps,
+  raw: string,
+  acquire?: () => boolean,
+  release?: () => void,
+): Promise<TunnelCommandOutcome> {
+  const text = raw.trim()
+  const scope = text === '' ? DEFAULT_CANDIDATE_SCOPE : parseCandidateScope(text)
+  if (scope === null) return { kind: 'error', text: TUNNEL_COMMAND_USAGE }
+  if (acquire !== undefined && !acquire()) {
+    return { kind: 'error', text: '上一次开隧道还没结束，请稍等几秒再发一次。' }
+  }
+  try {
+    const result = await deps.openTunnel(scope)
+    deps.logger?.info(`[dsh-remote-bridge] tunnel ${scope} 已取到地址 ${result.urls[0] ?? '(no url)'}`)
+    return { kind: 'success', text: formatTunnelReply(result, scope) }
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : String(cause)
+    // 命令返回值会原样进聊天记录，所以这里**只回可读原因**，不拼接堆栈。
+    deps.logger?.warn(cause instanceof Error ? cause : new Error(message))
+    return { kind: 'error', text: `开隧道失败：${message}` }
+  } finally {
+    release?.()
   }
 }
 

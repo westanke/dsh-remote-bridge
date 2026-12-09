@@ -13,9 +13,7 @@ import { WorkspaceEventBus } from './host/event-bus.ts'
 import { FileService } from './host/file-service.ts'
 import { probeHostServices, type HostServiceReport } from './host/host-service-probe.ts'
 import {
-  registerTunnelCommand,
   registerTunnelTool,
-  type TunnelCommandRegistry,
   type TunnelToolRegistry,
 } from './host/im-command.ts'
 import { runStartupRetention } from './host/retention.ts'
@@ -36,7 +34,7 @@ import { savePhonePhoto, type PhonePhotoStoreOptions } from './host/phone-photo-
 import { createImageRouteHandler, IMAGE_ROUTE, readHandoffSubdir } from './host/image-handoff.ts'
 import { timeoutSignal, SESSION_DIR_LOOKUP_TIMEOUT_MS } from './host/bridge/rpc.ts'
 import { wireRelative } from './host/path-policy.ts'
-import { candidateUrlsFor, defaultDisplayName } from './host/config-text.ts'
+import { candidateUrlsFor, defaultDisplayName, type CandidateScope } from './host/config-text.ts'
 import { defaultRemoteHost, normalizeListenerPort, resolveListenerHost } from './host/listener-config.ts'
 import { RendezvousService } from './host/rendezvous/service.ts'
 import { ApiRouter } from './host/router.ts'
@@ -494,6 +492,17 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     deviceName: defaultDisplayName(),
     ensureTunnel: ensureRendezvousTunnel,
     ensureRemoteAccess: ensureRendezvousRemoteAccess,
+    // iroh 也是「一条能到桥的路」：开好并拿到 ticket 就随地址一起上报，
+    // 客户端一次拉取就能同时拿到地址与隧道。没开/没 ticket 时返回 null。
+    readIroh: () => {
+      const state = iroh.publicState
+      if (!state.running || state.ticket === null) return null
+      return {
+        ticket: state.ticket,
+        relayMode: state.relayMode,
+        ...(state.relayUrl === undefined || state.relayUrl === '' ? {} : { relayUrl: state.relayUrl }),
+      }
+    },
     // 远程访问没开时主 listener 只绑回环：局域网/IPv6 地址发出去也连不上，
     // 只报隧道地址（隧道转发的是独立数据端口，不受主 listener 绑定影响）。
     resolveAddresses: (scope) => {
@@ -513,6 +522,12 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   rendezvous.start()
   // 隧道地址一出现就补一次发布；失败只记在服务状态里，不碰隧道本身。
   const disposeRendezvousTunnel = tunnels.onStatus(() => {
+    if (!rendezvous.status().enabled) return
+    void rendezvous.publish().catch(() => {})
+  })
+  // iroh 的 ticket 是异步就绪的（serve 起来要几秒才打印），拿到后再补一次发布，
+  // 否则会合点里会一直缺隧道那一条。
+  const disposeRendezvousIroh = iroh.onStatus(() => {
     if (!rendezvous.status().enabled) return
     void rendezvous.publish().catch(() => {})
   })
@@ -559,25 +574,15 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   const disposeEmbedded = attachEmbeddedRoutes(ctx.webServer, router, remote, [
     { kind: 'prefix', path: IMAGE_ROUTE, handler: imageRoute },
   ])
-  // `/tunnel`：从 IM（微信/飞书/钉钉/企微…）里远程开隧道并取回配置文本。**只开不停**，
-  // 门禁依赖 IM 插件自身的访问策略（allowlist + canExecuteCommands）—— 见 im-command.ts 头注释。
-  // 注册失败只降级「没有 /tunnel」，绝不能让 apply 抛错 —— apply 抛错会让 cordis 拆掉整个
-  // fiber：HTTP 服务器已经 bind、端口还占着，但 ctx 变成 inactive，于是每个需要内核服务的
-  // 端点都返回 `cannot get required service "x" in inactive context`，客户端看起来像「全挂了」。
-  // 2026-10-22 真机实测踩过这个坑（热替换产物 + 重启时序）。
-  try {
-    ctx.effect(
-      () => registerTunnelCommand(ctx.commands as unknown as TunnelCommandRegistry, {
-        openTunnel: scope => router.openTunnelForCommand(scope),
-        logger: {
-          info: (message) => ctx.logger.info(message),
-          warn: (error) => ctx.logger.warn(error),
-        },
-      }),
-      'dsh-remote-bridge /tunnel command',
-    )
-  } catch (error) {
-    ctx.logger.warn(new Error(`dsh-remote-bridge: /tunnel command registration failed (ignored): ${String(error)}`))
+  // `/tunnel` 自 2026-12-10 起并进 `/remote tunnel`（用户定：`/` 命令不增加，用功能后缀）。
+  // 单条命令的注册在下面 `/remote` 那段完成；`open_tunnel_config` 工具保留独立入口，
+  // 因为 IM 插件的斜杠命令表是封闭的，IM 里只有工具能触发。
+  const tunnelDeps = {
+    openTunnel: (scope: CandidateScope) => router.openTunnelForCommand(scope),
+    logger: {
+      info: (message: string) => ctx.logger.info(message),
+      warn: (error: Error) => ctx.logger.warn(error),
+    },
   }
   // 同一件事的第二个入口：**工具**。IM 插件的斜杠命令表是封闭的（只有内置 31 条 +
   // `/compact` `/clear` `/permission` 三条委派宿主，没有通用派发），所以 IM 里发 `/tunnel`
@@ -592,13 +597,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   if (toolsService !== undefined) {
     try {
       ctx.effect(
-        () => registerTunnelTool(toolsService as unknown as TunnelToolRegistry, {
-          openTunnel: scope => router.openTunnelForCommand(scope),
-          logger: {
-            info: (message) => ctx.logger.info(message),
-            warn: (error) => ctx.logger.warn(error),
-          },
-        }),
+        () => registerTunnelTool(toolsService as unknown as TunnelToolRegistry, tunnelDeps),
         'dsh-remote-bridge open_tunnel_config tool',
       )
     } catch (error) {
@@ -614,6 +613,8 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
       () => registerRemoteCommand(ctx.commands as unknown as RemoteCommandRegistry, {
         openRemote: scope => router.openRemoteForCommand(scope),
         closeRemote: () => router.closeRemoteForCommand(),
+        openTunnel: tunnelDeps.openTunnel,
+        irohStatus: () => iroh.publicState,
         logger: {
           info: (message) => ctx.logger.info(message),
           warn: (error) => ctx.logger.warn(error),
@@ -659,6 +660,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   }
   ctx.effect(() => async () => {
     disposeRendezvousTunnel()
+    disposeRendezvousIroh()
     rendezvous.stop()
     disposeEmbedded()
     await remote.stop()

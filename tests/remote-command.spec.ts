@@ -85,7 +85,7 @@ describe('/remote 命令', () => {
     const command = createRemoteCommand(deps)
     expect(command.name).toBe(REMOTE_COMMAND_NAME)
     expect(command.description).toBe(REMOTE_COMMAND_DESCRIPTION)
-    expect(command.input.hint).toBe('[lan|wan|all|off]')
+    expect(command.input.hint).toBe('[lan|wan|all|off|tunnel|iroh]')
 
     const outcome = await command.handler({ rawInput: '' })
     expect(deps.openRemote).toHaveBeenCalledWith('all')
@@ -119,11 +119,11 @@ describe('/remote 命令', () => {
     }
   })
 
-  it('tun 明确拒绝并指向 /tunnel（本命令不开隧道）', async () => {
+  it('裸 tun 明确拒绝并指向 /remote tunnel（不带后缀不开隧道）', async () => {
     const deps = fakeDeps()
     const outcome = await createRemoteCommand(deps).handler({ rawInput: 'tun' })
     expect(outcome.kind).toBe('error')
-    expect(outcome.text).toContain('/tunnel')
+    expect(outcome.text).toContain('/remote tunnel tun')
     expect(deps.openRemote).not.toHaveBeenCalled()
   })
 
@@ -142,6 +142,59 @@ describe('/remote 命令', () => {
     expect(outcome.text).toContain('还没有授权根目录')
     expect(outcome.text).not.toContain('at ')
   })
+  it('/remote tunnel 复用原来的开启逻辑，回「地址#配对码」并标出范围', async () => {
+    const openTunnel = vi.fn(async (_scope: CandidateScope) => ({
+      urls: ['https://abc.trycloudflare.com'],
+      pairingCode: CODE,
+      expiresAt: Date.now() + 9 * 60_000,
+    }))
+    const command = createRemoteCommand({ ...fakeDeps(), openTunnel })
+    const outcome = await command.handler({ rawInput: 'tunnel' })
+    expect(openTunnel).toHaveBeenCalledWith('all')
+    expect(outcome.kind).toBe('success')
+    expect(outcome.text.split('\n')[0]).toBe(`https://abc.trycloudflare.com#${CODE}`)
+
+    await command.handler({ rawInput: 'tunnel LAN' })
+    expect(openTunnel.mock.lastCall?.[0]).toBe('lan')
+    expect((await command.handler({ rawInput: 'tunnel bogus' })).kind).toBe('error')
+  })
+
+  it('tunnel 后缀在桥没有隧道能力时明确报错，不退化成开远程访问', async () => {
+    const deps = fakeDeps()
+    const outcome = await createRemoteCommand(deps).handler({ rawInput: 'tunnel' })
+    expect(outcome.kind).toBe('error')
+    expect(outcome.text).toContain('没有隧道能力')
+    expect(deps.openRemote).not.toHaveBeenCalled()
+  })
+
+  it('/remote iroh 只读：跑着时报 ticket，没跑时指回设置页', async () => {
+    const running = createRemoteCommand({
+      ...fakeDeps(),
+      irohStatus: () => ({ enabled: true, running: true, relayMode: 'ap', ticket: 'endpointaABC' }),
+    })
+    const on = await running.handler({ rawInput: 'iroh' })
+    expect(on.kind).toBe('success')
+    expect(on.text.split('\n')[0]).toBe('endpointaABC')
+    expect(on.text).toContain('公共中继（海外）')
+
+    const idle = createRemoteCommand({
+      ...fakeDeps(),
+      irohStatus: () => ({ enabled: false, running: false, relayMode: 'ap', ticket: null }),
+    })
+    const off = await idle.handler({ rawInput: 'iroh' })
+    expect(off.text).toContain('没在跑')
+    expect(off.text).toContain('手机设置')
+  })
+
+  it('iroh 后缀同样不走开远程访问', async () => {
+    const deps = fakeDeps()
+    await createRemoteCommand({
+      ...deps,
+      irohStatus: () => ({ enabled: true, running: true, relayMode: 'custom', relayUrl: 'https://relay.example.com', ticket: 't' }),
+    }).handler({ rawInput: 'iroh' })
+    expect(deps.openRemote).not.toHaveBeenCalled()
+  })
+
 })
 
 describe('open_remote_access 工具', () => {
