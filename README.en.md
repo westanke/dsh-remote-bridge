@@ -169,7 +169,7 @@ Each bridge now also writes a plaintext `hosts/<hash>.json` next to its encrypte
 as "the most recent bridge" — it used to be overwritten whenever two machines published under the same
 Gitee account, so it is now just a fallback for clients that have not upgraded.
 
-New clients list `hosts/`, show every bridge on the account, and let you pick one before pairing;
+dsh-Chat 1.0.57+ lists `hosts/`, shows every bridge on the account, and lets you pick one before pairing;
 once connected, the session drawer's **Switch host** opens the same list to move to another machine.
 Both machines have to run 2.27.0 to appear in that directory; when only one is upgraded the other still
 comes from the legacy `state.json` path and the client de-duplicates it.
