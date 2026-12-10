@@ -393,6 +393,7 @@ minor、`openapi.yaml` 里 `deprecated` 已存在至少一个 minor、`dsh-Chat`
 - `Windows 的 process.platform 是 win32，资产名是 windows`
 - `e2e 样式契约跟着面板收敛一起漂（CI 连红数天）`
 - `Windows 不能 spawn .sh：测试替身要写 .mjs`
+- `AtomGit Release 没有 id：上传走 upload_url + PUT`
 - `macos-13 runner 已下线：挂上去的 job 永远 queued`
 - `本机到 github.com:443 被阻断时，裸 curl 会挂到 TCP 超时`
 

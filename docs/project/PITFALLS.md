@@ -2180,3 +2180,15 @@ job 永远停在 `queued`，因为 `fail-fast: false`，整个 run 一直不结�
   `--target x86_64-apple-darwin` 交叉编译（`rustup target add` 即可，不需要额外 linker）。
 - **release 类 workflow 要能看出「卡住」而不是「在跑」**：矩阵里任何一个 job 长期 queued，
   就当成事故查 runner label，别等资产。
+
+### AtomGit Release 没有 id：上传走 upload_url + PUT
+
+`api.atomgit.com` 的 Release 对象**不返回 `id`**（列表与详情都没有），所以 Gitee 那套
+`POST /releases/{release_id}/attach_files` 在这里必然 404（拿到的 `RID=None`，拼出来的 URL 全 404）。
+
+- 正向流程（照 `.gitcode/workflows/iroh-serve.yml` 抄）：先 `GET /releases/{TAG}/upload_url?access_token=…&file_name=<name>`
+  拿到 `{url, headers}`，再 `PUT --data-binary @file` 到该 `url` 并带上返回的 headers。
+- 令牌用 `Authorization: Bearer <token>`；用 `Authorization: token` 会 401。
+- **别用 `/tmp` 存中间 json**（本机规矩）：放 `build/` 下，跑完 `rm -rf`。
+- 同一个 tag 的 Release 不存在时 `/releases/tags/{tag}` 回 404，需要先 `POST /releases`
+  （`tag_name` + `target_commitish` 用 `tags/{tag}` 里拿到的 commit sha）。
