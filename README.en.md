@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="./README.md">中文</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-v2.23.0-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-v2.27.0-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-586069">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
@@ -161,6 +161,18 @@ A Quick tunnel gets a new hostname every restart, and IPv6 / LAN prefixes drift 
 - **The iroh tunnel rides along** (since 2.25.0): when the switch is on and a ticket exists, `iroh: { ticket, relayMode, relayUrl? }` is published in the same file — one pull gives the phone both "where I am" and "how to hole-punch to me", so no long config has to be copied by hand.
 - Phone side: in the connect page tap **Fetch address with Gitee account** → sign in to the same account → pull, decrypt, and try each address by measured latency; the first connection pairs with the auto-pair key stored in the repository, and reconnects silently refresh the address first.
 - The store only ever sees ciphertext: the room key (`roomKey`) never leaves the bridge and the phone.
+
+**More than one bridge on the same account (2.27.0)**
+
+Each bridge now also writes a plaintext `hosts/<hash>.json` next to its encrypted `devices/<hash>.json`
+(the payload is the same one that used to live in `state.json`). `state.json` is still written, but only
+as "the most recent bridge" — it used to be overwritten whenever two machines published under the same
+Gitee account, so it is now just a fallback for clients that have not upgraded.
+
+New clients list `hosts/`, show every bridge on the account, and let you pick one before pairing;
+once connected, the session drawer's **Switch host** opens the same list to move to another machine.
+Both machines have to run 2.27.0 to appear in that directory; when only one is upgraded the other still
+comes from the legacy `state.json` path and the client de-duplicates it.
 
 **How to set it up** (desktop **Phone settings** → **Public tunnel** card, bottom)
 
@@ -670,7 +682,7 @@ inside the zero-change set, and 4 slots retained with 0 removed.
 
 ## Project
 
-- Version: `v2.26.0`
+- Version: `v2.27.0`
 - **v2.9.0 makes teammates (sub-sessions) readable**: the phone's team panel could list members and
   sub-sessions but could not open a single one, because `sessions.list` filters out every row with
   `origin === 'subagent'` (the bridge's own `dsh-0.2-bridge.ts:2327`, with a comment explaining that

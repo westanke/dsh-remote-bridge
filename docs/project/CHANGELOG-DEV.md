@@ -1,12 +1,21 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
-## 未发布
+## v2.27.0 · 多服务端：同账号下的每台桥各写一份清单
 
-- **多服务端同账号**：会合发布除 `devices/<hash>.json` 与私有仓库的 `state.json` 外，
-  每台桥再写 `hosts/<hash>.json`（内容同 `state.json`）。`state.json` 仍写，但只代表
-  「最近发布的一台」——它在两台桥同账号时会互相覆盖；客户端改为列 `hosts/` 目录拿全部
-  （issue 待补，见 Gitee 工单）。
+**为什么**：会合一直只写一份 `state.json`，两台桥用同一个 Gitee 账号时**后发布的覆盖先发布的**，
+手机只能看到最近那台；2026-12-10 用户报「两台服务端、以后可能更多，如何切换」。
+
+- **发布面**：每台桥除密文 `devices/<hash>.json` 外再写一份明文 `hosts/<hash>.json`
+  （`hash = sha256(deviceId)[:12]`，载荷与 `state.json` 相同），实现在
+  `src/host/rendezvous/service.ts` 的发布步骤与 `crypto.ts` 的 `hostManifestFile`。
+  `state.json` 仍写，但降级为「最近发布的一台」，只服务未升级的老客户端。
+- **跨仓配合**：dsh-Chat 1.0.57 起先列 `contents/hosts` 目录逐份读，按 `deviceId` 去重、
+  按更新时间倒序；目录为空时回落 `state.json`（老桥）。连接页多台时弹选择层，
+  抽屉底部「切换主机」可在已保存主机间切换。
+- **契约**：私有会合仓库的路径多了 `hosts/` 一层，`docs/project/API.md` 的会合一节已同步；
+  老仓库里没有 `hosts/` 也照常工作（404 只记一行日志）。
+- **回归**：`tests/rendezvous.spec.ts` 增「发布同时写 hosts/<hash>.json 与 state.json」。
 
 ## v2.26.0 · 「公网服务」卡：会合 + 两条隧道，各带开启勾选
 

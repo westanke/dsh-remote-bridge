@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="./README.en.md">English</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-v2.23.0-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-v2.27.0-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-586069">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
@@ -156,6 +156,16 @@ Quick 隧道的域名每次重启都会变，IPv6 / 局域网前缀也会漂。�
   跟地址同一次下发 —— 手机端一次拉取就同时拿到「怎么找到我」和「怎么打洞连我」，不用再手抄长配置。
 - 手机侧：连接页点「用 Gitee 账号自动获取地址」→ 登录同一账号 → 自动拉取、解密、按延迟逐条尝试，首次连接用仓库里的自动配对密钥完成配对；之后断线重连也会先静默刷新一次地址。
 - 存储端只看到密文：房间密钥（`roomKey`）只在桥与手机之间，Gitee 上拿到的文件没有它解不开。
+
+**账号下有多台桥（2.27.0 起）**
+
+会合仓库里，每台桥除了自己的 `devices/<hash>.json`（密文，按设备）还写一份 `hosts/<hash>.json`
+（明文，内容就是 `state.json` 的那份载荷）。`state.json` 仍然写，但只代表「最近发布的一台」——
+两台桥用同一个 Gitee 账号时会互相覆盖，所以它现在只是给还没升级的老客户端留的兜底。
+
+新客户端会先列 `hosts/` 目录、把账号下的每台桥都读出来，连接页让你选一台再配对；
+连上以后在会话抽屉底部「切换主机」里换另一台。两台机器都升级到 2.27.0 才会各自出现在这份
+目录里；只升级一台时，另一台仍然要靠 `state.json` 那条老路径，客户端会自动去重。
 
 **设置方法（桌面「手机设置」→「公网服务」卡顶部）**
 
@@ -704,7 +714,7 @@ DSH **0.2.1-rc.3** 隔离实例上**实跑验过**，不是静态推断：插件
 
 ## 项目信息
 
-- 当前版本：`v2.26.0`
+- 当前版本：`v2.27.0`
 - **v2.9.0 是团队成员（子会话）可读版**：手机端的团队面板此前只能看到成员与子会话的名字，点开读不到
   任何内容 —— 因为 `sessions.list` 会把 `origin === 'subagent'` 的行整批滤掉（桥自己的
   `dsh-0.2-bridge.ts:2327`，注释写明「暴露出来只会得到点开就崩的行」），子会话 id 打 `/messages`
