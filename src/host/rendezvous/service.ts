@@ -1,6 +1,6 @@
 import type { WorkspaceDatabase } from '../database.ts'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { buildConfigCode, createBridgeIdentity, createRoomKey, deviceFile, parseRoomKey, signSnapshot } from './crypto.ts'
+import { buildConfigCode, createBridgeIdentity, createRoomKey, deviceFile, hostManifestFile, parseRoomKey, signSnapshot } from './crypto.ts'
 import { buildPayload, sealFile, type RendezvousIroh, type RendezvousPairing } from './payload.ts'
 import { GiteeClient, GiteeError, type GiteeRepo, type GiteeTokens } from './gitee.ts'
 import type { CandidateScope } from '../config-text.ts'
@@ -430,7 +430,11 @@ export class RendezvousService {
           updatedAt: payload.updatedAt,
           ...(iroh === null ? {} : { iroh }),
         }
-        await this.client.writeFile(tokens, repo, 'state.json', `${JSON.stringify(state, null, 2)}\n`, `rendezvous: state ${seq}`)
+        const text = `${JSON.stringify(state, null, 2)}\n`
+        // 每台桥一份清单（客户端列 `hosts/` 拿全部）；`state.json` 只留最近一台
+        // 给老客户端兼容 —— 两台桥同账号时它会被后发布的覆盖，不是事实来源。
+        await this.client.writeFile(tokens, repo, hostManifestFile(this.deviceId), text, `rendezvous: host ${seq}`)
+        await this.client.writeFile(tokens, repo, 'state.json', text, `rendezvous: state ${seq}`)
       }
     } catch (error) {
       const message = safeMessage(error)

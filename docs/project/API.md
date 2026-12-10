@@ -249,6 +249,11 @@ ticket 是异步就绪的：`serve` 起来后桥会补发一次，面板/客户�
 Gitee 权限本身就是访问控制，同账号客户端（手机登录同一个 Gitee 账号）直接读 `contents/state.json`
 就能拿到地址，不需要配置码/二维码/房间密钥。公开仓库**不写**这份，避免把局域网与 IPv6 地址暴露给所有人。
 
+**多服务端（同账号多台桥）**：每台桥另写一份 `hosts/<deviceId 哈希前 12 位>.json`
+（内容与 `state.json` 相同），客户端先列 `contents/hosts` 目录即可拿到该账号下全部桥；
+`state.json` 只是「最近发布的一台」，会被后发布的覆盖，仅用于兼容老客户端。发现多台时
+由客户端列出让用户选一台配对（dsh-Chat 的 `discoverRendezvousHosts`）。
+
 `create` 会先下载缺省的 `cloudflared`（官方 GitHub Release，版本 `CLOUDFLARED_VERSION`；
 可用环境变量 `CLOUDFLARED_MIRROR` 指定下载镜像），随后
 `spawn cloudflared tunnel --url http://127.0.0.1:<隧道专用端口>`，

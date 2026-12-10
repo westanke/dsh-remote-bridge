@@ -89,6 +89,18 @@ export function deviceFile(deviceId: string): string {
   return `devices/${digest}.json`
 }
 
+/**
+ * 明文清单文件：与 `deviceFile` 同 digest，但落在 `hosts/` 下。
+ *
+ * 私有仓库里同账号客户端要「列出这台账号下所有桥」——`state.json` 只有一份、
+ * 后发布的会覆盖前一台（多服务端 issue）。每台桥各写一份 `hosts/<hash>.json`，
+ * 客户端列目录即可拿到全部；文件名只由 deviceId 决定，重复发布只更新内容。
+ */
+export function hostManifestFile(deviceId: string): string {
+  const digest = createHash('sha256').update(String(deviceId)).digest('hex').slice(0, 12)
+  return `hosts/${digest}.json`
+}
+
 /** 公开定位用的房间哈希：同一个密钥永远落在同一个文件上。 */
 export function roomHash(key: string): string {
   return createHash('sha256').update(parseRoomKey(key)).digest('hex').slice(0, 16)

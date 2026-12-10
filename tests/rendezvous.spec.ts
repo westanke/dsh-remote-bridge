@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildConfigCode, buildQr, createBridgeIdentity, createRoomKey, open, parseConfigCode, parseQr, parseRoomKey, roomHash, seal, signSnapshot, verifySnapshot } from '../src/host/rendezvous/crypto.ts'
+import { buildConfigCode, buildQr, createBridgeIdentity, createRoomKey, hostManifestFile, open, parseConfigCode, parseQr, parseRoomKey, roomHash, seal, signSnapshot, verifySnapshot } from '../src/host/rendezvous/crypto.ts'
 import { buildPayload, openFile, parsePayload, sealFile, type RendezvousFile } from '../src/host/rendezvous/payload.ts'
 import { GiteeClient, GiteeError } from '../src/host/rendezvous/gitee.ts'
 import { RendezvousService, RendezvousUnavailableError } from '../src/host/rendezvous/service.ts'
@@ -374,6 +374,13 @@ describe('会合服务', () => {
     await service.login('me@example.com', 'pw', { privateRepo: true })
     await service.publish()
     expect(files.map((f) => f.path)).toContain('state.json')
+    // 多服务端：每台桥另写一份 hosts/<hash>.json，state.json 只是「最近一台」。
+    const manifestPath = hostManifestFile('dev-1')
+    expect(manifestPath).toMatch(/^hosts\/[0-9a-f]{12}\.json$/)
+    expect(files.map((f) => f.path)).toContain(manifestPath)
+    expect(files.find((f) => f.path === manifestPath)?.content).toBe(
+      files.find((f) => f.path === 'state.json')?.content,
+    )
     const state = JSON.parse(files.find((f) => f.path === 'state.json')?.content ?? '{}') as {
       addresses: string[]
       deviceName: string
@@ -402,6 +409,7 @@ describe('会合服务', () => {
     await service.login('me@example.com', 'pw')
     await service.publish()
     expect(paths).toContain('state.json')
+    expect(paths).toContain(hostManifestFile('dev-1'))
     expect(service.status().privateRepo).toBe(true)
     expect(service.status().repo?.name).toBe('dsh-rendezvous')
   })
