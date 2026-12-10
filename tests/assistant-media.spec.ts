@@ -124,12 +124,18 @@ describe('assistant media blocks', () => {
 
   it('markdown 目标里的相对路径按会话 cwd 解析，越界不投影', () => {
     // 期望值用 path.resolve 算，别写死 POSIX 分隔符 —— Windows 上会得到 `\\work\\sess\\…`。
+    // 生产口径还会把反斜杠归一成 `/`（assistant-media 的 resolveMediaPath），期望值同步归一。
     const baseDir = path.resolve('/work/sess')
     const events = [assistantEvent('出片了 ![v](out/clip.mp4) 和 [坏](../../etc/x.mp4)')]
     const [expanded] = expandAssistantMedia(events, { baseDir }) as [Record<string, unknown>]
     expect(contentOf(expanded)).toEqual([
       { type: 'text', text: '出片了  和 [坏](../../etc/x.mp4)' },
-      { type: 'media', mediaType: 'video/mp4', path: path.resolve(baseDir, 'out/clip.mp4'), name: 'clip.mp4' },
+      {
+        type: 'media',
+        mediaType: 'video/mp4',
+        path: path.resolve(baseDir, 'out/clip.mp4').split(path.sep).join('/'),
+        name: 'clip.mp4',
+      },
     ])
   })
 
