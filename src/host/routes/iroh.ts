@@ -92,10 +92,12 @@ export async function manageIroh(ctx: RouteCtx): Promise<boolean> {
       return true
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause)
-      const key = message.includes('binary') ? 'irohErrorBinaryMissing'
-        : message.includes('disabled') ? 'irohErrorDisabled'
-          : message.includes('already running') ? 'irohErrorAlreadyRunning'
-            : 'irohErrorExited'
+      // 下载失败要跟「显式路径不存在」分开报：前者是网络/镜像问题，后者是用户路径问题。
+      const key = message.includes('下载失败') ? 'irohErrorDownloadFailed'
+        : message.includes('binary') ? 'irohErrorBinaryMissing'
+          : message.includes('disabled') ? 'irohErrorDisabled'
+            : message.includes('already running') ? 'irohErrorAlreadyRunning'
+              : 'irohErrorExited'
       throw new ApiError(key === 'irohErrorAlreadyRunning' ? 409 : 502, 'IROH_START_FAILED', message, { errorKey: key })
     }
   }

@@ -2192,3 +2192,24 @@ job 永远停在 `queued`，因为 `fail-fast: false`，整个 run 一直不结�
 - **别用 `/tmp` 存中间 json**（本机规矩）：放 `build/` 下，跑完 `rm -rf`。
 - 同一个 tag 的 Release 不存在时 `/releases/tags/{tag}` 回 404，需要先 `POST /releases`
   （`tag_name` + `target_commitish` 用 `tags/{tag}` 里拿到的 commit sha）。
+
+### Release 资产 302 不跟跳，自动下载必然全失败
+
+issue IL1X2U（2026-12-10）：Windows 用户开 iroh 隧道固定报「iroh-serve 不存在」，重试/重启/
+删配置都一样。根因不在本机缺文件，而在 `downloadHttps` 不跟重定向：GitHub / Gitee / AtomGit
+的 Release 资产**本来就 302 到签名 CDN**（`release-assets.githubusercontent.com` /
+`attach_files/.../download` / `file-cdn.gitcode.com`），`node:https.get` 只发一跳、`statusOk`
+只认 2xx，于是三条源全部判失败 —— 这个功能在正常网络下也从未下载成功过。
+
+- **跟跳规则**：301/302/303/307/308 最多 5 跳；`Location` 的查询串必须原样保留（签名在
+  query 里），每跳只带 `User-Agent`（不重放 `Authorization`/`Cookie`，跨域到 CDN 才不 403）。
+- **不要用 `fetch` 省事**：被墙网络的半开连接不响应 `AbortController`（见 §国内下载
+  cloudflared 必须择源），这里的硬超时必须靠 `req.destroy()`；跟跳逻辑自己写。
+- **探活别用 HEAD**：CDN 上 `HEAD` 与 `GET` 语义不等价（AtomGit 实测 `HEAD 200` / `GET 302`），
+  用 `GET Range: bytes=0-0` 自己跟跳、最终 2xx 才算可用。
+- **错误要分叉**：自动下载失败 ≠ 本地缺文件。`irohErrorDownloadFailed` 只用于多源全失败，
+  面板要把聚合的每源原因渲染成详情行；`irohErrorBinaryMissing` 只留给显式 `IROH_SERVE_BIN`。
+- **落盘名同源**：Windows 是 `iroh-serve.exe`，默认路径必须走 `defaultIrohServePath()`，
+  写死 `iroh-serve` 会让面板文案指向下载器永远不会写的文件。
+- 回归：`tests/iroh-bin-redirect.spec.ts`（302→200 且 query 保留、GET 探活、5 跳上限、错误键、
+  `.exe` 路径）、`tests/cloudflared.spec.ts` 的跟跳与上限两例（`ensureCloudflared` 同因）。

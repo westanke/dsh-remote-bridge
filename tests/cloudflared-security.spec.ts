@@ -140,6 +140,7 @@ describe('UI-03：隧道状态携带结构化错误键（不删 error 兜底）'
       channel: null,
       url: null,
       running: false,
+      enabled: false,
       error: 'cloudflared exited',
       errorKey: 'tunnelErrorExited',
       errorParams: { code: '1', signal: 'SIGTERM' },

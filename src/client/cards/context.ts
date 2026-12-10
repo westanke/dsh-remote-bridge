@@ -120,7 +120,8 @@ export interface CardsContextValue {
   /** 保存 enabled / relayMode / relayUrl；relay 变了服务端会重启 serve。 */
   saveIrohSettings(patch: Partial<IrohSettings>): Promise<boolean>
   /** 启动 iroh 并（默认）把配置文本搭车取回。 */
-  startIroh(): Promise<void>
+  /** 启动并返回是否成功：勾选框在失败时要把本地草稿退回未勾选。 */
+  startIroh(): Promise<boolean>
   stopIroh(): Promise<void>
 }
 

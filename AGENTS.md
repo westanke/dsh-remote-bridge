@@ -391,6 +391,7 @@ minor、`openapi.yaml` 里 `deprecated` 已存在至少一个 minor、`dsh-Chat`
 - `源码文本机检不能依赖 LF 行尾`
 - `浏览器 bundle 引了 Node 的 fs（客户端入口整条不激活）`
 - `Windows 的 process.platform 是 win32，资产名是 windows`
+- `Release 资产 302 不跟跳，自动下载必然全失败`
 - `e2e 样式契约跟着面板收敛一起漂（CI 连红数天）`
 - `Windows 不能 spawn .sh：测试替身要写 .mjs`
 - `AtomGit Release 没有 id：上传走 upload_url + PUT`

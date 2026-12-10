@@ -175,9 +175,9 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/manage/cloudflare/status` | 当前隧道状态：`{ channel, url, running, error?, errorKey? }`。未启动时 `running:false`、`url:null`。豁免判据 0 的端点之一，供本机面板读「隧道开着」；隧道来源的请求仍被判据 1/2/3 挡住（403），读不到隧道地址 |
-| `POST` | `/manage/cloudflare/create` | 查/建 `cloudflared` 可执行文件并启动 **Quick Tunnel**（转发到**隧道专用数据端口**，见下节；不是主监听端口 `3090`），响应 `201` 返回与 `status` 同构的状态。**请求体可选** `{ "configText": true }`（v2.5.2）：在隧道**起来之前**的这一次调用里等随机域名并顺带生成 `DSH1:` 令牌配置，响应在状态之外多带 `configText`（结构同 `POST /manage/config/text` 的 201），`url` 也回填为等到的地址；12s 内没等到地址则不带 `configText`、`url:null`，客户端可轮询 `status` 后补一步。`endpointLabel` 可改隧道那条候选的标签（缺省「云隧道」）。v2.16.0 起搭车生成的 `configText.endpoints` 是**多路候选**（隧道在前 + 本机 LAN/虚拟网） |
-| `POST` | `/manage/cloudflare/stop` | 停止当前隧道，返回 `200` 与状态。**唯一豁免判据 0 的写操作**（v2.5.2）：本机面板在隧道运行时仍可停机；经边缘（带转发/`cf-*` 头）仍 403 |
+| `GET` | `/manage/cloudflare/status` | 当前隧道状态：`{ channel, url, running, enabled, error?, errorKey? }`。`enabled` 是用户落盘的选择（不是进程状态）：`create`/`stop` 分别置 true/false，进程意外退出不清它；会合服务只上报 `enabled` 的通道。未启动时 `running:false`、`url:null`。豁免判据 0 的端点之一，供本机面板读「隧道开着」；隧道来源的请求仍被判据 1/2/3 挡住（403），读不到隧道地址 |
+| `POST` | `/manage/cloudflare/create` | 查/建 `cloudflared` 可执行文件并启动 **Quick Tunnel**（转发到**隧道专用数据端口**，见下节；不是主监听端口 `3090`），响应 `201` 返回与 `status` 同构的状态。**请求体可选** `{ "configText": true }`（v2.5.2）：在隧道**起来之前**的这一次调用里等随机域名并顺带生成 `DSH1:` 令牌配置，响应在状态之外多带 `configText`（结构同 `POST /manage/config/text` 的 201），`url` 也回填为等到的地址；12s 内没等到地址则不带 `configText`、`url:null`，客户端可轮询 `status` 后补一步。`endpointLabel` 可改隧道那条候选的标签（缺省「云隧道」）。v2.16.0 起搭车生成的 `configText.endpoints` 是**多路候选**（隧道在前 + 本机 LAN/虚拟网）。启动成功后落盘 `enabled:true`（下载/端口失败不落盘） |
+| `POST` | `/manage/cloudflare/stop` | 停止当前隧道并落盘 `enabled:false`，返回 `200` 与状态。**唯一豁免判据 0 的写操作**（v2.5.2）：本机面板在隧道运行时仍可停机；经边缘（带转发/`cf-*` 头）仍 403 |
 | `GET` | `/manage/cloudflare/activity` | 创建期间的阶段进度（用户侧用它轮询画进度条）：`{ stage, labelKey, labelParams?, percent }`（v2.5.2 起文案为可本地化的 `labelKey`，不再下发拼好的中文）；`create` 结束即清空 |
 
 ## iroh 隧道（实验性，第二 provider）
@@ -188,7 +188,7 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 必须由客户端**本地** dial 成 `http://127.0.0.1:<port>` 才能被现有客户端消费（客户端需带一个
 dial sidecar，见 `dsh-Chat` 的「连接 → iroh」开关）。
 
-服务端侧只负责 `serve`：`spawn <IROH_SERVE_BIN 或 dataDir/iroh-bin/iroh-serve> serve --target 127.0.0.1:<隧道专用端口> --relay-mode <ap|custom|off> [--relay-url <https://…>]`，
+服务端侧只负责 `serve`：`spawn <IROH_SERVE_BIN 或 dataDir/iroh-bin/iroh-serve[.exe]> serve --target 127.0.0.1:<隧道专用端口> --relay-mode <ap|custom|off> [--relay-url <https://…>]`，
 从 stdout 抓 `TICKET=` 行。转发目标仍是**隧道专用数据端口**（`/ws/mobile` + `/api/v1/**`，
 管理面拓扑上不存在），与 cloudflared 同一套守门。
 
@@ -203,8 +203,11 @@ dial sidecar，见 `dsh-Chat` 的「连接 → iroh」开关）。
 | `POST` | `/manage/iroh/start` | 启动 serve，`201` 返回状态。可选 `{ "ticket": true }` 等 ticket 再返回；`{ "configText": true }` 额外搭车生成 `DSH1:` 配置文本（结构同 `/manage/config/text`，并多一个 `iroh:{ticket,relayMode,relayUrl?}` 字段）。15s 内拿不到 ticket 回 `504 IROH_TICKET_TIMEOUT` |
 | `POST` | `/manage/iroh/stop` | 停止 serve，`200` 返回状态。豁免判据 0（唯一收场出口） |
 
-`errorKey` 取值：`irohErrorBinaryMissing` / `irohErrorExited` / `irohErrorTicketTimeout` /
-`irohErrorRelayRequired` / `irohErrorDisabled` / `irohErrorAlreadyRunning`，面板按 key 本地化。
+`errorKey` 取值：`irohErrorBinaryMissing` / `irohErrorDownloadFailed` / `irohErrorExited` /
+`irohErrorTicketTimeout` / `irohErrorRelayRequired` / `irohErrorDisabled` / `irohErrorAlreadyRunning`，
+面板按 key 本地化。`irohErrorBinaryMissing` 只用于**显式路径**（`IROH_SERVE_BIN` 或构造参数）缺失；
+自动下载三条镜像全失败时报 `irohErrorDownloadFailed`，`error` 里是每源原因的聚合（面板渲染成详情行）。
+默认落盘名在 Windows 是 `iroh-serve.exe`（`defaultIrohServePath()` 与下载器同源，issue IL1X2U）。
 
 判据 0 的输入变成「**任一**隧道在跑」：cloudflared 或 iroh 开着，整个管理面就关门
 （`auth.ts` 的 `tunnelActive` 闭包读两者的并集）。
@@ -226,6 +229,11 @@ dial sidecar，见 `dsh-Chat` 的「连接 → iroh」开关）。
 | `POST` | `/manage/rendezvous/enable` | `{ "enabled": boolean, "scope"?: "lan"\|"wan"\|"tun"\|"all" }`；开启时立即发布一次；之后只在隧道地址变化、桥启动与手动发布时刷新（地址不重启就不变，没有定时心跳） |
 | `POST` | `/manage/rendezvous/code` | 重新生成配置码（续期 24 小时）。房间密钥不轮换，已导入的设备不受影响 |
 | `POST` | `/manage/rendezvous/publish` | 立即发布；可选 `{ "pairingCode": "<10 位 hex>", "expiresAt": "<ISO 时间>" }` 把一次性配对码一起加密带上。失败 `503 RENDEZVOUS_PUBLISH_FAILED`，`NOT_LOGGED_IN` / `NO_ADDRESS` 等 code 在错误文案里 |
+
+**上报口径 = 用户勾选的开启状态**（2026-12-10 用户定）：载荷里只会出现 `enabled` 的通道 ——
+Cloudflare 未勾选时，即使进程里还残留上一拍的 `url` 也不上报；iroh 同理。会合登录/发布
+**不会**替用户自动拉起 Cloudflare 隧道（`ensureTunnel` 见未开启直接返回）。这条规则实现在
+`src/host/rendezvous/addresses.ts`，回归用例 `tests/rendezvous-addresses.spec.ts`。
 
 **iroh 隧道也随会合点上报**（密文载荷与 `state.json` 都有）：iroh 开启并拿到 ticket 时，
 载荷多一个 `iroh: { ticket, relayMode: "ap"\|"custom"\|"off", relayUrl? }`；

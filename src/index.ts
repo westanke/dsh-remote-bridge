@@ -36,6 +36,7 @@ import { timeoutSignal, SESSION_DIR_LOOKUP_TIMEOUT_MS } from './host/bridge/rpc.
 import { wireRelative } from './host/path-policy.ts'
 import { candidateUrlsFor, defaultDisplayName, type CandidateScope } from './host/config-text.ts'
 import { defaultRemoteHost, normalizeListenerPort, resolveListenerHost } from './host/listener-config.ts'
+import { rendezvousAddresses } from './host/rendezvous/addresses.ts'
 import { RendezvousService } from './host/rendezvous/service.ts'
 import { ApiRouter } from './host/router.ts'
 import { attachEmbeddedRoutes, RemoteApiServer } from './host/server.ts'
@@ -199,7 +200,13 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   // 它**必须先于 AuthService 创建**：管理面鉴权的判据 0 是「隧道在跑就整体关门」，
   // 而那条判据读的是这个实例的实时状态。所有请求都发生在 `remote.start()` 之后，
   // 那时实例一定已就绪；auth 里存的是闭包而不是快照，所以隧道后来启停也能跟上。
-  const tunnels = new CloudflaredTunnelManager()
+  //
+  // `enabled` 是用户的开启偏好（落数据库），与进程是否在跑是两件事：会合服务只上报
+  // 用户勾选过的通道，面板勾选框也读它；进程意外退出不会把用户的选择抹掉。
+  const tunnels = new CloudflaredTunnelManager({
+    read: () => database.getSetting('cloudflare.enabled') === 'true',
+    write: (enabled) => { database.setSetting('cloudflare.enabled', enabled ? 'true' : 'false') },
+  })
   // iroh（实验性第二条公网入口）：二进制路径可由 IROH_SERVE_BIN 覆盖，默认 dataDir/iroh-bin。
   // 设置落盘在 `dataDir/iroh-tunnel.json`；构造时就读出来，所以面板首帧就是真值。
   const iroh = new IrohTunnelManager(dataDir)
@@ -481,10 +488,37 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     throw new Error('开启远程访问超时：请稍后在手机设置里手动开启')
   }
   const ensureRendezvousTunnel = async (): Promise<void> => {
+    // 用户没勾「启用 Cloudflare 隧道」时**不替他把隧道开起来**：会合服务只负责上报
+    // 已开启的通道，不能因为登录 / 上报动作顺手把公网口子打开。
+    if (!tunnels.publicState.enabled) return
     if (tunnels.publicState.running) return
     const exe = await ensureCloudflared(cloudflaredBinDir, activity => { tunnels.reportActivity(activity) })
     const status = remote.status()
     await tunnels.startQuick(exe, status.tunnelPort ?? 0)
+  }
+  /** 桥重启后恢复「用户勾选开启」的通道；失败只记日志，不动落盘偏好。 */
+  const restoreEnabledTunnels = async (): Promise<void> => {
+    const port = remote.status().tunnelPort ?? 0
+    // 会合服务开着时由 `ensureReachable()` 负责拉起 Cloudflare（它同拍执行、也读同一个
+    // enabled 偏好），这里跳过避免两个 startQuick 撞「already running」刷假警告。
+    const cloudflareHandledByRendezvous = rendezvous.status().enabled
+    if (!cloudflareHandledByRendezvous && tunnels.publicState.enabled && !tunnels.publicState.running) {
+      try {
+        if (port <= 0) throw new Error('隧道专用端口尚未监听')
+        const exe = await ensureCloudflared(cloudflaredBinDir, activity => { tunnels.reportActivity(activity) })
+        await tunnels.startQuick(exe, port)
+      } catch (error) {
+        ctx.logger.warn(new Error(`dsh-remote-bridge: 恢复 Cloudflare 隧道失败（偏好保持开启）：${String(error)}`))
+      }
+    }
+    if (iroh.publicState.enabled && !iroh.publicState.running) {
+      try {
+        if (port <= 0) throw new Error('隧道专用端口尚未监听')
+        await iroh.start(port)
+      } catch (error) {
+        ctx.logger.warn(new Error(`dsh-remote-bridge: 恢复 iroh 隧道失败（偏好保持开启）：${String(error)}`))
+      }
+    }
   }
   const rendezvous = new RendezvousService({
     database,
@@ -496,7 +530,9 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     // 客户端一次拉取就能同时拿到地址与隧道。没开/没 ticket 时返回 null。
     readIroh: () => {
       const state = iroh.publicState
-      if (!state.running || state.ticket === null) return null
+      // 只上报用户勾选开启的通道；`running` 已隐含 `enabled`（服务端 start 要求先启用），
+      // 这里仍显式判一次，避免以后有人放宽 start 的前置条件时悄悄改变上报口径。
+      if (!state.enabled || !state.running || state.ticket === null) return null
       return {
         ticket: state.ticket,
         relayMode: state.relayMode,
@@ -505,16 +541,13 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     },
     // 远程访问没开时主 listener 只绑回环：局域网/IPv6 地址发出去也连不上，
     // 只报隧道地址（隧道转发的是独立数据端口，不受主 listener 绑定影响）。
+    // 「按开启情况提交」：只有用户勾选开启的通道才进载荷（见 addresses.ts 的规则）。
     resolveAddresses: (scope) => {
       const status = remote.status()
-      if (!status.remoteEnabled) {
-        const tunnelUrl = tunnels.publicState.url
-        return tunnelUrl === null ? [] : [tunnelUrl]
-      }
-      return candidateUrlsFor({
-        port: status.port,
-        listenerHost: status.host,
-        tunnelUrl: tunnels.publicState.url,
+      const cf = tunnels.publicState
+      return rendezvousAddresses({
+        remote: { remoteEnabled: status.remoteEnabled, port: status.port, host: status.host },
+        cloudflare: { enabled: cf.enabled, url: cf.url },
         scope,
       })
     },
@@ -564,6 +597,13 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   // 重启后会合配置仍开着：补一次「拉隧道 + 重发地址」，否则隧道不启动、
   // 发出去的还是不可达地址。失败只记在服务状态里，不影响桥启动。
   void rendezvous.ensureReachable().catch(() => {})
+  // 用户勾选「开启」的通道，桥重启后默认跟着起来（2026-12-10 用户口径：
+  // 「选择那个开启就默认要启动那个」）。放在 remote.start() 之后：隧道专用端口
+  // 此时已在监听，startQuick/iroh.start 才有转发目标。
+  //
+  // 不 await：首次可能要下载 cloudflared / iroh-serve（几十秒），apply 不能被它拖住；
+  // 失败只写日志、**不改偏好** —— 勾选框记录的是用户的选择，不是这一次启动的成败。
+  void restoreEnabledTunnels().catch(() => {})
   // 只读图片路由：WebUI 的 `<img>` 用不了带鉴权的 REST（浏览器不给 `<img>` 加请求头），
   // 所以它在 `/plugin/dsh-remote-bridge/raw` 上按「回环 + 同源 + 裸文件名 + 字节自证」服务。
   // 取图实现直接复用交接读盘那一份，目录由宿主按会话推出 —— 客户端连目录都递不进来。

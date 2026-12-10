@@ -34,6 +34,7 @@ afterEach(async () => { await cleanup.dispose() })
 class FakeTunnels {
   process: { killed: boolean } | null = null
   url: string | null = null
+  enabled = false
   activity: TunnelActivity | undefined
   /** startQuick 时先不给地址（模拟 spawn 即 resolve、stdout 稍后才有 URL）。 */
   giveUrlOnWait = true
@@ -42,7 +43,7 @@ class FakeTunnels {
   stopCalls = 0
 
   get publicState(): TunnelPublicState {
-    const state: TunnelPublicState = { channel: 'quick', url: this.url, running: this.process !== null }
+    const state: TunnelPublicState = { channel: 'quick', url: this.url, running: this.process !== null, enabled: this.enabled }
     return state
   }
 
@@ -69,10 +70,16 @@ class FakeTunnels {
     return null
   }
 
+  setEnabled(enabled: boolean): TunnelPublicState {
+    this.enabled = enabled
+    return this.publicState
+  }
+
   stop(): TunnelPublicState {
     this.stopCalls += 1
     this.process = null
     this.url = null
+    this.enabled = false
     return { ...this.publicState, channel: null, running: false, url: null }
   }
 
@@ -210,6 +217,26 @@ describe('POST /manage/cloudflare/create 一键搭车出令牌', () => {
       // 2.17.0 起不再预建设备：配对码兑换那一步才落库，池子里不会堆僵尸设备。
       const devices = harness.database.listDevices()
       expect(devices).toHaveLength(0)
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('开启/停止同步落盘「是否开启」：create 后 enabled=true，stop 后 enabled=false', async () => {
+    const harness = await startHarness(false)
+    try {
+      const created = await adminRequest(harness.port, '/manage/cloudflare/create', { method: 'POST' })
+      expect(created.status).toBe(201)
+      const state = JSON.parse(created.body) as TunnelPublicState
+      expect(state.enabled).toBe(true)
+      expect(harness.tunnels.enabled).toBe(true)
+      // 进程意外退出不该抹掉用户选择：这里只断言路由在 stop 时主动清掉。
+      const stopped = await adminRequest(harness.port, '/manage/cloudflare/stop', { method: 'POST' })
+      expect(stopped.status).toBe(200)
+      const after = JSON.parse(stopped.body) as TunnelPublicState
+      expect(after.enabled).toBe(false)
+      expect(after.running).toBe(false)
+      expect(harness.tunnels.enabled).toBe(false)
     } finally {
       await harness.close()
     }

@@ -114,17 +114,22 @@ export interface MirrorProbe {
 }
 
 /**
- * 竞速探测：并发 HEAD 每个镜像的资产地址，取响应头到达时间。
+ * 竞速探测：并发请求每个镜像的资产地址，取「最终响应头」到达时间。
  *
- * 为什么不 GET 小片段：Release 资产走 CDN，HEAD 已经能反映「连得上 + 边缘有这份文件」，
- * 又不会浪费流量。全部不可用时返回**原始顺序**（让后面的下载报出真实错误，而不是
- * 静默换源）。
+ * ## 为什么不是 HEAD（issue IL1X2U）
+ *
+ * Release 资产走 CDN，`HEAD` 与 `GET` 的语义在那里并不等价：AtomGit 实测
+ * `HEAD 200` / `GET 302`，于是 HEAD 探活把「真下载必失败」的源排到第一。
+ * 现在用 `GET Range: bytes=0-0`（只要 1 字节，最多浪费一个包）并**自己跟一次跳**，
+ * 以最终 2xx 才算可用 —— 探活结论与下载结论对齐。
+ *
+ * 全部不可用时返回**原始顺序**（让后面的下载报出真实错误，而不是静默换源）。
  */
 export async function probeMirrors(
   bases: string[],
   asset: string,
   ms = 1500,
-  head: (url: string, ms: number) => Promise<number | null> = defaultHead,
+  head: (url: string, ms: number) => Promise<number | null> = defaultProbe,
 ): Promise<MirrorProbe[]> {
   const results = await Promise.all(
     bases.map(async (base): Promise<MirrorProbe> => {
@@ -142,27 +147,84 @@ export async function probeMirrors(
   return [...alive, ...results.filter((r) => r.ms === null)]
 }
 
-/** HEAD 的默认实现：返回「到响应头」的毫秒数，4xx/5xx 视为不可用（抛错）。 */
-async function defaultHead(url: string, ms: number): Promise<number> {
+/** 重定向状态码（与 `cloudflared.ts` 的下载口径同一组）。 */
+const PROBE_REDIRECT = new Set([301, 302, 303, 307, 308])
+
+/** 探活最多跟几跳（Release 资产一般只跳一次）。 */
+const PROBE_MAX_REDIRECTS = 5
+
+/**
+ * 默认探活：`GET Range: bytes=0-0` + 跟跳，最终 2xx 才算可用；返回**整条链**的耗时。
+ *
+ * 只读响应头就收工（`req.destroy()`），Range 命中时最多读 1 字节，不会为了测速把
+ * 4.4MB 资产整个拖下来。超时是整条链的预算，避免「5 跳 × ms」把面板卡死。
+ */
+async function defaultProbe(url: string, ms: number): Promise<number> {
+  const startedAt = Date.now()
+  const deadline = Date.now() + ms
+  let current = url
+  for (let hop = 0; ; hop += 1) {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) throw new Error(`探测超时 ${ms}ms`)
+    const { status, location } = await probeHop(current, remaining)
+    if (PROBE_REDIRECT.has(status)) {
+      if (location === undefined) throw new Error(`HTTP ${status}（无 Location）`)
+      if (hop >= PROBE_MAX_REDIRECTS) throw new Error('重定向次数过多')
+      current = new URL(location, current).href
+      continue
+    }
+    if (status >= 200 && status < 300) return Date.now() - startedAt
+    throw new Error(`HTTP ${status}`)
+  }
+}
+
+/** 发一跳 `GET Range: bytes=0-0`，只读到响应头就返回。 */
+async function probeHop(url: string, ms: number): Promise<{ status: number; location?: string }> {
   const mod = url.startsWith('http:') ? await import('node:http') : await import('node:https')
-  return await new Promise<number>((resolve, reject) => {
-    const startedAt = Date.now()
-    const req = mod.request(url, { method: 'HEAD', headers: { 'User-Agent': 'dsh-remote-bridge' } }, (res) => {
-      clearTimeout(timer)
-      const status = res.statusCode ?? 0
-      res.resume()
-      if (status >= 200 && status < 400) resolve(Date.now() - startedAt)
-      else reject(new Error(`HTTP ${status}`))
-    })
-    const timer = setTimeout(() => {
+  return await new Promise((resolve, reject) => {
+    let settled = false
+    let timer: NodeJS.Timeout | undefined
+    const finish = (action: () => void): void => {
+      if (settled) return
+      settled = true
+      if (timer !== undefined) clearTimeout(timer)
+      action()
+    }
+    const req = mod.request(
+      url,
+      {
+        method: 'GET',
+        headers: {
+          'User-Agent': 'dsh-remote-bridge',
+          // 只要第一个字节：既能验证「边缘真的有这份文件」，又不会把整包拖下来。
+          Range: 'bytes=0-0',
+        },
+      },
+      (res) => {
+        const status = res.statusCode ?? 0
+        const location = res.headers.location
+        res.resume()
+        req.destroy()
+        finish(() => resolve({
+          status,
+          ...(typeof location === 'string' ? { location } : {}),
+        }))
+      },
+    )
+    timer = setTimeout(() => {
       req.destroy(new Error(`探测超时 ${ms}ms`))
     }, ms)
-    req.on('error', (cause) => {
-      clearTimeout(timer)
-      reject(cause)
-    })
+    req.on('error', (cause) => finish(() => reject(cause)))
     req.end()
   })
+}
+
+/** 默认落盘路径：必须与下载器实际写入的名字一致（Windows 上是 `iroh-serve.exe`）。 */
+export function defaultIrohServePath(
+  dataDir: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return path.join(dataDir, 'iroh-bin', irohServeBinaryName(platform))
 }
 
 /** 解析 `<asset>.sha256` 单行文本（允许 `sha256:` 前缀与文件名后缀，取第一段十六进制）。 */
@@ -181,7 +243,7 @@ export async function ensureIrohServe(
   dataDir: string,
   report?: (event: IrohServeProgress) => void,
 ): Promise<string> {
-  const target = path.join(dataDir, 'iroh-bin', irohServeBinaryName())
+  const target = defaultIrohServePath(dataDir)
   if (await isUsableFile(target)) return target
 
   const asset = irohServeAssetName()

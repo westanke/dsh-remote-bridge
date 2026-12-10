@@ -1,4 +1,21 @@
 - 日期：2026-11-28（**已发版 v2.18.1：dsh-Go 面板二维码挪到最后并排缩小、非会话入口「开启并取码」直接执行、`/remote` 空根不再拦路**；上一版 v2.18.0 是 Windows 双栈与 cloudflared 三平台下载、`/tunnel` 与设置面板的地址范围、`/remote` 不开 WebUI 开远程 + dsh-Go 面板下载二维码，v2.17.5 是帧上限失败体验与 `questions` 帧）
+- **已发版（v2.26.0，2026-12-10）· 「公网服务」卡：会合 + 两条隧道，各带「是否开启」勾选**（用户定：卡名改「公网服务」，
+  顺序 会合服务 → Cloudflare 隧道 → iroh 隧道；「选择哪个开启就默认要启动哪个」）：
+  Cloudflare 新增落盘偏好 `cloudflare.enabled`（`TunnelPublicState.enabled`，`create` 成功置 true、`stop` 置 false，
+  进程意外退出不清），面板主按钮换成受控勾选框（勾选走原 `create` 流程，取消 `stop`）；iroh 勾选先落偏好再 `start`、
+  取消先 `stop` 再落偏好（serve 在跑时管理面判据 0 会挡 `/settings`，顺序不能反），失败退回未勾选。
+  桥启动时读同一份偏好自动恢复已开启通道（CF 经 `ensureCloudflared`+`startQuick`，iroh 经 `iroh.start`；
+  会合开着时 CF 交给 `ensureReachable()` 避免撞车），失败只记日志、不改偏好。会合上报口径收进
+  `src/host/rendezvous/addresses.ts`：只上报 `enabled` 的通道，CF 未勾选时残留 `url` 也不进载荷；
+  `ensureRendezvousTunnel` 与 iroh 载荷同口径，会合登录/发布**不再**替用户自动拉起 CF 隧道。
+  测试 +7 例（`cloudflared-enabled` 3、`rendezvous-addresses` 4、隧道 create/stop enabled 断言），
+  129 文件 / **1588 用例**；**验证**：`pnpm check` 四道门通过（typecheck / test / docs:check / build）。
+- **已发版（v2.26.0，2026-12-10）· 修复 iroh 隧道 100% 启动失败（Gitee issue IL1X2U）**：三站 Release 资产 302 到
+  签名 CDN，`downloadHttps` 不跟跳导致自动下载在正常网络下也从未成功。现在跟 301/302/303/307/308
+  最多 5 跳、查询串原样保留、每跳只带 UA；探活改 `GET Range: bytes=0-0` + 自己跟跳；下载失败报
+  `irohErrorDownloadFailed` 且面板显示每源聚合详情；Windows 默认路径统一 `iroh-serve.exe`。
+  `ensureCloudflared` 同因修复。回归 +7 例（`iroh-bin-redirect` 5、`cloudflared` 跟跳 2）；
+  测试集 130 文件 / **1595 用例**；**验证**：`pnpm check` 四道门通过。
 - **v2.18.1（2026-11-28）· dsh-Go 面板排布与按钮、空根不再拦路**（AtomGit issue #5 #6 #7 #8）：
   接入面板两张下载二维码挪到**最底部**、放进一个 `row`（`style.columns:'equal'`、`gap:'S'`、`align:'center'`，
   根节点 `v: 2` 让老 App 之外的渲染器按 flex 平分而不是按 160dp 最小宽塌成一列）、`aspect: 1`，

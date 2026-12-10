@@ -1,5 +1,5 @@
 /**
- * 「外网隧道」卡：Cloudflare Quick Tunnel —— 公网连入的兜底通道。
+ * 「公网服务」卡：会合服务 + Cloudflare Quick Tunnel + iroh —— 三条出门通道。
  *
  * ## 为什么从 `remote` 里拆出来
  *
@@ -31,6 +31,9 @@ import { SettingsCard, tabDescKey, tabLabelKey } from './shell.tsx'
 export function TunnelCard(props: { open: boolean; onToggle(): void }): JSX.Element {
   const { t } = useWorkspaceI18n()
   const { tunnel, tunnelBusy, activity, roots, copyText, createTunnel, stopTunnel, configText, generateConfigForUrl, configTextBusy, managementLocked, setError } = useCards()
+  // 勾选状态 = 「用户选了开启」或「进程确实在跑」。后者兜住升级前的存量：
+  // 旧版本起的隧道没有 enabled 偏好，只看 enabled 会显示成未勾选且没有停止入口。
+  const cloudflareOn = tunnel?.running === true || tunnel?.enabled === true
 
   return <SettingsCard
     tab="tunnel"
@@ -39,7 +42,10 @@ export function TunnelCard(props: { open: boolean; onToggle(): void }): JSX.Elem
     open={props.open}
     onToggle={props.onToggle}
   >
-    {/* Cloudflare 隧道分区：公网连入的兜底通道，位于「远程访问已启用」与「选择权限」之间。 */}
+    {/* 顺序是用户定的：会合服务（总开关）→ Cloudflare 隧道 → iroh 隧道。
+        会合服务排最前，因为它决定「这些地址要不要让手机自动跟上」；两条隧道是它上报的素材。 */}
+    <RendezvousSection />
+    {/* Cloudflare 隧道分区：公网连入的兜底通道。 */}
     <div className="daw-tunnel">
       <div className="daw-tunnel-head">
         <span><strong>{t('tunnelTitle')}</strong></span>
@@ -53,17 +59,27 @@ export function TunnelCard(props: { open: boolean; onToggle(): void }): JSX.Elem
           <CopyButton text={tunnel.url} title={t('copyUrl')} copiedText={t('copied')} manualText={t('copyManual')} copyText={copyText} />
         </div>
       )}
-      {/* 停止路径绝不能被 roots.length===0 锁死：隧道运行时管理面关门、
-          status/roots 可能刷新失败为空，若停止也禁用，用户就再也无法在面板上体面关隧道。
-          仅「开启」路径需要至少一个根目录（配置要有落点）。
+      {/* 「是否开启」的勾选框：勾选即启动、取消即停止（用户口径「选择那个开启就默认要启动那个」）。
+          勾选状态读服务端落盘的 enabled，不读本地草稿 —— 中途取消安全确认时它自己弹回未勾选。
+
+          停止路径绝不能被 roots.length===0 锁死：隧道运行时管理面关门、status/roots 可能
+          刷新失败为空，若取消勾选也禁用，用户就再也无法在面板上体面关隧道。仅「开启」路径
+          需要至少一个根目录（配置要有落点）。
 
           **为什么开启必须带 thenGenConfig**：配置码只能在 `cloudflare/create` 那一次请求里
           搭车生成（服务端在拿到地址后立即 buildConfigText）。隧道一旦跑起来，管理面判据 0
           （`TUNNEL_MODE_ADMIN_DISABLED`）会把 `/manage/config/text` 一律挡成 403 —— 也就是说
-          「先开隧道、再想办法生成配置」这条路径**在服务端不存在**。
-          用户在这张卡上点「开启云隧道」，要的就是「能连上来」，而连上来必须有配置码；
-          不带这一步的旧实现，点了之后隧道在跑、码却永远拿不到，只能停掉重开。 */}
-      <button className="daw-command primary" style={{ marginTop: 10 }} disabled={tunnelBusy || (tunnel?.running !== true && roots.length === 0)} onClick={() => { if (tunnel?.running === true) void stopTunnel(); else void createTunnel({ thenGenConfig: true }) }}>{tunnel?.running === true ? t('tunnelStop') : t('tunnelCreate')}</button>
+          「先开隧道、再想办法生成配置」这条路径**在服务端不存在**。 */}
+      <label className="daw-check" style={{ marginTop: 10 }}>
+        <input
+          type="checkbox"
+          checked={cloudflareOn}
+          disabled={tunnelBusy || (!cloudflareOn && roots.length === 0)}
+          onChange={event => { if (event.target.checked) void createTunnel({ thenGenConfig: true }); else void stopTunnel() }}
+        />
+        {t('tunnelEnable')}
+      </label>
+      <div className="daw-list-meta">{t('tunnelEnableDesc')}</div>
       {activity !== undefined && (
         <div className="daw-tunnel-progress" style={{ marginTop: 10 }}>
           <div className="daw-progress-track">
@@ -102,6 +118,5 @@ export function TunnelCard(props: { open: boolean; onToggle(): void }): JSX.Elem
         同一份 `configText` 经 context 下发，两处都是同一个值。 */}
     {configText !== undefined && <ConfigTextPanel result={configText} />}
     <IrohSection />
-    <RendezvousSection />
   </SettingsCard>
 }

@@ -424,14 +424,17 @@ export function AdminPanel(props: {
     }
   }, [props.api, notify])
 
-  const startIroh = useCallback(async (): Promise<void> => {
+  const startIroh = useCallback(async (): Promise<boolean> => {
     setIrohBusy(true)
     setError(undefined)
     setConfigText(undefined)
     try {
       const state = await props.api.irohStart(true)
       setIroh(state)
-      if (state.errorKey !== undefined || state.error !== undefined) throw new Error(t(state.errorKey ?? 'listenerFailed'))
+      // 优先用服务端聚合详情（含每条源的真实失败原因），模板只在没有详情时兜底。
+      if (state.errorKey !== undefined || state.error !== undefined) {
+        throw new Error(state.error ?? t(state.errorKey ?? 'listenerFailed', state.errorParams ?? {}))
+      }
       if (state.configText !== undefined) {
         setConfigText(state.configText)
         notify('tunnelConfigAuto')
@@ -439,8 +442,10 @@ export function AdminPanel(props: {
         notify('irohStarted')
       }
       await refresh()
+      return true
     } catch (cause) {
       setError(cause)
+      return false
     } finally {
       setIrohBusy(false)
     }

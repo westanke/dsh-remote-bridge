@@ -29,7 +29,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { ensureIrohServe } from './iroh-bin.ts'
+import { defaultIrohServePath, ensureIrohServe } from './iroh-bin.ts'
 
 /** relay 走哪：n0 亚太公共 relay / 自建 / 不用 relay（仅同网段直连可行）。 */
 export type IrohRelayMode = 'ap' | 'custom' | 'off'
@@ -65,6 +65,8 @@ export interface IrohTunnelState {
 
 export type IrohErrorKey =
   | 'irohErrorBinaryMissing'
+  /** 自动下载失败：三条镜像都没取到可用文件（详情在 `error` 聚合里）。 */
+  | 'irohErrorDownloadFailed'
   | 'irohErrorExited'
   | 'irohErrorTicketTimeout'
   | 'irohErrorRelayRequired'
@@ -180,7 +182,9 @@ export class IrohTunnelManager {
     this.dataDir = dataDir
     const envBin = process.env.IROH_SERVE_BIN?.trim()
     this.explicitBin = binPath !== undefined || (envBin !== undefined && envBin !== '')
-    this.binPath = binPath ?? (envBin !== undefined && envBin !== '' ? envBin : path.join(dataDir, 'iroh-bin', 'iroh-serve'))
+    // 默认路径必须与下载器落盘名同源：Windows 上落盘是 `iroh-serve.exe`，
+    // 写死 `iroh-serve` 会让面板文案指向一个下载器永远不会写的文件名（issue IL1X2U）。
+    this.binPath = binPath ?? (envBin !== undefined && envBin !== '' ? envBin : defaultIrohServePath(dataDir))
   }
 
   get settings(): IrohSettings {
@@ -272,8 +276,9 @@ export class IrohTunnelManager {
         binary = await ensureIrohServe(this.dataDir)
       } catch (cause) {
         const message = cause instanceof Error ? cause.message : String(cause)
-        this.setError('irohErrorBinaryMissing', message, { path: this.binPath })
-        throw new Error('iroh-serve binary not found')
+        // 下载失败 ≠ 本地不存在：面板模板走「下载失败」，聚合的每源原因放 `error` 详情行。
+        this.setError('irohErrorDownloadFailed', message, { path: this.binPath })
+        throw new Error(message)
       }
     }
     this.errorText = undefined

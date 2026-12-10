@@ -1,5 +1,5 @@
 /**
- * iroh 隧道分区（实验性第二 provider），嵌在「外网隧道」卡里。
+ * iroh 隧道分区（实验性第二 provider），嵌在「公网服务」卡里。
  *
  * ## 为什么不是第 6 张卡
  *
@@ -40,17 +40,40 @@ export function IrohSection(): JSX.Element {
   if (iroh === undefined) return <></>
   const running = iroh.running === true
   const customInvalid = relayMode === 'custom' && !/^https:\/\/\S+$/i.test(relayUrl.trim())
+  // 勾选即启动、取消即停止（用户口径「选择那个开启就默认要启动那个」）。停止必须先于
+  // 保存：serve 在跑时管理面被判据 0 关门，直接 POST /settings 会被 403。
+  const toggleEnabled = async (next: boolean): Promise<void> => {
+    setEnabled(next)
+    if (next) {
+      const saved = await saveIrohSettings({ enabled: true })
+      if (!saved) { setEnabled(false); return }
+      // 存量场景：serve 已经在跑但没有 enabled 偏好，只补偏好、不再 start
+      // （start 会回 already running，把勾选又弹回去）。
+      if (!running && !await startIroh()) {
+        setEnabled(false)
+        await saveIrohSettings({ enabled: false })
+      }
+    } else {
+      if (running) await stopIroh()
+      if (!await saveIrohSettings({ enabled: false })) setEnabled(true)
+    }
+  }
 
   return <div className="daw-tunnel" style={{ marginTop: 18 }}>
     <div className="daw-tunnel-head">
       <span><strong>{t('irohTitle')}</strong></span>
       <span className={`daw-pill${running ? ' on' : ''}`}>{running ? t('irohRunning') : t('irohStopped')}</span>
     </div>
-    {iroh.errorKey !== undefined && <div className="daw-warning" role="alert">{t(iroh.errorKey, iroh.errorParams ?? {})}</div>}
+    {iroh.errorKey !== undefined && <div className="daw-warning" role="alert">
+      {t(iroh.errorKey, iroh.errorParams ?? {})}
+      {/* 服务端聚合了「每条源分别怎么失败」，模板只能给一句人话 —— 详情必须留下来，
+          否则面板会把「三条源都 302」吞成一句「本地不存在」（issue IL1X2U）。 */}
+      {iroh.errorKey === 'irohErrorDownloadFailed' && iroh.error !== undefined && <div style={{ marginTop: 6, whiteSpace: 'pre-wrap', opacity: 0.85 }}>{iroh.error}</div>}
+    </div>}
     {iroh.errorKey === undefined && iroh.error !== undefined && <div className="daw-warning" role="alert">{iroh.error}</div>}
 
     <label className="daw-check" style={{ marginTop: 8 }}>
-      <input type="checkbox" checked={enabled} disabled={irohBusy} onChange={event => setEnabled(event.target.checked)} />
+      <input type="checkbox" checked={enabled} disabled={irohBusy || customInvalid} onChange={event => { void toggleEnabled(event.target.checked) }} />
       {t('irohEnable')}
     </label>
     <div className="daw-list-meta">{t('irohEnableDesc')}</div>

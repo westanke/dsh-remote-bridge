@@ -1,6 +1,44 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## v2.26.0 · 「公网服务」卡：会合 + 两条隧道，各带开启勾选
+
+**为什么**：「外网隧道」这个名字只说了 Cloudflare，卡里却住着会合服务与 iroh；用户要的是
+「出门怎么连上我」这一件事的入口，不是某一条隧道。2026-12-10 用户定：卡片改名「公网服务」，
+分区顺序固定为 会合服务 → Cloudflare 隧道 → iroh 隧道，两条隧道各加一个「是否开启」勾选。
+
+- **勾选即启停**（用户口径「选择那个开启就默认要启动那个」）：Cloudflare 勾选 → 走原
+  `create` 流程（下载/启动/搭车出配置），取消 → `stop`；iroh 勾选 → 先落 `enabled:true`
+  再 `start`，取消 → 先 `stop` 再落 `enabled:false`（serve 在跑时管理面判据 0 会把
+  `/settings` 挡 403，顺序不能反）。启动失败会把本地草稿与落盘偏好一起退回未勾选。
+- **Cloudflare 的开启偏好落盘**（`settings` 表 `cloudflare.enabled`，经
+  `TunnelPublicState.enabled` 下发）：`create` 成功才置 true，下载/端口失败不落盘；
+  `stop` 置 false。进程意外退出不清偏好 —— 勾选框记住的是用户的选择，不是进程状态。
+- **重启后默认起来**：桥启动时读同一份偏好，`enabled` 的通道自动恢复（Cloudflare 经
+  `ensureCloudflared` + `startQuick`，iroh 经 `iroh.start`）；失败只记日志、不改偏好。
+  会合服务开着时 Cloudflare 交给 `ensureReachable()`，避免两个 `startQuick` 撞车。
+- **会合服务「按开启情况提交」**：新 `src/host/rendezvous/addresses.ts` 统一口径。载荷只含
+  `enabled` 的通道：Cloudflare 未勾选时即使残留 `url` 也不上报；iroh 未开启（或没 ticket）
+  整个字段缺省。会合登录/发布**不再替用户自动拉起** Cloudflare 隧道（`ensureTunnel` 见未开启
+  直接返回）——这是行为变更：以前登录会合会默认把隧道开起来。
+- **回归**：`tests/rendezvous-addresses.spec.ts`（4 例：未开启不上报、开启排第一、双关返回空、
+  只开隧道时单条）；`tests/cloudflared-enabled.spec.ts`（3 例：无存储默认关、落盘往返、
+  `stop()` 不改偏好）；`tests/tunnel-create-config.spec.ts` 增「create→enabled=true /
+  stop→enabled=false」。
+- **文案/文档**：`tunnelTab` 中英改名「公网服务 / Public services」，新增
+  `tunnelEnable` / `tunnelEnableDesc`；README、STRUCTURE、API.md 同步。
+
+- **修复 iroh 隧道 100% 启动失败（Gitee issue IL1X2U）**：`downloadHttps` 不跟重定向，
+  而三站 Release 资产本来就 302 到签名 CDN（`release-assets.githubusercontent.com` /
+  `attach_files/.../download` / `file-cdn.gitcode.com`），于是三条源全部「HTTP 302」判失败，
+  面板还把原因吞成「iroh-serve 不存在」。现在：`downloadHttps` 跟 301/302/303/307/308 最多 5 跳、
+  `Location` 查询串原样保留、每跳只带 `User-Agent`（不重放 Cookie/Authorization）；
+  `probeMirrors` 改用 `GET Range: bytes=0-0` 并自己跟跳（HEAD 在 CDN 上会给出相反结论）；
+  自动下载失败改报 `irohErrorDownloadFailed`，面板把每源聚合原因渲染成详情行；
+  Windows 默认落盘路径统一走 `defaultIrohServePath()`（`iroh-serve.exe`）。`ensureCloudflared`
+  与 iroh-serve 共用同一下载器，GitHub Release 直链一并修好。回归 +7 例：
+  `tests/iroh-bin-redirect.spec.ts`（5）+ `tests/cloudflared.spec.ts` 跟跳/上限 2 例。
+
 ## v2.25.0 · `/tunnel` 并进 `/remote`（功能后缀）
 
 **为什么**：`/` 命令面在变宽 —— `/tunnel` 与 `/remote` 明明是同一件事的两截（一个开后门、

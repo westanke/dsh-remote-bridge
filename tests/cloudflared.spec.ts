@@ -153,6 +153,51 @@ describe('ensureCloudflared download chain', () => {
     }
   })
 
+  it('follows the 302 chain Release assets use, preserving the signed query string', async () => {
+    // issue IL1X2U：GitHub/Gitee/AtomGit 的 Release 资产都 302 到签名 CDN，
+    // 不跟跳时 cloudflared 与 iroh-serve 自动下载在正常网络下也必然失败。
+    const server = createServer((req, res) => {
+      const url = req.url ?? '/'
+      if (url === '/cloudflared-linux-amd64') {
+        res.writeHead(302, { Location: '/cdn/cloudflared-linux-amd64?sig=xyz' })
+        res.end()
+        return
+      }
+      if (url === '/cdn/cloudflared-linux-amd64?sig=xyz') {
+        res.writeHead(200, { 'Content-Length': '5' })
+        res.end('bytes')
+        return
+      }
+      res.writeHead(404)
+      res.end()
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const addr = server.address() as { port: number }
+    try {
+      const res = await downloadHttps(`http://127.0.0.1:${addr.port}/cloudflared-linux-amd64`, 1000)
+      expect(res.ok).toBe(true)
+      expect(res.status).toBe(200)
+      expect(res.body.toString()).toBe('bytes')
+    } finally {
+      server.close()
+    }
+  })
+
+  it('stops at the redirect limit instead of looping forever', async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(302, { Location: '/loop' })
+      res.end()
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const addr = server.address() as { port: number }
+    try {
+      const err = await downloadHttps(`http://127.0.0.1:${addr.port}/loop`, 1000).catch((e) => e)
+      expect((err as Error).message).toContain('重定向次数过多')
+    } finally {
+      server.close()
+    }
+  })
+
   it('reports non-ok HTTP status without hanging', async () => {
     const server = createServer((_req, res) => {
       res.writeHead(404)

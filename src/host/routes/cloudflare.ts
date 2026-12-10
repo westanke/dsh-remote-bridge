@@ -60,7 +60,9 @@ export async function manageCloudflare(ctx: RouteCtx): Promise<boolean> {
   }
 
   if (options.tunnels !== undefined && method === 'POST' && pathname === '/manage/cloudflare/stop') {
-    const state = options.tunnels.stop()
+    options.tunnels.stop()
+    // 停止也清掉「开启」偏好：会合服务下一拍就不会再上报这条已经失效的通道。
+    const state = options.tunnels.setEnabled(false)
     options.database.audit('admin', 'loopback-admin', 'cloudflare.stop', undefined, undefined, {}, requestId)
     sendJson(res, 200, state)
     return true
@@ -229,7 +231,10 @@ export async function createTunnel(options: RouterOptions,
     if (tunnelPort <= 0) {
       throw new ApiError(503, 'TUNNEL_PORT_UNAVAILABLE', 'The tunnel data port is not listening yet. Retry in a moment.')
     }
-    const state = await options.tunnels!.startQuick(exe, tunnelPort)
+    await options.tunnels!.startQuick(exe, tunnelPort)
+    // 起得来才算「用户选择了开启」：落盘偏好供会合服务与下次面板首帧读取。
+    // 放在 startQuick 之后而不是请求入口，下载/端口失败时不会留下一个假勾选。
+    const state = options.tunnels!.setEnabled(true)
 
     // 一键「开隧道并出令牌」（2.5.2）：这次请求发生在隧道**起来之前**，管理面尚未被
     // 判据 0 关门。若调用方请求了 configText，就在这里等随机域名出来并直接带出令牌

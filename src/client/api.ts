@@ -145,6 +145,8 @@ export interface CloudflareTunnelState {
   /** 对外地址（`https://` 前缀原文），null = 未就绪。 */
   url: string | null
   running: boolean
+  /** 用户是否选择开启（落盘偏好）；勾选框读它，会合服务只上报开启的通道。 */
+  enabled: boolean
   /** 兜底英文短消息（已脱敏，不含 URL/绝对路径）；渲染时 errorKey 优先。 */
   error?: string
   errorKey?: TunnelErrorKey
@@ -160,6 +162,7 @@ export interface CloudflareTunnelState {
 /** iroh 隧道（实验性第二 provider）的错误键；面板按 key 本地化，不读英文短消息。 */
 export type IrohErrorKey =
   | 'irohErrorBinaryMissing'
+  | 'irohErrorDownloadFailed'
   | 'irohErrorExited'
   | 'irohErrorTicketTimeout'
   | 'irohErrorRelayRequired'
