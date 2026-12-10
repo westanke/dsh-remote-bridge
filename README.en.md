@@ -23,7 +23,7 @@
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
 </p>
 
-`dsh-remote-bridge` is the remote-access bridge plugin for DeepSeek Harness (DSH). It translates DSH's private remote protocol into **two device protocol surfaces**: the bidirectional `/ws/mobile` frames (every new capability lands only here, since v2.8) and the versioned REST `/api/v1` (legacy: frozen, shrink-only, being retired) so dsh-Chat ([GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)), among other trusted clients, can keep using the same chat, workspace, and file capabilities while away from the machine. On the desktop it provides a **Phone settings** section inside your DSH settings, rendering collapsible cards inline: three in the main list (Remote / Public tunnel / Devices) plus a collapsed-by-default **Advanced settings** group holding Roots — every card folds on its own and several may stay open at once.
+`dsh-remote-bridge` is the remote-access bridge plugin for DeepSeek Harness (DSH). It translates DSH's private remote protocol into **two device protocol surfaces**: the bidirectional `/ws/mobile` frames (every new capability lands only here, since v2.8) and the versioned REST `/api/v1` (legacy: frozen, shrink-only, being retired) so dsh-Chat ([GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)), among other trusted clients, can keep using the same chat, workspace, and file capabilities while away from the machine. On the desktop it provides a **Phone settings** section inside your DSH settings, rendering collapsible cards inline: three in the main list (Remote / Public services / Devices) plus a collapsed-by-default **Advanced settings** group holding Roots — every card folds on its own and several may stay open at once.
 
 **Who it is for**: people who use DSH as their main tool but do not want to be tied to the desk. Remote access is **off by default** — until you enable it, the plugin listens on loopback only, so installing it never exposes the machine to the LAN by itself.
 
@@ -146,7 +146,7 @@ The entry lives in DSH settings under the title **Phone settings**. It renders t
 | --- | --- |
 | Roots (Advanced) | Add or remove authorized directories and set display labels. The current DSH workspace is registered automatically as a **default root** — it cannot be removed, but it stays fully accessible |
 | Remote | Set bind IP/port, pick an address range (LAN / WAN+private net / tunnel+IPv6 / everything), enable remote access, and create pairing codes — the addresses appear right under the code |
-| Public tunnel | Create a Cloudflare Quick tunnel; hosts the **Gitee rendezvous** login, repository and publish status (see the next section) |
+| Public services | Top to bottom: **Gitee rendezvous**, **Cloudflare Quick tunnel**, **iroh tunnel**. Rendezvous keeps the phone following the address; each tunnel has its own **enable** checkbox and starts as soon as it is checked; rendezvous reports only the channels you enabled (see the next section) |
 | Devices | Inspect and revoke device scopes and per-root grants; the dsh-Chat Gitee / GitHub download QR codes sit at the bottom |
 
 The sidebar gear button was **removed**: having the entry in both the sidebar and the settings page gave one thing two starting points. The in-conversation **Files** tab is gone too, so the desktop now has exactly one entry point.
@@ -174,14 +174,14 @@ once connected, the session drawer's **Switch host** opens the same list to move
 Both machines have to run 2.27.0 to appear in that directory; when only one is upgraded the other still
 comes from the legacy `state.json` path and the client de-duplicates it.
 
-**How to set it up** (desktop **Phone settings** → **Public tunnel** card, bottom)
+**How to set it up** (desktop **Phone settings** → **Public services** card, top)
 
 1. Sign in to Gitee, either way:
    - **OAuth app**: fill `client_id` / `client_secret` in the panel and register the callback
      `http://<bridge host>:<port>/manage/rendezvous/oauth/callback` (Gitee → Settings → Third-party apps);
    - **Access token**: paste a personal token with the `projects` scope.
 2. The repository defaults to `dsh-rendezvous` and is **forced private** (the file carries the auto-pair key and LAN addresses); the bridge creates it, nothing manual.
-3. Turn the rendezvous switch on. The bridge makes sure the tunnel is running (on by default), then publishes; the card shows **published / last publish time / repository path**.
+3. Tick **Enable Cloudflare tunnel** in the Cloudflare block (it starts as soon as it is ticked) and turn on **Keep publishing** for rendezvous; rendezvous reports only the channels you enabled and will **not** start a tunnel for you. The card shows **published / last publish time / repository path**.
 4. In the app connect page choose **Fetch address with Gitee account** and sign in to the same account; devices already paired do not need a code again.
 
 Credentials live in the host OS keychain, not in plaintext config; signing out clears the local credentials and the published file's readability. To invalidate old addresses, sign out and publish again — the old repository file only contains expired ciphertext.
