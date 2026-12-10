@@ -1,7 +1,7 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
-## 未发布 · `/tunnel` 并进 `/remote`（功能后缀）
+## v2.25.0 · `/tunnel` 并进 `/remote`（功能后缀）
 
 **为什么**：`/` 命令面在变宽 —— `/tunnel` 与 `/remote` 明明是同一件事的两截（一个开后门、
 一个开隧道），用户记的是「怎么让别人连上我」，不是命令名。2026-12-10 用户定：`/` 命令不再增加，
@@ -16,7 +16,7 @@
 - 工具 `open_tunnel_config` / `open_remote_access` **不动**：IM 插件的斜杠命令表是封闭的，
   IM 里只有工具能到。
 
-## 未发布 · iroh 隧道信息随会合点下发
+## v2.25.0 · iroh 隧道信息随会合点下发
 
 - `RendezvousPayload` 与私有仓库的 `state.json` 都多了可选的 `iroh: { ticket, relayMode, relayUrl? }`：
   iroh 开好并拿到 ticket 时随地址一起上报，客户端一次拉取就同时拿到「地址」和「隧道」。
@@ -25,7 +25,7 @@
 - ticket 异步就绪：`RendezvousService` 订阅 `iroh.onStatus`，拿到 ticket 后补发一次。
 - `readIroh` 是注入项，测试里可返回 null 覆盖「没开隧道」的分支。
 
-## 未发布 · iroh 隧道端点（`iroh-serve`）自带 + 三站分发
+## v2.25.0 · iroh 隧道端点（`iroh-serve`）自带 + 三站分发
 
 **为什么**：iroh 隧道此前要用户自己搞一个 iroh 端点程序，桥内侧只认 `IROH_SERVE_BIN`
 指向的现成文件 —— 装不上、也不知道该装哪个平台的哪个版本。

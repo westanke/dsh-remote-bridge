@@ -158,6 +158,7 @@ A Quick tunnel gets a new hostname every restart, and IPv6 / LAN prefixes drift 
 **What it does**
 
 - Bridge side: collects loopback, LAN, public IPv6 and tunnel addresses for the range you pick, encrypts them together with the `DSH1:` config, and republishes on address changes (event-driven, with coalescing).
+- **The iroh tunnel rides along** (since 2.25.0): when the switch is on and a ticket exists, `iroh: { ticket, relayMode, relayUrl? }` is published in the same file — one pull gives the phone both "where I am" and "how to hole-punch to me", so no long config has to be copied by hand.
 - Phone side: in the connect page tap **Fetch address with Gitee account** → sign in to the same account → pull, decrypt, and try each address by measured latency; the first connection pairs with the auto-pair key stored in the repository, and reconnects silently refresh the address first.
 - The store only ever sees ciphertext: the room key (`roomKey`) never leaves the bridge and the phone.
 
@@ -185,12 +186,39 @@ When the active model cannot see images (a text-only model), this plugin saves t
 
 > If you previously installed `dsh-image-paths`, **disable** that row: both plugins attach their gallery to the same seat, so one picture would be drawn twice. This plugin already carries the capability.
 
+### iroh tunnel: the second connection path (experimental)
+
+When no public entry point works (Cloudflare tunnel, IPv6, port forwarding), there is one more path:
+**the bridge and the phone each run an iroh endpoint and hole-punch over QUIC**. Direct connections are
+used when possible (RTT 4–6 ms on the same LAN in our tests); otherwise traffic falls back to a relay,
+which forwards encrypted bytes and cannot read them.
+
+**What it solves**: carrier-grade NAT with no public IPv6. Port forwarding is impossible and a Cloudflare
+tunnel needs a public domain; iroh only needs both sides to be able to dial out.
+
+**How to turn it on**
+
+1. Desktop **Phone settings → iroh tunnel** (off by default). The bridge ensures `iroh-serve` is present
+   (downloads and verifies it per platform from the Release assets when missing), then starts the endpoint
+   and stores the ticket.
+2. On the phone, enable the same switch under **Settings → iroh tunnel**. No extra configuration: the ticket
+   arrives with the rendezvous payload (2.25.0+), so connecting builds the tunnel inside the app and uses
+   `127.0.0.1:<port>` as the bridge address — the WS/REST protocol itself is unchanged.
+3. If the tunnel cannot start (no ticket, missing library, dial failure) the app **falls back** to the
+   address table, so this can never make the bridge unreachable; when the connected address shown in
+   settings is `127.0.0.1:<port>`, traffic is going through the tunnel.
+
+**Relays**: the default is n0's public relay (`relayMode: ap`, Asia-Pacific preferred, mostly overseas).
+You can switch to a self-hosted relay (must be `https://`) or disable relaying entirely (direct only —
+same LAN or dual public IPv6). There is no public relay inside mainland China, so cross-network latency
+depends on the relay location; that is the main variable in the experimental phase.
+
 ### Clients and stable client API
 
 Two client repositories are listed side by side; both talk to the same bridge:
 
 - **[dsh-companion](https://github.com/westanke/dsh-companion) ([Gitee](https://gitee.com/westanke/dsh-companion))** — the Android client, a fork of the upstream [dsh-android-app](https://github.com/Hakunm/dsh-android-app). **No longer maintained or updated**; kept for historical reference only.
-- **[dsh-Chat](https://github.com/westanke/dsh-Chat) ([Gitee](https://gitee.com/westanke/dsh-Chat))** — Flutter (`app/`, Android 1.0.36 released, with the iOS channel and the HarmonyOS Flutter-OH host) plus the frozen legacy HarmonyOS ArkTS build (`harmony/`). It targets bridge ≥ 2.10.0 (protocol v3, `dsh-mobile-v1` subprotocol).
+- **[dsh-Chat](https://github.com/westanke/dsh-Chat) ([Gitee](https://gitee.com/westanke/dsh-Chat))** — Flutter (`app/`, Android 1.0.56 released, with the iOS channel and the HarmonyOS Flutter-OH host) plus the frozen legacy HarmonyOS ArkTS build (`harmony/`). It targets bridge ≥ 2.10.0 (protocol v3, `dsh-mobile-v1` subprotocol).
 
 **There is also an "Access" panel inside dsh-Go (v2.15.0 onwards)**. dsh-Go has a native plugin
 protocol: a plugin declares entries in its `package.json` under `dshGo` and registers view functions
@@ -266,8 +294,18 @@ no trip back to the desktop UI.
 
 `lan` / `wan` return that class of address only (no tunnel, same meaning as the `/tunnel` arguments),
 `all` is the default (unchanged from 2.17.x), and `off` closes remote access (back to loopback only).
-`tun` is deliberately not accepted — use `/tunnel` when you want a public tunnel; `/remote` never starts
-cloudflared, because getting a LAN code should not depend on whether cloudflared can be downloaded (issue #1).
+Since 2.25.0 `/tunnel` folded into this command behind **feature suffixes**, so the command surface
+does not grow:
+
+| Usage | Meaning |
+| --- | --- |
+| `/remote tunnel [lan\|wan\|tun\|all]` | Former `/tunnel`: opens the Cloudflare tunnel and returns the `addresses#code` line (single-flight, same range trimming) |
+| `/remote iroh` | **Read-only**: switch state, whether the endpoint is running, relay mode, first line of the ticket; if it is not running it points back at the WebUI switch |
+
+A bare `tun` is still rejected (write `/remote tunnel tun`) instead of silently meaning `all`; `iroh`
+deliberately has no `start` / `stop` verbs, because those are local preference and audit semantics that
+should not be flipped from a chat window. `/remote` never starts cloudflared, because getting a LAN code
+should not depend on whether cloudflared can be downloaded (issue #1).
 In an IM window the agent can call the `open_remote_access` tool (`{action, scope}`) and replies with the
 same "addresses + code" pair, credential first so it can be forwarded verbatim.
 
@@ -632,7 +670,7 @@ inside the zero-change set, and 4 slots retained with 0 removed.
 
 ## Project
 
-- Version: `v2.24.1`
+- Version: `v2.25.0`
 - **v2.9.0 makes teammates (sub-sessions) readable**: the phone's team panel could list members and
   sub-sessions but could not open a single one, because `sessions.list` filters out every row with
   `origin === 'subagent'` (the bridge's own `dsh-0.2-bridge.ts:2327`, with a comment explaining that
@@ -701,4 +739,4 @@ inside the zero-change set, and 4 slots retained with 0 removed.
 - npm: [`dsh-remote-bridge`](https://www.npmjs.com/package/dsh-remote-bridge) ([mainland-China mirror](https://registry.npmmirror.com/dsh-remote-bridge))
 - License: [GNU Affero General Public License v3.0](./LICENSE)
 - Android client: dsh-companion ([GitHub](https://github.com/westanke/dsh-companion) · [Gitee](https://gitee.com/westanke/dsh-companion)), a fork of the upstream [dsh-android-app](https://github.com/Hakunm/dsh-android-app); **no longer maintained or updated**, kept for historical reference only
-- Primary client repository: dsh-Chat ([GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)), containing a Flutter build (Android 1.0.36, iOS channel and HarmonyOS Flutter-OH host included) and the frozen legacy HarmonyOS ArkTS build
+- Primary client repository: dsh-Chat ([GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)), containing a Flutter build (Android 1.0.56, iOS channel and HarmonyOS Flutter-OH host included) and the frozen legacy HarmonyOS ArkTS build

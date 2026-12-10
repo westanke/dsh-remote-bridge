@@ -151,6 +151,8 @@ Quick 隧道的域名每次重启都会变，IPv6 / 局域网前缀也会漂。�
 **它做什么**
 
 - 桥侧：把回环、局域网、外网 IPv6、隧道地址按你选的地址范围汇总，连同 `DSH1:` 配置文本加密发布；地址变化时事件驱动补发。
+- **iroh 隧道也在这份文件里**（2.25.0 起）：开关打开且拿到 ticket 时，`iroh: { ticket, relayMode, relayUrl? }`
+  跟地址同一次下发 —— 手机端一次拉取就同时拿到「怎么找到我」和「怎么打洞连我」，不用再手抄长配置。
 - 手机侧：连接页点「用 Gitee 账号自动获取地址」→ 登录同一账号 → 自动拉取、解密、按延迟逐条尝试，首次连接用仓库里的自动配对密钥完成配对；之后断线重连也会先静默刷新一次地址。
 - 存储端只看到密文：房间密钥（`roomKey`）只在桥与手机之间，Gitee 上拿到的文件没有它解不开。
 
@@ -178,12 +180,39 @@ Quick 隧道的域名每次重启都会变，IPv6 / 局域网前缀也会漂。�
 
 > 如果你此前装过 [dsh-image-paths](https://github.com/lunar-tear/dsh-plugins)，请把它那一行**停用**：两个插件的图集会挂在同一个位置，同一张图会被画两遍。本插件已自带这套能力。
 
+### iroh 隧道：第二条连接路径（实验性）
+
+公网入口（Cloudflare 隧道 / IPv6 / 端口映射）都不通时，还有一条端到端的路：
+**桥和手机各自跑一个 iroh 端点，直接 QUIC 打洞**。能直连就走直连（同网段实测 RTT 4–6 ms），
+打不通再经中继 —— 中继只转发加密流量，看不到内容。
+
+**它解决什么**：运营商 CGNAT + 没有公网 IPv6 的场合。此时端口映射做不了、Cloudflare 隧道要
+一个公网域名，而 iroh 只需要双方都能主动往外出网。
+
+**怎么开**
+
+1. 桌面「手机设置 → iroh 隧道」打开开关（默认关）。桥会先确保 `iroh-serve` 就位
+   （缺失时按平台自动从 Release 下载校验，见 `docs/project/CHANGELOG-DEV.md`），
+   然后起端点并打印/保存 ticket。
+2. 手机端在「设置 → iroh 隧道」打开开关。**不需要任何额外配置**：主机记录里的 ticket 由会合服务
+   随地址一起下发（2.25.0 起），开启后连接时会先在 App 内建隧道，把本地 `127.0.0.1:<port>`
+   当作桥地址用 —— 之后所有 WS/REST 请求都走这条隧道，协议层一个字没改。
+3. 隧道起不来（没 ticket / 库缺失 / 建连失败）时**自动回落**原地址表，不会因此连不上桥；
+   设置页「已连接」地址落在 `127.0.0.1:<port>` 就说明当前走的是隧道。
+
+**中继**：默认用 n0 的公共中继（`relayMode: ap`，亚太节点优先，海外为主）。可改成
+「自建中继」——必须是 `https://` 地址；或「关闭中继」只走直连（同网段/双公网 IPv6 才用）。
+国内没有公共中继节点，跨网段时延取决于中继位置，这是当前实验阶段最大的体验变量。
+
+**适合谁**：只有 4G/5G 移动网络、没有公网 IP、也不想为隧道配域名的场景。
+不适合大文件长期传输（iroh 的吞吐受打洞质量影响），也不替代 Cloudflare 隧道那种「浏览器可直开」的入口。
+
 ### 连接客户端（Android / HarmonyOS / 其他）
 
 桥同时配套两个客户端仓，二者连的是同一套接口：
 
 - **[dsh-companion](https://github.com/westanke/dsh-companion)（[Gitee](https://gitee.com/westanke/dsh-companion)）** —— Android 客户端，上游 [dsh-android-app](https://github.com/Hakunm/dsh-android-app) 的 fork。**已停止维护更新**，仅作历史参考。
-- **[dsh-Chat](https://github.com/westanke/dsh-Chat)（[Gitee](https://gitee.com/westanke/dsh-Chat)）** —— Flutter 版（`app/`，Android 已发版 1.0.36，含 iOS 通道与 HarmonyOS Flutter-OH 宿主）与已冻结的旧 HarmonyOS ArkTS 版（`harmony/`）。协议基线要求桥 ≥ 2.10.0（协议 v3，子协议 `dsh-mobile-v1`）。
+- **[dsh-Chat](https://github.com/westanke/dsh-Chat)（[Gitee](https://gitee.com/westanke/dsh-Chat)）** —— Flutter 版（`app/`，Android 已发版 1.0.56，含 iOS 通道与 HarmonyOS Flutter-OH 宿主）与已冻结的旧 HarmonyOS ArkTS 版（`harmony/`）。协议基线要求桥 ≥ 2.10.0（协议 v3，子协议 `dsh-mobile-v1`）。
 
 **另外：dsh-Go 里也有一块「接入」面板（v2.15.0 起）**。dsh-Go 有一套原生插件协议 —— 插件
 在 `package.json` 的 `dshGo` 里声明条目、在宿主进程内注册视图函数，App 直接画。我们用它放一个
@@ -308,7 +337,15 @@ http://192.168.1.126:3090,http://100.64.250.1:3090#48291-30675
 客户端下载：dsh-Chat GitHub https://github.com/westanke/dsh-Chat/releases · Gitee https://gitee.com/westanke/dsh-Chat/releases
 ```
 
-`tun` 不在这个命令里 —— 要公网隧道请用 `/tunnel`。`/remote` **不启动 cloudflared**：
+2.25.0 起 `/tunnel` 并进这里，用**功能后缀**区分 —— 命令面不再变宽：
+
+| 用法 | 意思 |
+| --- | --- |
+| `/remote tunnel [lan\|wan\|tun\|all]` | 原 `/tunnel`：开 Cloudflare 隧道并回「地址#配对码」短码（单飞、范围裁剪同前） |
+| `/remote iroh` | **只读**：回 iroh 隧道开关/运行状态/中继/ticket 首行；没在跑就指回 WebUI 的开关 |
+
+裸 `tun` 仍被拒绝并提示写全 `/remote tunnel tun`，不会静默当成 `all`。`iroh` 刻意**不给**
+`start` / `stop` 动词：那是本地偏好与审计语义，不该从聊天窗口改。`/remote` **不启动 cloudflared**：
 开一份家用码不该取决于 cloudflared 能不能下载（见 Windows 的 issue #1）。
 IM 里同理，可以让智能体调 `open_remote_access` 工具（参数 `{action, scope}`），
 它回的是同一份「地址 + 码」（凭据在第一块，方便原样转发）。
@@ -666,7 +703,7 @@ DSH **0.2.1-rc.3** 隔离实例上**实跑验过**，不是静态推断：插件
 
 ## 项目信息
 
-- 当前版本：`v2.24.1`
+- 当前版本：`v2.25.0`
 - **v2.9.0 是团队成员（子会话）可读版**：手机端的团队面板此前只能看到成员与子会话的名字，点开读不到
   任何内容 —— 因为 `sessions.list` 会把 `origin === 'subagent'` 的行整批滤掉（桥自己的
   `dsh-0.2-bridge.ts:2327`，注释写明「暴露出来只会得到点开就崩的行」），子会话 id 打 `/messages`
