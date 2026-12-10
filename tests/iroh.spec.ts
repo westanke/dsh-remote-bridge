@@ -35,8 +35,22 @@ async function tempDir(): Promise<string> {
   return dir
 }
 
-/** 造一个假 sidecar：打印 ticket 后挂住，收到 SIGTERM 才退出。 */
+/**
+ * 造一个假 sidecar：打印 ticket 后挂住，收到 SIGTERM 才退出。
+ *
+ * Windows 不能 spawn `.sh`（`spawn EFTYPE`），所以那边写一个 `.mjs` 交给 node 跑；
+ * `IrohTunnelManager` 见到 `.mjs`/`.js` 会用 `process.execPath` 起它 —— 只服务于测试替身，
+ * 真二进制永远是 `iroh-serve` / `iroh-serve.exe`。
+ */
 async function fakeSidecar(dir: string, opts: { ticket?: string; exitCode?: number } = {}): Promise<string> {
+  if (process.platform === 'win32') {
+    const file = path.join(dir, 'fake-iroh-serve.mjs')
+    const body = opts.exitCode === undefined
+      ? `console.log('TICKET=${opts.ticket ?? 'endpointid1234@127.0.0.1:4433'}')\nsetTimeout(() => {}, 30000)\n`
+      : `console.error('boom')\nprocess.exit(${opts.exitCode})\n`
+    await writeFile(file, body, 'utf8')
+    return file
+  }
   const file = path.join(dir, 'fake-iroh-serve.sh')
   const body = opts.exitCode === undefined
     ? `#!/bin/sh\necho "TICKET=${opts.ticket ?? 'endpointid1234@127.0.0.1:4433'}"\nexec sleep 30\n`
@@ -155,6 +169,21 @@ describe('IrohTunnelManager', () => {
     await mgr.start(3091)
     expect(mgr.tunnelActive).toBe(true)
     mgr.updateSettings({ relayMode: 'custom', relayUrl: 'https://relay.example.com' })
+    expect(mgr.tunnelActive).toBe(false)
+  })
+
+  it('runs a .mjs test double through node (Windows has no spawn for shell scripts)', async () => {
+    // Windows 上 `spawn('x.sh')` 直接 EFTYPE，CI 三行红（22/24 两个 node 版本 + pack）。
+    // 这里把「.mjs 走 process.execPath」这条替身通路钉住，免得下次又只在 Windows 红。
+    const dir = await tempDir()
+    const file = path.join(dir, 'fake-iroh-serve.mjs')
+    await writeFile(file, "console.log('TICKET=endpointid1234@127.0.0.1:4433')\nsetTimeout(() => {}, 30000)\n", 'utf8')
+    const mgr = new IrohTunnelManager(dir, file)
+    mgr.updateSettings({ enabled: true, relayMode: 'ap' })
+    const started = await mgr.start(3091)
+    expect(started.running).toBe(true)
+    expect(await mgr.waitForTicket(3000)).toBe('endpointid1234@127.0.0.1:4433')
+    mgr.stop()
     expect(mgr.tunnelActive).toBe(false)
   })
 

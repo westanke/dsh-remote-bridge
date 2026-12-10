@@ -2144,3 +2144,39 @@ WS 事件流那一路还多一层 `type:'event'`。而 `expandEvent` 早先只�
 - 判据：脚本「什么都没打印、也不退出」。
 - 修法：所有非预期可达的下载都带 `--connect-timeout 5 --max-time 60`；dry-run 下缺失资产
   只累加进报告、不 `exit 1`，让「哪几条缺」一次性说清。
+
+### e2e 样式契约跟着面板收敛一起漂（CI 连红数天）
+
+2026-12-07 起 `CI / browser` 每天红，没人看：面板在 12-06/12-07 连续两次收敛
+（去掉识图卡、下载并入设备卡、`.daw-listener-form` 换 `.daw-form-row`），`e2e/styles.spec.ts`
+仍按旧设计断言 —— `ADVANCED_TABS` 期望 `['roots','image','plugins']`、找早已不渲染的
+`.daw-qr-image`、用不存在的 `.daw-listener-form` 量 375px 单列。**红的门禁等于没有门禁**，
+后面真正的时序问题也跟着一起被忽略。
+
+- 判据：`pnpm test:e2e` 与 `pnpm test` 结论不一致时，先怀疑契约用例过期，而不是「CI 环境怪」。
+- 修法：改面板 DOM/分组时**同批**改 `e2e/styles.spec.ts` 的 fixture 与断言；删掉的能力连同
+  它的契约用例一起删（本次删了二维码那张）。CI 必须保持绿，红超过一天就要当成事故处理。
+- 顺带修掉一个真 bug：`styles.ts` 里 `.daw-field` 漏了前导点，选择器变成元素名 `daw-field`，
+  字段标签样式一直没生效 —— e2e 量的是计算样式，这类错只有它看得见。
+
+### Windows 不能 spawn .sh：测试替身要写 .mjs
+
+`tests/iroh.spec.ts` 用 `/bin/sh` 脚本当假 sidecar，Linux/macOS 正常，Windows 直接
+`Error: spawn EFTYPE` —— 表现为 `iroh.spec.ts` 4 条红，连带 `profile-install` 的
+`pnpm pack`（prepack → `pnpm check`）一起红。
+
+- 判据：Windows job 里 `spawn EFTYPE`，且只在 Windows 出现。
+- 修法：替身在 `win32` 下写 `.mjs`，`IrohTunnelManager` 见到 `.mjs`/`.js` 用
+  `process.execPath` 起它（真二进制路径不受影响）。用例里另有一条把这条通路钉住。
+
+### macos-13 runner 已下线：挂上去的 job 永远 queued
+
+`iroh-serve.yml` 的 darwin-amd64 用 `macos-13`（Intel）编，GitHub 已把这档下线：
+job 永远停在 `queued`，因为 `fail-fast: false`，整个 run 一直不结束、`release`（`needs: build`）
+永不触发 —— `iroh-serve-v0.1.0` 的资产数因此长期是 0，本地轮询一小时也等不到。
+
+- 判据：`.../actions/runs/<id>/jobs` 里某个 job `status=queued` 且 `steps=[]`，其余 job 早已 completed。
+- 修法：两个 darwin 目标都跑 `macos-latest`（arm64），Intel 版用
+  `--target x86_64-apple-darwin` 交叉编译（`rustup target add` 即可，不需要额外 linker）。
+- **release 类 workflow 要能看出「卡住」而不是「在跑」**：矩阵里任何一个 job 长期 queued，
+  就当成事故查 runner label，别等资产。

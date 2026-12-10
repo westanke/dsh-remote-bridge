@@ -55,11 +55,14 @@ jobs:
             target: aarch64-unknown-linux-gnu
             asset: linux-arm64
             cross: '1'
-          - os: macos-13
-            target: ''
+          # macos-13（Intel）已被 GitHub 下线：挂在那上面会永远 queued，release job 永不触发
+          # （2026-12-10 实测：iroh-serve-v0.1.0 的 run 卡在 queued 9 小时、资产数 0）。
+          # 两个 darwin 目标都跑在 arm64 runner 上，Intel 版交叉编译。
+          - os: macos-latest
+            target: x86_64-apple-darwin
             asset: darwin-amd64
-          - os: macos-14
-            target: ''
+          - os: macos-latest
+            target: aarch64-apple-darwin
             asset: darwin-arm64
           - os: windows-latest
             target: ''

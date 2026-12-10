@@ -171,14 +171,16 @@ test('主列表卡片平铺，默认只展开一张', async ({ page }) => {
   await expect(page.locator('.daw-card-body')).toHaveCount(1)
 })
 
-test('「高级设置」组收纳 roots / image / plugins，功能照旧可达', async ({ page }) => {
+test('「高级设置」组收纳 roots，功能照旧可达', async ({ page }) => {
   // 这条守的是「取消显示 ≠ 取消功能」：分区从主列表拿掉，但必须仍能渲染出真正的卡片，
   // 而不是只剩一个类型定义。ADVANCED_TABS 一旦被清空或两处脱节，这里立刻红 ——
   // 否则「功能还在」只是文件里的一句注释。
   //
   // `roots` 排第一不是随手：没有授权根目录，启用远程访问与创建隧道都会被
   // `roots.length === 0` 锁死。组首放它，等于把「先授权」摆在最前。
-  expect(ADVANCED_TABS).toEqual(['roots', 'image', 'plugins'])
+  // 2026-12-07 起面板收敛：识图卡并入默认目录、插件卡删除，高级组只剩 roots。
+  // 这里钉的是「组不是空的、也不是靠类型定义撑着」—— 组内必须真的能渲染出卡片。
+  expect(ADVANCED_TABS).toEqual(['roots'])
   for (const tab of ADVANCED_TABS) {
     expect(ADMIN_TABS).not.toContain(tab)
   }
@@ -214,26 +216,12 @@ test('卡片圆角与描边真的生效，且没有写死颜色', async ({ page 
   expect(style.background).not.toBe('rgba(0, 0, 0, 0)')
 })
 
-test('App 下载卡片展开时二维码都渲染出来了', async ({ page }) => {
-  await page.setContent(panelHtml('app-download'))
-
-  const images = page.locator('.daw-qr-image')
-  await expect(images).toHaveCount(APP_QR_CODES.length)
-
-  // 图片真的解码成功（naturalWidth > 0）—— 只断言存在的话，data URL 写错也能过。
-  for (let index = 0; index < APP_QR_CODES.length; index++) {
-    const decoded = await images.nth(index).evaluate((el: HTMLImageElement) => el.naturalWidth)
-    expect(decoded).toBeGreaterThan(0)
-  }
-
-  const links = await page.locator('.daw-qr-url').evaluateAll(els => els.map(el => el.getAttribute('href')))
-  expect(links).toEqual(APP_QR_CODES.map(code => code.url))
-})
+/** 下载入口在设备卡里（`daw-qr-*` 样式自 2026-12-07 起已无组件使用）。 */
 
 /** 远程卡展开时的 DOM：监听器三列表单是 UI-01 当年被挤爆的现场。 */
-const remoteBody = `<div class="daw-listener-form">
-      <label class="daw-field"><span>绑定 IP</span><input class="daw-input" value="0.0.0.0"></label>
-      <label class="daw-field"><span>端口</span><input class="daw-input" value="3090"></label>
+const remoteBody = `<div class="daw-form-row">
+      <label class="daw-field"><span>名称</span><input class="daw-input" value="a"></label>
+      <label class="daw-field"><span>备注</span><input class="daw-input" value="b"></label>
       <button class="daw-command" id="save-listener">保存</button>
     </div>
     <div class="daw-tunnel">

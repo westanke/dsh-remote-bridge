@@ -280,11 +280,14 @@ export class IrohTunnelManager {
     this.errorKey = undefined
     this.errorParams = undefined
     this.ticket = null
-    const child = spawn(
-      binary,
-      ['serve', '--target', `127.0.0.1:${targetPort}`, ...relayArgs(this.settingsCache)],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
-    )
+    // 测试替身：Windows 不能 spawn `.sh`（EFTYPE），用例里改写成 `.mjs` 交给 node 起。
+    // 只认 `.mjs`/`.js` 后缀，真二进制（`iroh-serve` / `iroh-serve.exe`）永远走原路径。
+    const scriptLike = /\.(mjs|js)$/i.test(binary)
+    const command = scriptLike ? process.execPath : binary
+    const commandArgs = scriptLike
+      ? [binary, 'serve', '--target', `127.0.0.1:${targetPort}`, ...relayArgs(this.settingsCache)]
+      : ['serve', '--target', `127.0.0.1:${targetPort}`, ...relayArgs(this.settingsCache)]
+    const child = spawn(command, commandArgs, { stdio: ['ignore', 'pipe', 'pipe'] })
     this.process = child
     this.emit()
 

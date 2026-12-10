@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { expandAssistantMedia, splitMediaPaths } from '../src/host/chat/assistant-media.ts'
 
@@ -122,11 +123,13 @@ describe('assistant media blocks', () => {
   })
 
   it('markdown 目标里的相对路径按会话 cwd 解析，越界不投影', () => {
+    // 期望值用 path.resolve 算，别写死 POSIX 分隔符 —— Windows 上会得到 `\\work\\sess\\…`。
+    const baseDir = path.resolve('/work/sess')
     const events = [assistantEvent('出片了 ![v](out/clip.mp4) 和 [坏](../../etc/x.mp4)')]
-    const [expanded] = expandAssistantMedia(events, { baseDir: '/work/sess' }) as [Record<string, unknown>]
+    const [expanded] = expandAssistantMedia(events, { baseDir }) as [Record<string, unknown>]
     expect(contentOf(expanded)).toEqual([
       { type: 'text', text: '出片了  和 [坏](../../etc/x.mp4)' },
-      { type: 'media', mediaType: 'video/mp4', path: '/work/sess/out/clip.mp4', name: 'clip.mp4' },
+      { type: 'media', mediaType: 'video/mp4', path: path.resolve(baseDir, 'out/clip.mp4'), name: 'clip.mp4' },
     ])
   })
 
