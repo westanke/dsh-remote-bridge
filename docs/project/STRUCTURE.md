@@ -390,6 +390,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/ws-handler.ts` | file | 移动端网关 WebSocket 总装（/ws/mobile）：子协议 dsh-pair/dsh-auth、鉴权三入口、hello 帧、消息分发、发送/背压路径；5 个基础帧见 ws-basic.ts，连接上限与心跳见 ws-connection-policy.ts |
 | `src/host/ws-hitl.ts` | file | 移动端网关 WS 人机交互域（approval-response/question-answer，/ws/mobile） |
 | `src/host/ws-host.ts` | file | 移动端网关 WS 主机快照域（host：版本/主目录/附着会话数/默认模型精简版，/ws/mobile） |
+| `src/host/runtime-version.ts` | file | 内核运行时版本探测（从 dsh 进程入口解析 `@deepseek-ai/dsh-app-boot` 版本，供 host 帧 dshVersion） |
 | `src/host/ws-host-services.ts` | file | 可选内核远程服务封装（typertGateway+owner peer，定时任务/语音代理用，缺失即降级） |
 | `src/host/ws-jobs.ts` | file | 移动端网关 WS 后台任务域（2026-11-27）：job-list/job-output/job-kill 三帧（字段与 REST 三条 jobs 等价，会话授权 + scope），JobWatchers 按订阅会话引用计数消费内核 list 流，变化发 event 帧 chat.job.updated / chat.job.finished（只推授权订阅者，无回放） |
 | `src/host/ws-models.ts` | file | 移动端网关 WS 会话模型域（models/select-model，无会话全局目录交 ws-settings，/ws/mobile） |

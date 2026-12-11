@@ -1,6 +1,14 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · host 帧 dshVersion 报真实内核版本（2026-12-11）
+
+**为什么**：`ws-host.ts` 旧实现把桥自身的 `PLUGIN_VERSION` 填进 `dshVersion`（内核字段），
+语义错误 —— 客户端拿它预填插件版本豁免时必然被内核以 `RUNTIME_VERSION_MISMATCH` 拒。
+现在 `src/host/runtime-version.ts` 从运行中 dsh 进程入口解析
+`@deepseek-ai/dsh-app-boot/package.json` 的版本；解析不到回空串，不再用桥版本冒充。
+回归用例：`tests/runtime-version.spec.ts`，以及 `tests/mobile-ws.spec.ts` 的 host 快照断言。
+
 ## 未发布 · REST 弃用登记：客户端未消费端点（issue IL233D）
 
 **为什么**：宪法 §1.1「REST 只减不增」要求把没有消费方的老端点登记为已弃用，

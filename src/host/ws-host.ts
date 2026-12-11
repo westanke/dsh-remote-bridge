@@ -2,16 +2,17 @@
  * 主机信息快照 WS 处理器（/ws/mobile）。
  *
  * `host` 帧（移动端协议 v0.11.1）：返回 bridge 版本、宿主主目录、附着会话数、
- * 默认模型精简版。上游还有 dshVersion/historyFormatVersion/canOpenPath 三个内核字段，
- * 本桥没有对应内核 RPC，按可用信息尽力给出（canOpenPath 恒 false，不暴露宿主绝对工作目录）。
+ * 默认模型精简版。上游还有 dshVersion/historyFormatVersion/canOpenPath 三个内核字段：
+ * `dshVersion` 由 `runtime-version.ts` 从 dsh 进程入口解析真实内核版本（解析不到回空串，
+ * 不回落到桥版本）；`canOpenPath` 恒 false，不暴露宿主绝对工作目录。
  *
  * 安全：`cwd` 只给 `os.homedir()` 级别的主目录（与上游一致），不回显任何授权根/会话绝对路径。
  */
 import { homedir } from 'node:os'
 import type { Principal } from '../shared/contracts.ts'
-import { PLUGIN_VERSION } from '../shared/version.ts'
 import type { DshChatAdapter } from './chat-adapter.ts'
 import { ApiError } from './errors.ts'
+import { dshRuntimeVersion } from './runtime-version.ts'
 import type { ClientFrame, SendFrame } from './ws-protocol.ts'
 
 interface CatalogLike {
@@ -46,7 +47,8 @@ export class HostHandler {
         kind: 'host',
         data: {
           version: 'remote-bridge',
-          dshVersion: PLUGIN_VERSION,
+          // 内核版本（客户端预填插件豁免/兼容性用）；解析不到给空串，不给桥版本冒充。
+          dshVersion: dshRuntimeVersion() ?? '',
           cwd: homedir(),
           attachedSessions: sessions.length,
           // 本桥没有 canOpenWorkspacePath 内核通道：保守给 false，客户端据此隐藏「在此打开」入口。

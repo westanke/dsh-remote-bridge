@@ -813,7 +813,8 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `dispose` | `src/host/ws-file-transfer.ts` | method（停机清理全部传输） |
 | `export class SettingsHandler` | `src/host/ws-settings.ts` | class |
 | `export class CommandsHandler` | `src/host/ws-commands.ts` | class（commands/execute + model/permission 通用二级菜单 + permission 档位切换） |
-| `export class HostHandler` | `src/host/ws-host.ts` | class（host 主机快照） |
+| `export class HostHandler` | `src/host/ws-host.ts` | class（host 主机快照；dshVersion 报真实内核版本，解析不到为空串） |
+| `export function dshRuntimeVersion` | `src/host/runtime-version.ts` | function（从 dsh 进程入口解析内核版本，供 host 帧 dshVersion） |
 | `export type MobileChannel` | `src/host/mobile-channel.ts` | type（legacy/control/conversation） |
 | `export const MOBILE_CHANNEL_HEADER` | `src/host/mobile-channel.ts` | const（升级头名 x-dsh-channel） |
 | `export function parseMobileChannel` | `src/host/mobile-channel.ts` | function（精确匹配；缺省/不认识一律 legacy） |

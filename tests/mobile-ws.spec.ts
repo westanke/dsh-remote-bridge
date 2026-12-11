@@ -17,6 +17,7 @@ import { DshSettingsAdapter } from '../src/host/settings-adapter.ts'
 import type { HostRemoteHandle } from '../src/host/ws-host-services.ts'
 import { createKernelEndpointCatalog, type TypertRegistryLike } from '../src/host/bridge/kernel-endpoints.ts'
 import { PLUGIN_VERSION } from '../src/shared/version.ts'
+import { dshRuntimeVersion } from '../src/host/runtime-version.ts'
 
 const cleanup = new TestCleanup()
 const remotes: RemoteApiServer[] = []
@@ -1271,7 +1272,9 @@ describe('mobile gateway WebSocket (/ws/mobile) — host snapshot', () => {
     const reply = frames.find(frame => frame.kind === 'host')?.data as
       { version?: string; dshVersion?: string; cwd?: string; attachedSessions?: number; canOpenPath?: boolean; defaultProvider?: string; defaultModel?: string }
     expect(reply.version).toBe('remote-bridge')
-    expect(reply.dshVersion).toBe(PLUGIN_VERSION)
+    // dshVersion 是内核版本：解析不到时为空串，绝不拿桥版本冒充（旧实现即此语义错误）。
+    expect(reply.dshVersion).toBe(dshRuntimeVersion() ?? '')
+    expect(reply.dshVersion).not.toBe(PLUGIN_VERSION)
     expect(typeof reply.cwd).toBe('string')
     // fakeApi sessions.list 返回 sess-1 / fork-of-sess-1 两条。
     expect(reply.attachedSessions).toBe(2)
