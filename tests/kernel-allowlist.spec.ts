@@ -69,10 +69,11 @@ function authorizerOf(granted: readonly DeviceScope[] = DEVICE_SCOPES): {
 }
 
 describe('KERNEL_ALLOWLIST', () => {
-  it('pins exactly 28 unique endpoints, each named ns/method with a known device scope', () => {
-    // 28 = 24（issue #26 阶段 2 的基线）+ 4（issue IL00L0 插件管理补齐：
-    // cancelInstall / setPluginEnabled / listVersionExemptions / setVersionExemption）。
-    expect(KERNEL_ALLOWLIST).toHaveLength(28)
+  it('pins exactly 30 unique endpoints, each named ns/method with a known device scope', () => {
+    // 30 = 24（issue #26 阶段 2 的基线）+ 4（issue IL00L0 插件管理补齐：
+    // cancelInstall / setPluginEnabled / listVersionExemptions / setVersionExemption）
+    // + 2（issue #33 翻译：cotTranslation/limits 与 cotTranslation/translate）。
+    expect(KERNEL_ALLOWLIST).toHaveLength(30)
     const endpoints = KERNEL_ALLOWLIST.map(entry => entry.endpoint)
     // 重复登记会让索引「先出现的为准」变成静默覆盖，白名单规模悄悄缩水。
     expect(new Set(endpoints).size).toBe(endpoints.length)

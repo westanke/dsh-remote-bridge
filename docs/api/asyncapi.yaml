@@ -201,6 +201,39 @@ channels:
       `requestId`: `kernel-call-result` never carries `data.requestId` (see
       `REQUEST_ID_ECHO_EXCLUDED_KINDS`).
 
+      ### Translation endpoints on this plane (capability `translation-v1`, issue #33)
+
+      Reasoning/reply translation needs **no new frame**: it rides the plane
+      above with two allowlisted kernel endpoints, advertised through the
+      `translation-v1` capability bit.
+
+      - `cotTranslation/limits` — **no arguments** (`wires: []`; the kernel
+        descriptor is `invocation.kind: direct`, so there is no context wire).
+        Returns `{maxTextChars, preferences:{provider,targetLanguage},
+        availableProviders}` and never transmits user text. Clients **must**
+        call it first: the kernel rejects a `provider` or an explicit
+        `targetLanguage` that differs from its own configured preferences with
+        `cotTranslation/failed`.
+      - `cotTranslation/translate` — one `request` argument
+        (`wires: ['request']`), shaped
+        `{text, targetLanguage, sourceLanguage?, provider?, sessionId?}`.
+        Returns the translated **string**. Both endpoints declare cancellation
+        (`cancellation.parameter: signal`).
+
+      Scope is `chat.read` for both: translation never mutates the main
+      conversation events (the original reasoning and reply stay in the
+      Session and in the model context). It does append
+      `plugin:translator/request` and `plugin:translator/result` plugin
+      records, so `translate` additionally carries the `sessions`
+      second-permission dimension and is refused with `chat/session-not-found`
+      when `request.sessionId` is absent or outside this device's roots. There
+      is therefore **no anonymous translation path**: the client must always
+      send a `sessionId` it is authorised for.
+
+      The bit is withheld unless **both** endpoints are present in the running
+      kernel catalog: the translation bundle is an optional kernel plugin, and
+      `kernel-call-v1` stays true without it.
+
       ## requestId correlation (request/response)
 
       `requestId` is an **opaque client-chosen string**. Correlation is

@@ -1,6 +1,35 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · 内核调用面接入思考与回复翻译（issue #33）
+
+**为什么**：内核本来就有 `@deepseek-ai/dsh-experimental-client-ui-cot-translation`
+（`cotTranslation` Remote）能翻任意文本，但桥的白名单没放行，手机端够不着；
+`dsh-Chat` issue #6 要的「思考/回复按需翻译」因此没有可用的服务端面。
+
+- **只加白名单，不加帧也不加 REST**（§1.1 铁律）：两个端点走既有的 `kernel-call` 通用
+  调用面 —— `cotTranslation/limits`（`scope: chat.read`，无参、不发原文，报当前接受的
+  provider/语言与单次上限）与 `cotTranslation/translate`（`scope: chat.read` +
+  `sessions: requestSession`）。白名单 28 → 30 条。
+- **为什么 `translate` 是 `chat.read` 而不是 `chat.write`**：翻译**不改主对话事件**，
+  原推理与回复原样留在 Session 与主模型上下文里；它只追加
+  `plugin:translator/request|result` 两条插件记录。但 `sessions` 第二维必须声明 ——
+  结果要写进那个会话，不判就是「一设备跨根写插件记录」。
+- **没有匿名翻译路径**：`requestSession` 取不到 id 时返回空表，`kernel-call.ts` 对空表
+  一律回 `chat/session-not-found`，所以调用方必须带 `sessionId`。
+- **能力位 `translation-v1`**：比 `kernel-call-v1` 更严 —— 要 `cotTranslation/limits` 与
+  `cotTranslation/translate` **两个**端点都在内核目录里才发位。翻译 bundle 是内核可选
+  插件，没装它时 `kernel-call-v1` 仍为真，只看那条会让客户端出入口、点下去必然
+  `kernel/endpoint-unknown`。实现在 `kernelCapabilityFlags`，`CapabilityFlags` 新增
+  `translation` 键。
+- **Kotlin SDK**：`MOBILE_CAPABILITY_TRANSLATION` / `supportsTranslation()`；端点调用复用
+  既有 `callKernel()`，不新增方法。
+- **契约**：`asyncapi.yaml` 的 Kernel-call plane 一节新增「Translation endpoints」小节
+  （两个端点的 wires、参数、scope、为什么必须带 sessionId）；`API.md` 能力位表加一行。
+- **回归**：`tests/kernel-allowlist.spec.ts` 钉数 28 → 30、`kernel-endpoints.spec.ts`
+  增「两个端点都在才发 translation 位」两例、`capabilities.spec.ts` 的 EVIDENCE 加
+  `translation-v1`。全部 130 个测试文件 / 1597 用例绿，含本机真实内核的端点存在性断言。
+
 ## v2.27.0 · 多服务端：同账号下的每台桥各写一份清单
 
 **为什么**：会合一直只写一份 `state.json`，两台桥用同一个 Gitee 账号时**后发布的覆盖先发布的**，

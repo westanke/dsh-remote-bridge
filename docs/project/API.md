@@ -1018,6 +1018,7 @@ assistant 消息，只有最后那条含正文。桥此前只送了 `role`，客
 | `speech-transcription-v1` | `POST /chat/speech/transcriptions` | **只在 typert Gateway 整体缺席时不发位**；内核没装语音包时仍发位，`GET /chat/speech/catalog` 回 `200 {available:false,reason}` |
 | `kernel-endpoint-catalog-v1` | 无 REST 依据（**运行时探测面**） | 内核 Typert 登记表读不到（老内核没有 `typert` 服务）或目录为空时**不发位**；发位即保证目录非空 |
 | `kernel-call-v1` | 无 REST 依据（**运行时探测面**） | 通用调用面可用（issue #26 阶段 5）：内核网关与连接服务都在**且**白名单里至少有一条端点在内核目录中；只是目录非空**不发** —— 「能调但每次被拒」比不声明更糟 |
+| `translation-v1` | 无 REST 依据（**运行时探测面**，issue #33） | 思考与回复翻译：`cotTranslation/limits` **与** `cotTranslation/translate` 两个端点**都**在内核目录中才发位。翻译 bundle 是内核可选插件，没装时 `kernel-call-v1` 仍为真，所以不能拿它顶替 —— 否则客户端出了入口，点下去必然 `kernel/endpoint-unknown` |
 
 最后一行是有意为之：客户端必须能区分「桥支持语音、但本机没配」（位在、目录
 `available:false` → 引导去插件管理装语音包）与「桥不支持语音」（位不在 → 隐藏入口）。
@@ -1230,7 +1231,7 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
     的 `offersKernelSubprotocol` 读请求头），握手回给客户端的子协议仍是 `dsh-mobile-v1`。
     已发布 App 的清单里没有它 ⇒ 帧词表与行为**与今天逐字相同**，新帧名不会出现在老连接上。
   - **白名单是唯一执法点**（`src/host/bridge/kernel-allowlist.ts`）：通用调用面只接
-    `KERNEL_ALLOWLIST` 里的 24 条 unary 端点，其余一律 `METHOD_NOT_ALLOWED`，且文案与
+    `KERNEL_ALLOWLIST` 里的 30 条 unary 端点，其余一律 `METHOD_NOT_ALLOWED`，且文案与
     「内核根本没这个端点」完全同形（先拒后查目录 —— 让错误码无法当存在性探针）。
     `terminal` / `sandbox` / `dynamicCordisRunner` / `workspaceFiles` / `fileUploads` /
     `settings` / `credentials` / `account` / `liveshareShares` / `cuaAccess` / `forgePanel` /
@@ -1614,4 +1615,4 @@ dsh-Go（Flutter 客户端）有一套**原生插件协议**：插件在 `packag
 
 以下 DSH WebUI 能力仍有缺口：子会话历史**没有帧**，继续走 REST（例外表 §3）；工作区自定义排序、回收站管理同样只有 REST。后台任务自 2026-11-27 起已有 `job-list`/`job-output`/`job-kill` 三帧（见「后台任务」段）。会话搜索走 `kernel-call` 的 `session/search`；目标与子代理已有 `goal-*` / `subagents` 帧；消息队列由 `message` 帧的 `mode` 表达，不是独立能力。
 
-App 不得直接调用 DSH 私有 `/api`；确需通用内核调用时只能走 `dshrb-v1` 的 `kernel-call`（24 条白名单 + 12 个拒绝命名空间 + scope 同源，见上文）。每项新能力必须在插件中定义**帧 + 能力位**、对应设备 scope/root/session 授权、脱敏规则、AsyncAPI 帧枚举、Kotlin SDK 和合约测试，才能标记为对等；确实做不成帧的，按例外表登记并写清理由。
+App 不得直接调用 DSH 私有 `/api`；确需通用内核调用时只能走 `dshrb-v1` 的 `kernel-call`（30 条白名单 + 12 个拒绝命名空间 + scope 同源，见上文）。每项新能力必须在插件中定义**帧 + 能力位**、对应设备 scope/root/session 授权、脱敏规则、AsyncAPI 帧枚举、Kotlin SDK 和合约测试，才能标记为对等；确实做不成帧的，按例外表登记并写清理由。

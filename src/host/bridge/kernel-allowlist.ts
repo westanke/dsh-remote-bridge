@@ -152,6 +152,22 @@ export const KERNEL_ALLOWLIST: readonly KernelAllowlistEntry[] = [
   { endpoint: 'pluginManager/setPluginEnabled', scope: 'settings.write', summary: 'Enable or disable one installed plugin entry.' },
   { endpoint: 'pluginManager/listVersionExemptions', scope: 'settings.read', summary: 'List the version exemptions of the profile.' },
   { endpoint: 'pluginManager/setVersionExemption', scope: 'settings.write', summary: 'Set one version exemption of the profile.' },
+  // —— 思考与回复翻译（issue dsh-Chat#6，2026-12-11）——
+  // 内核 `@deepseek-ai/dsh-experimental-client-ui-cot-translation` 的 Typert Remote。
+  // 为什么是 `chat.read` 而不是 `chat.write`：翻译**不改主对话事件**，原推理与回复
+  // 原样留在 Session 与主模型上下文里；它只追加 `plugin:translator/request|result`
+  // 两条插件记录（内核 `translator` 的持久缓存，浏览器刷新后仍能复用）。
+  //
+  // 但 `sessions` 这一维**必须**声明：`translate` 的 `request.sessionId` 会把结果写进
+  // 那个会话，不判就是「一设备跨根写插件记录」（SECURITY.md 断言 2）。
+  // 注意 `requestSession` 取不到 id 时返回空表，而 `kernel-call.ts` 对空表一律按
+  // 不可见处理（回 `chat/session-not-found`）—— 所以**调用方必须带 sessionId**，
+  // 不存在「无会话的匿名翻译」这条路。客户端 `CotTranslator.translate()` 照此实现。
+  //
+  // `limits` 无参、不发原文，只报当前接受的 provider/语言与单次上限；客户端必须先
+  // 读它，因为内核 `resolveSelected` 会拒绝与配置不符的 provider/targetLanguage。
+  { endpoint: 'cotTranslation/limits', scope: 'chat.read', summary: 'Read accepted translation preferences and the per-request text limit without sending text.' },
+  { endpoint: 'cotTranslation/translate', scope: 'chat.read', summary: 'Translate one displayed reasoning or reply fragment through the configured provider.', sessions: requestSession },
 ]
 
 /**

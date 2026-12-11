@@ -58,6 +58,16 @@ const val MOBILE_PROTOCOL_KERNEL: String = "dshrb-v1"
 const val MOBILE_CAPABILITY_KERNEL_CALL: String = "kernel-call-v1"
 
 /**
+ * 思考与回复翻译能力位（issue #33）。
+ *
+ * 比 [MOBILE_CAPABILITY_KERNEL_CALL] 更严：它要求 `cotTranslation/limits` 与
+ * `cotTranslation/translate` **两个**端点都在内核目录里。翻译 bundle 是内核可选插件，
+ * 没装时 `kernel-call-v1` 仍为真 —— 拿它顶替会让客户端出了入口、点下去必然
+ * `kernel/endpoint-unknown`。所以翻译入口只认这一位。
+ */
+const val MOBILE_CAPABILITY_TRANSLATION: String = "translation-v1"
+
+/**
  * 能力位判定：hello 的 `capabilities` 里有没有 [MOBILE_CAPABILITY_KERNEL_CALL]。
  *
  * 独立成顶层函数，让调用方在**拿到 hello、构造客户端之前**也能判定（例如决定首页
@@ -65,6 +75,15 @@ const val MOBILE_CAPABILITY_KERNEL_CALL: String = "kernel-call-v1"
  */
 fun supportsKernelCall(capabilities: List<String>): Boolean =
     MOBILE_CAPABILITY_KERNEL_CALL in capabilities
+
+/**
+ * 翻译能力位判定（issue #33）：hello 的 `capabilities` 里有没有 [MOBILE_CAPABILITY_TRANSLATION]。
+ *
+ * 与 [supportsKernelCall] 分开，是因为两者**不同时成立**：翻译 bundle 是内核可选插件，
+ * 没装它时 `kernel-call-v1` 为真而本函数为假。客户端出翻译入口只看这一个。
+ */
+fun supportsTranslation(capabilities: List<String>): Boolean =
+    MOBILE_CAPABILITY_TRANSLATION in capabilities
 
 /**
  * `/ws/mobile` 的凭证载体。三种二选一，与服务端 `onConnection` 的判定顺序一致：

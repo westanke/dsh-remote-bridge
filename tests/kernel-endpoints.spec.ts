@@ -173,21 +173,36 @@ describe('readKernelEndpoints', () => {
 describe('kernelCapabilityFlags', () => {
   it('never declares the catalog bit for an empty catalog', () => {
     // 探测不到内核（或登记表为空）⇒ 两枚位都不给。
-    expect(kernelCapabilityFlags(createKernelEndpointCatalog(undefined))).toEqual({ kernelCatalog: false, kernelCall: false })
-    expect(kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([])))).toEqual({ kernelCatalog: false, kernelCall: false })
+    expect(kernelCapabilityFlags(createKernelEndpointCatalog(undefined))).toEqual({ kernelCatalog: false, kernelCall: false, translation: false })
+    expect(kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([])))).toEqual({ kernelCatalog: false, kernelCall: false, translation: false })
   })
 
   it('withholds the call surface when no catalogued endpoint is on the allowlist', () => {
     // 「给位 ⇒ 目录非空」的另一半；调用面还要白名单里至少有一条端点。
     const flags = kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([descriptor()])))
-    expect(flags).toEqual({ kernelCatalog: true, kernelCall: false })
+    expect(flags).toEqual({ kernelCatalog: true, kernelCall: false, translation: false })
   })
 
   it('declares the call surface once the catalog overlaps the allowlist', () => {
     // 阶段 5：白名单 14 条与目录有交集 ⇒ 调用面可以声明。
     const allowed = descriptor({ namespace: 'session', method: 'search' })
     const flags = kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([allowed])))
-    expect(flags).toEqual({ kernelCatalog: true, kernelCall: true })
+    expect(flags).toEqual({ kernelCatalog: true, kernelCall: true, translation: false })
+  })
+
+  // issue #33：翻译要**两个**端点都在目录里。只装了一半（或别的白名单端点撑着
+  // kernelCall）时不能发位 —— 否则客户端出了入口，点下去必然 endpoint-unknown。
+  it('declares translation only when both cotTranslation endpoints are catalogued', () => {
+    const limits = descriptor({ namespace: 'cotTranslation', method: 'limits' })
+    const translate = descriptor({ namespace: 'cotTranslation', method: 'translate' })
+    expect(kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([limits]))).translation).toBe(false)
+    expect(kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([translate]))).translation).toBe(false)
+    expect(kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([limits, translate]))).translation).toBe(true)
+  })
+
+  it('keeps translation false for an empty catalog even if both names are allowlisted', () => {
+    // 白名单是静态的；能不能用最终看**本机内核目录**。这条守住「没有目录就不声明」。
+    expect(kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([]))).translation).toBe(false)
   })
 })
 
@@ -256,6 +271,10 @@ const SAMPLE_WIRES: Record<string, { wires: string[], stream: boolean, cancellat
   'speech/transcribe': { wires: ['request'], stream: false, cancellation: true },
   'fileReferences/list': { wires: ['agentId', 'query'], stream: false, cancellation: true },
   'subagents/prompt': { wires: ['request'], stream: false, cancellation: true },
+  // issue #33：翻译两个端点。`limits` 无参（`invocation.kind: 'direct'`，没有 context wire）；
+  // `translate` 单参数 `request`，两者都声明 cancellation（内核把 signal 接在最后）。
+  'cotTranslation/limits': { wires: [], stream: false, cancellation: true },
+  'cotTranslation/translate': { wires: ['request'], stream: false, cancellation: true },
 }
 
 describe.skipIf(kernelDescriptorFiles().length === 0)('kernel catalog against the installed kernel', () => {

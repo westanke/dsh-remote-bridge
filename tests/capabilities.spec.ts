@@ -124,6 +124,11 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   // 阶段 5 的 WS 帧落地前也没有事件字面量可指。与 mobile-tasks-v1 同类，故用空依据。
   'kernel-endpoint-catalog-v1': {},
   'kernel-call-v1': {},
+  // 思考与回复翻译（issue #33 / dsh-Chat#6）：走**既有** `kernel-call` 帧，
+  // 不新增帧也不新增 REST —— 与上面两条同为运行时探测面，故用空依据。
+  // 与 `kernel-call-v1` 的区别：那条说「能按端点名调内核」，这条说「白名单里真有
+  // 翻译那两个端点」（翻译 bundle 是内核的可选插件，装了才有）。
+  'translation-v1': {},
   // 工作区变更投影（2026-12-03，issue IKZX7G）：纯帧能力，依据就是两个帧名。
   'workspace-changes-v1': { asyncapi: ['workspace-changes-summary', 'workspace-changes-diff'] },
   // 工具结果图片（2026-12-03，issue IKZX7G）：图片挂在 tool/result 等事件的

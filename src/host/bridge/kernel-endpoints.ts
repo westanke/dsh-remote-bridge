@@ -31,6 +31,13 @@
 
 import { isKernelEndpointAllowed } from './kernel-allowlist.ts'
 
+/**
+ * 翻译能力要的两个端点（issue #33）。放这里而不是从白名单里筛，是因为判据是
+ * 「**这两个**都在目录里」，而不是「白名单里有翻译类端点」—— 白名单哪天多一条
+ * 别的翻译端点，这个位也不该跟着变宽。
+ */
+const TRANSLATION_ENDPOINTS: readonly string[] = ['cotTranslation/limits', 'cotTranslation/translate']
+
 /** 登记表里单个参数的最小结构（内核 `InvocationParameterDescriptor` 的子集）。 */
 export interface KernelParameterDescriptorLike {
   readonly name: string
@@ -216,10 +223,14 @@ export function createKernelEndpointCatalog(registry: TypertRegistryLike | undef
  * 「能调」的位、却每次都被 `METHOD_NOT_ALLOWED` 拒 —— 声明与能力不符比不给位更糟。
  * 放在这个函数里而不是散在 `index.ts`，是为了让这条规则可被测试钉住。
  */
-export function kernelCapabilityFlags(catalog: KernelEndpointCatalog): { kernelCatalog: boolean; kernelCall: boolean } {
+export function kernelCapabilityFlags(catalog: KernelEndpointCatalog): { kernelCatalog: boolean; kernelCall: boolean; translation: boolean } {
   const catalogReady = catalog.endpoints.length > 0
   const callable = catalog.endpoints.some(entry => isKernelEndpointAllowed(entry.endpoint))
-  return { kernelCatalog: catalogReady, kernelCall: catalogReady && callable }
+  // 翻译要的是**两个**端点都在，而不只是「目录里有某个白名单端点」：
+  // 翻译 bundle 是内核可选插件，没装它时 `kernelCall` 依然为真，客户端据此出入口
+  // 就会必然撞上 `kernel-endpoint-unknown`。所以这里逐条判（issue #33）。
+  const translation = TRANSLATION_ENDPOINTS.every(endpoint => catalog.byName.has(endpoint))
+  return { kernelCatalog: catalogReady, kernelCall: catalogReady && callable, translation: catalogReady && translation }
 }
 
 /** 从 reflect 上取 `typert` 服务（可选，不进 inject）。 */
