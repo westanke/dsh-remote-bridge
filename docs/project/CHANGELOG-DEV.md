@@ -1,32 +1,13 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
-## 未发布 · host 帧 dshVersion 报真实内核版本（2026-12-11）
+## 2.27.1 · 2026-12-11 · 翻译接入内核调用面 + REST 弃用登记 + host.dshVersion 语义修正
 
-**为什么**：`ws-host.ts` 旧实现把桥自身的 `PLUGIN_VERSION` 填进 `dshVersion`（内核字段），
-语义错误 —— 客户端拿它预填插件版本豁免时必然被内核以 `RUNTIME_VERSION_MISMATCH` 拒。
-现在 `src/host/runtime-version.ts` 从运行中 dsh 进程入口解析
-`@deepseek-ai/dsh-app-boot/package.json` 的版本；解析不到回空串，不再用桥版本冒充。
-回归用例：`tests/runtime-version.spec.ts`，以及 `tests/mobile-ws.spec.ts` 的 host 快照断言。
+**这一版三件事**：① 内核 `cotTranslation` 接进通用内核调用面，手机端终于能按需翻译
+思考与回复；② 按宪法 §1.1「REST 只减不增」把客户端未消费的 28 个 operation 登记为已弃用，
+为 3.0.0 移除铺路；③ 修 `host` 帧把桥版本冒充内核字段 `dshVersion` 的语义错误。
 
-## 未发布 · REST 弃用登记：客户端未消费端点（issue IL233D）
-
-**为什么**：宪法 §1.1「REST 只减不增」要求把没有消费方的老端点登记为已弃用，
-为 3.0.0 的移除铺路。2026-12-11 盘点 `dsh-Chat`（当前唯一在更新的客户端）的调用面，
-确认以下端点**无客户端消费方**且已有帧等价物：后台任务 3 条、分块上传 7 条、
-定时任务 4 条、语音 3 条、设置面 10 条、`GET /devices/self` 1 条。
-
-- **只登记、不删实现**：`openapi.yaml` 的 28 个 operation 加 `deprecated: true` +
-  `x-dsh-replaced-by` + `x-dsh-removal-not-before: '3.0.0'`；2.x 保持可用，
-  移除动作按 §3.5 进 3.0.0。
-- **替代帧**：设置面 → `kernel-call`（通用内核调用面，`dshrb-v1`）；
-  `GET /devices/self` → `hello`（`hello.data.device` 已携带 name/scopes/rootIds）；
-  其余见 `API.md` 表 1。累计已弃用 49 个 operation。
-- **例外不变**：`/debug/host-services`、`/healthz` 等无帧等价物的诊断读面保留，
-  `COMPATIBILITY.md` 例外表仍认账。
-- **验证**：`pnpm docs:check`（openapi 解析 + 文档锚点）、`pnpm test` 全绿。
-
-## 未发布 · 内核调用面接入思考与回复翻译（issue #33）
+### 内核调用面接入思考与回复翻译（issue #33）
 
 **为什么**：内核本来就有 `@deepseek-ai/dsh-experimental-client-ui-cot-translation`
 （`cotTranslation` Remote）能翻任意文本，但桥的白名单没放行，手机端够不着；
@@ -53,7 +34,32 @@
   （两个端点的 wires、参数、scope、为什么必须带 sessionId）；`API.md` 能力位表加一行。
 - **回归**：`tests/kernel-allowlist.spec.ts` 钉数 28 → 30、`kernel-endpoints.spec.ts`
   增「两个端点都在才发 translation 位」两例、`capabilities.spec.ts` 的 EVIDENCE 加
-  `translation-v1`。全部 130 个测试文件 / 1597 用例绿，含本机真实内核的端点存在性断言。
+  `translation-v1`。130 个测试文件 / 1597 用例绿，含本机真实内核的端点存在性断言。
+
+### REST 弃用登记：客户端未消费端点（issue IL233D）
+
+**为什么**：宪法 §1.1「REST 只减不增」要求把没有消费方的老端点登记为已弃用，
+为 3.0.0 的移除铺路。2026-12-11 盘点 `dsh-Chat`（当前唯一在更新的客户端）的调用面，
+确认以下端点**无客户端消费方**且已有帧等价物：后台任务 3 条、分块上传 7 条、
+定时任务 4 条、语音 3 条、设置面 10 条、`GET /devices/self` 1 条。
+
+- **只登记、不删实现**：`openapi.yaml` 的 28 个 operation 加 `deprecated: true` +
+  `x-dsh-replaced-by` + `x-dsh-removal-not-before: '3.0.0'`；2.x 保持可用，
+  移除动作按 §3.5 进 3.0.0。
+- **替代帧**：设置面 → `kernel-call`（通用内核调用面，`dshrb-v1`）；
+  `GET /devices/self` → `hello`（`hello.data.device` 已携带 name/scopes/rootIds）；
+  其余见 `API.md` 表 1。累计已弃用 49 个 operation。
+- **例外不变**：`/debug/host-services`、`/healthz` 等无帧等价物的诊断读面保留，
+  `COMPATIBILITY.md` 例外表仍认账。
+- **验证**：`pnpm docs:check`（openapi 解析 + 文档锚点）、`pnpm test` 全绿。
+
+### host 帧 dshVersion 报真实内核版本
+
+**为什么**：`ws-host.ts` 旧实现把桥自身的 `PLUGIN_VERSION` 填进 `dshVersion`（内核字段），
+语义错误 —— 客户端拿它预填插件版本豁免时必然被内核以 `RUNTIME_VERSION_MISMATCH` 拒。
+现在 `src/host/runtime-version.ts` 从运行中 dsh 进程入口解析
+`@deepseek-ai/dsh-app-boot/package.json` 的版本；解析不到回空串，不再用桥版本冒充。
+回归用例：`tests/runtime-version.spec.ts`，以及 `tests/mobile-ws.spec.ts` 的 host 快照断言。
 
 ## v2.27.0 · 多服务端：同账号下的每台桥各写一份清单
 

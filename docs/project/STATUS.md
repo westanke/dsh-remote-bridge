@@ -1,4 +1,9 @@
 - 日期：2026-11-28（**已发版 v2.18.1：dsh-Go 面板二维码挪到最后并排缩小、非会话入口「开启并取码」直接执行、`/remote` 空根不再拦路**；上一版 v2.18.0 是 Windows 双栈与 cloudflared 三平台下载、`/tunnel` 与设置面板的地址范围、`/remote` 不开 WebUI 开远程 + dsh-Go 面板下载二维码，v2.17.5 是帧上限失败体验与 `questions` 帧）
+- **已发版（v2.27.1，2026-12-11）· 翻译接入内核调用面 + REST 弃用登记 + host.dshVersion 语义修正**：
+  ① `cotTranslation/limits|translate` 进 `kernel-call` 白名单（28→30 条），能力位 `translation-v1`；
+  ② 28 个无客户端消费方的 REST operation 标 `deprecated`（累计 49，移除按 §3.5 进 3.0.0，issue IL233D）；
+  ③ `host` 帧的 `dshVersion` 改报真实内核版本（从 dsh 进程入口解析 app-boot 包版本，解析不到回空串，
+  不再用桥版本冒充）。测试 131 文件 / **1601 用例**；**验证**：`pnpm check` 四道门通过。
 - **已发版（v2.27.0，2026-12-10）· 多服务端：同账号下每台桥各写一份清单**：会合发布新增明文
   `hosts/<hash>.json`（`hash = sha256(deviceId)[:12]`，载荷同 `state.json`），`state.json` 降级为
   「最近发布的一台」只服务未升级客户端；dsh-Chat 1.0.57 起列目录拿全部、连接页可选可切。
