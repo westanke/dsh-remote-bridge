@@ -152,6 +152,9 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
   /devices/self:
     get:
+      deprecated: true
+      x-dsh-replaced-by: 'hello'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: getCurrentDevice
       responses:
         '200':
@@ -532,6 +535,9 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
   /settings/providers:
     get:
+      deprecated: true
+      x-dsh-replaced-by: 'kernel-call'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: listProviderSettings
       description: Lists DSH model providers and credential status. Secret values are never returned.
       responses:
@@ -542,6 +548,9 @@ paths:
               schema: { $ref: '#/components/schemas/ProviderSettings' }
         '403': { $ref: '#/components/responses/Error' }
     post:
+      deprecated: true
+      x-dsh-replaced-by: 'kernel-call'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: createCustomProvider
       description: |
         Creates a fully custom llm-pi-ai provider using the protocols reported by
@@ -569,6 +578,9 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
   /settings/plugins:
     get:
+      deprecated: true
+      x-dsh-replaced-by: 'kernel-call'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: listPlugins
       description: Lists every package the active profile declares or loads, with its resolved state.
       parameters:
@@ -584,6 +596,9 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PluginInventory' }
     patch:
+      deprecated: true
+      x-dsh-replaced-by: 'kernel-call'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: setPluginLoaded
       description: |
         Enables or disables a plugin by adding or removing its name in `dsh.profile.bundles`.
@@ -619,6 +634,9 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
   /settings/models:
     get:
+      deprecated: true
+      x-dsh-replaced-by: 'kernel-call'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: listModelCatalog
       responses:
         '200':
@@ -628,6 +646,9 @@ paths:
               schema: { $ref: '#/components/schemas/ModelCatalog' }
   /settings/namespaces:
     get:
+      deprecated: true
+      x-dsh-replaced-by: 'kernel-call'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: listSettingsNamespaces
       summary: Read every DSH plugin settings namespace
       description: |
@@ -661,6 +682,9 @@ paths:
         schema: { type: string }
         description: Namespace id (a plugin name such as `ui-chat`).
     patch:
+      deprecated: true
+      x-dsh-replaced-by: 'kernel-call'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: mutateSettingsNamespace
       description: |
         Applies path-addressed `set` / `unset` operations to one namespace, mirroring the
@@ -695,6 +719,9 @@ paths:
         required: true
         schema: { type: string }
     patch:
+      deprecated: true
+      x-dsh-replaced-by: 'kernel-call'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: updateProvider
       description: |
         Updates provider settings and optionally writes an API key to the DSH credential store.
@@ -719,6 +746,9 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
     delete:
+      deprecated: true
+      x-dsh-replaced-by: 'kernel-call'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: removeProvider
       parameters:
         - name: expectedRevision
@@ -729,6 +759,9 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
   /settings/providers/{providerId}/discover:
     post:
+      deprecated: true
+      x-dsh-replaced-by: 'kernel-call'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: discoverProviderModels
       description: |
         Fetches `GET {baseURL}/models` through the kernel, carrying the provider's stored
@@ -956,6 +989,9 @@ paths:
         required: true
         schema: { type: string }
     get:
+      deprecated: true
+      x-dsh-replaced-by: 'job-list'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: listSessionJobs
       summary: Background jobs a session can see
       description: |
@@ -991,6 +1027,9 @@ paths:
         description: Absolute byte offset to resume from (a prior response's `next`). Omitted starts at the oldest retained byte.
         schema: { type: integer }
     get:
+      deprecated: true
+      x-dsh-replaced-by: 'job-output'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: readJobOutput
       summary: Retained output of one background job
       responses:
@@ -1019,6 +1058,9 @@ paths:
         required: true
         schema: { type: string }
     post:
+      deprecated: true
+      x-dsh-replaced-by: 'job-kill'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: killSessionJob
       summary: Stop one background job on a human's behalf
       description: |
@@ -1181,6 +1223,9 @@ paths:
         required: true
         schema: { type: string }
     post:
+      deprecated: true
+      x-dsh-replaced-by: 'file-upload-open'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: uploadSessionAttachment
       summary: Upload one attachment and receive a receipt
       description: |
@@ -1536,6 +1581,9 @@ paths:
         '202': { description: Cancellation accepted. }
   /chat/sessions/{sessionId}/attachments/uploads:
     post:
+      deprecated: true
+      x-dsh-replaced-by: 'file-upload-open'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: openChunkedAttachmentUpload
       description: |
         Opens — or resumes — a chunked attachment upload for one DSH session
@@ -1569,6 +1617,9 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         '413': { $ref: '#/components/responses/Error' }
     get:
+      deprecated: true
+      x-dsh-replaced-by: 'file-upload-status'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: listChunkedAttachmentUploads
       description: |
         Lists the session's unfinished upload tickets so a cold-started client can
@@ -1594,6 +1645,9 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
   /chat/sessions/{sessionId}/attachments/uploads/{uploadId}:
     get:
+      deprecated: true
+      x-dsh-replaced-by: 'file-upload-status'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: getChunkedAttachmentUpload
       description: |
         Upload progress. `missing` is the authoritative retry list — the same array
@@ -1617,6 +1671,9 @@ paths:
               schema: { $ref: '#/components/schemas/ChunkedUploadStatus' }
         '404': { $ref: '#/components/responses/Error' }
     delete:
+      deprecated: true
+      x-dsh-replaced-by: 'file-upload-cancel'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: cancelChunkedAttachmentUpload
       description: Discards the ticket and its spooled chunks. The id is dead afterwards (404).
       parameters:
@@ -1633,6 +1690,9 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
   /chat/sessions/{sessionId}/attachments/uploads/{uploadId}/chunks/{index}:
     put:
+      deprecated: true
+      x-dsh-replaced-by: 'file-upload-chunk'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: putChunkedAttachmentChunk
       description: |
         Stores one chunk. `index` is zero-based; repeating a `PUT` on the same index is
@@ -1672,6 +1732,9 @@ paths:
         '413': { $ref: '#/components/responses/Error' }
   /chat/sessions/{sessionId}/attachments/uploads/{uploadId}/complete:
     post:
+      deprecated: true
+      x-dsh-replaced-by: 'file-upload-finish'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: completeChunkedAttachmentUpload
       description: |
         Assembles the chunks and hands the bytes to the same kernel attachment path the
@@ -1700,6 +1763,9 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
   /chat/schedules:
     get:
+      deprecated: true
+      x-dsh-replaced-by: 'schedule-list'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: listSchedules
       description: |
         Lists schedules (`docs/project/BFF-REST-CONTRACT.md` §2).
@@ -1732,6 +1798,9 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
     post:
+      deprecated: true
+      x-dsh-replaced-by: 'schedule-create'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: createSchedule
       description: |
         Creates a schedule.
@@ -1767,6 +1836,9 @@ paths:
         '503': { $ref: '#/components/responses/Error' }
   /chat/schedules/{id}:
     patch:
+      deprecated: true
+      x-dsh-replaced-by: 'schedule-edit'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: updateSchedule
       description: |
         Updates only the fields present in the body.
@@ -1804,6 +1876,9 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
     delete:
+      deprecated: true
+      x-dsh-replaced-by: 'schedule-delete'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: deleteSchedule
       description: Removes the schedule. Unknown id answers 404.
       parameters:
@@ -1817,6 +1892,9 @@ paths:
         '503': { $ref: '#/components/responses/Error' }
   /chat/speech/catalog:
     get:
+      deprecated: true
+      x-dsh-replaced-by: 'speech-catalog'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: getSpeechCatalog
       description: |
         Official speech input catalog (`docs/project/BFF-REST-CONTRACT.md` §3).
@@ -1833,6 +1911,9 @@ paths:
               schema: { $ref: '#/components/schemas/SpeechCatalog' }
   /chat/speech/transcriptions:
     post:
+      deprecated: true
+      x-dsh-replaced-by: 'speech-transcribe'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: createSpeechTranscription
       description: |
         Transcribes one base64 WAV clip.
@@ -1860,6 +1941,9 @@ paths:
         '503': { $ref: '#/components/responses/Error' }
   /chat/speech/config:
     put:
+      deprecated: true
+      x-dsh-replaced-by: 'speech-configure'
+      x-dsh-removal-not-before: '3.0.0'
       operationId: configureSpeech
       description: |
         Changes the selected provider and/or language and returns the catalog view

@@ -1,6 +1,23 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · REST 弃用登记：客户端未消费端点（issue IL233D）
+
+**为什么**：宪法 §1.1「REST 只减不增」要求把没有消费方的老端点登记为已弃用，
+为 3.0.0 的移除铺路。2026-12-11 盘点 `dsh-Chat`（当前唯一在更新的客户端）的调用面，
+确认以下端点**无客户端消费方**且已有帧等价物：后台任务 3 条、分块上传 7 条、
+定时任务 4 条、语音 3 条、设置面 10 条、`GET /devices/self` 1 条。
+
+- **只登记、不删实现**：`openapi.yaml` 的 28 个 operation 加 `deprecated: true` +
+  `x-dsh-replaced-by` + `x-dsh-removal-not-before: '3.0.0'`；2.x 保持可用，
+  移除动作按 §3.5 进 3.0.0。
+- **替代帧**：设置面 → `kernel-call`（通用内核调用面，`dshrb-v1`）；
+  `GET /devices/self` → `hello`（`hello.data.device` 已携带 name/scopes/rootIds）；
+  其余见 `API.md` 表 1。累计已弃用 49 个 operation。
+- **例外不变**：`/debug/host-services`、`/healthz` 等无帧等价物的诊断读面保留，
+  `COMPATIBILITY.md` 例外表仍认账。
+- **验证**：`pnpm docs:check`（openapi 解析 + 文档锚点）、`pnpm test` 全绿。
+
 ## 未发布 · 内核调用面接入思考与回复翻译（issue #33）
 
 **为什么**：内核本来就有 `@deepseek-ai/dsh-experimental-client-ui-cot-translation`

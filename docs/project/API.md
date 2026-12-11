@@ -48,6 +48,34 @@
 | `PUT /chat/sessions/{sessionId}/model` | `select-model` | 会话模型/推理等级 |
 | `PUT /chat/sessions/{sessionId}/agent-preset` | `select-agent-preset` | 首条消息前才可切 |
 | `POST /chat/runs/{id}/cancel` | `session-cancel` | 帧按会话取消当前 run |
+| `GET /chat/sessions/{sessionId}/jobs` | `job-list` | 后台任务清单 |
+| `GET …/jobs/{jobId}/output` | `job-output` | 任务输出回读 |
+| `POST …/jobs/{jobId}/kill` | `job-kill` | |
+| `POST /chat/sessions/{sessionId}/attachments` | `file-upload-open` | 单条 base64，大文件建议分块 |
+| `POST …/attachments/uploads` | `file-upload-open` | 分块上传（六条上传族） |
+| `GET …/attachments/uploads` | `file-upload-status` | |
+| `GET …/attachments/uploads/{uploadId}` | `file-upload-status` | |
+| `DELETE …/attachments/uploads/{uploadId}` | `file-upload-cancel` | |
+| `PUT …/attachments/uploads/{uploadId}/chunks/{index}` | `file-upload-chunk` | |
+| `POST …/attachments/uploads/{uploadId}/complete` | `file-upload-finish` | |
+| `GET /chat/schedules` | `schedule-list` | 定时任务（REST 只支持 cron 形态） |
+| `POST /chat/schedules` | `schedule-create` | |
+| `PATCH /chat/schedules/{id}` | `schedule-edit` | |
+| `DELETE /chat/schedules/{id}` | `schedule-delete` | |
+| `GET /chat/speech/catalog` | `speech-catalog` | 官方语音输入 |
+| `POST /chat/speech/transcriptions` | `speech-transcribe` | |
+| `PUT /chat/speech/config` | `speech-configure` | |
+| `GET /settings/providers` | `kernel-call` | 通用内核调用面（`dshrb-v1`） |
+| `POST /settings/providers` | `kernel-call` | |
+| `GET /settings/plugins` | `kernel-call` | |
+| `PATCH /settings/plugins` | `kernel-call` | 插件管理 |
+| `GET /settings/models` | `kernel-call` | |
+| `GET /settings/namespaces` | `kernel-call` | |
+| `PATCH /settings/namespaces/{ns}` | `kernel-call` | |
+| `PATCH /settings/providers/{providerId}` | `kernel-call` | |
+| `DELETE /settings/providers/{providerId}` | `kernel-call` | |
+| `POST /settings/providers/{providerId}/discover` | `kernel-call` | |
+| `GET /devices/self` | `hello` | hello 帧已携带设备档案（name/scopes/rootIds） |
 
 ### 2. 迁移中：帧已就绪，客户端仍在用 REST
 
@@ -55,12 +83,11 @@
 后四行是 2026-11-28 补的帧 —— 它们原先记在下面的「永久例外」里，桥侧 WS 补齐后移到这里。
 帧是主路径，REST 只作回落；3.0.0 前迁完后按上表规则降级为「已弃用」。
 
+> 2026-12-11：上传族（`…/attachments/uploads` 六条）、`/chat/schedules` 四条、
+> `/chat/speech/*` 三条、`POST …/attachments` 已确认无客户端消费方，移入表 1 标为已弃用。
+
 | REST（老） | 替代帧（新） | 说明 |
 | --- | --- | --- |
-| `…/attachments/uploads` 六条（分块上传） | `file-upload-open` / `chunk` / `finish` / `cancel` | 大附件 |
-| `/chat/schedules` 四条 | `schedule-*` 十个帧 | 定时任务（REST 只支持 cron 形态） |
-| `/chat/speech/*` 三条 | `speech-*` 八个帧 | 官方语音输入 |
-| `POST …/attachments`（单条 base64） | 分块上传 / `attachment` 读取 | 大文件不可靠，建议直接分块 |
 | `/roots/{rootId}/entries` 的 `POST`/`PATCH`/`DELETE`、`PUT /roots/{rootId}/content` | `file-write` / `file-rename` / `file-delete` | 2026-11-28；同一套 `FileService` 与路径校验 |
 | `GET /trash`、`POST /trash/{trashId}/restore` | `trash-list` / `trash-restore` | 2026-11-28；同一套回收站实现 |
 | `PATCH/DELETE /chat/workspaces/{workspaceId}` | `workspace-update` / `workspace-delete` | 2026-11-28；与 REST 同一 `chat.*Workspace` 适配层 |
@@ -72,10 +99,9 @@
 | --- | --- |
 | `/manage/*`、`GET /image-handoff`、`GET /plugin/dsh-remote-bridge/raw` | 浏览器直连/免令牌只读，HTTP 语义本身就是需求 |
 | `GET /healthz`、`GET /debug/host-services` | 运维与排障探针 |
-| `POST /pairings/exchange`、`GET /devices/self` | 配对发生在 WS 握手之前 |
+| `POST /pairings/exchange` | 配对发生在 WS 握手之前 |
 | `GET /roots`、`GET /roots/resolve`、`GET /roots/{rootId}/content` | 授权根清单、**绝对路径 → 根内路径**解析、原始字节/流式读取（`ETag` 条件请求与 `<img>` 直连要 HTTP 语义）。目录浏览与写/改名/删/回收站已有帧 |
 | `GET /attachments/{attachmentId}` | 附件字节；消息里以 `file` 部件引用 |
-| `/settings/*` | 设置面：帧只覆盖 `providers` 只读、`plugin-*` 插件管理与 `default-model` |
 
 ### 4. 给我的迁移指引
 
