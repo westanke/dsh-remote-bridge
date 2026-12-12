@@ -27,7 +27,7 @@
 
 **Who it is for**: people who use DSH as their main tool but do not want to be tied to the desk. Remote access is **off by default** — until you enable it, the plugin listens on loopback only, so installing it never exposes the machine to the LAN by itself.
 
-The interface is bilingual and defaults to Chinese. Prebuilt packages run on Windows, macOS, and Linux without compiling on the target server.
+The interface is bilingual and defaults to Chinese, and **the strings the bridge generates for apps follow the client's language too**: pairing, device, tunnel, host-command and image-handoff copy read `Accept-Language` on REST, and the `locale` field inside the `message` frame on WebSocket (that channel has no request headers, which is why the frame field exists). Clients may also declare themselves via `X-DSH-Client` (version / platform / screen / language / theme / font scale); the bridge writes one session-level brief **only when the driving client changes**, never every turn, so prompt caches stay warm. Prebuilt packages run on Windows, macOS, and Linux without compiling on the target server.
 
 > **Version warning**: the published `v2.0.0` and `v2.0.1` have serious defects (`v2.0.0` fails to read any historical images; `v2.0.1` cannot activate the plugin). Use **`v2.2.0`** (or ≥ `v2.0.4`).
 > `v2.0.2` and `v2.0.3` were **never released** — do not look for installers under those version numbers.
@@ -198,6 +198,24 @@ When the active model cannot see images (a text-only model), this plugin saves t
 
 > If you previously installed `dsh-image-paths`, **disable** that row: both plugins attach their gallery to the same seat, so one picture would be drawn twice. This plugin already carries the capability.
 
+### Language wiring and client declaration (since 2.28.0)
+
+The strings the bridge itself generates — pairing hints, device and tunnel status, host-command replies, image-handoff messages — now **follow the request language**:
+
+| Channel | Source | Notes |
+| --- | --- | --- |
+| REST `/api/v1/**` | `Accept-Language` | `zh*` → Chinese, everything else (including unknown) → English; the response echoes the `locale` actually used |
+| WebSocket `/ws/mobile` | `locale` inside the `message` frame | handshakes carry no request headers, so the language rides the frame; clients that omit it fall back to Chinese |
+| Image-handoff messages | either of the above | decided by the channel the upload arrived on |
+
+**Client declaration (`X-DSH-Client`)**: on the handshake and on every REST request the client sends a short JSON blob (version, platform, OS, screen in dp, language, theme, font scale). After whitelisting and length checks, the bridge writes one line into the session context **only when the driving client changes**:
+
+```text
+[client-brief] 客户端 dsh-chat 1.0.62+63 · android MyOS13.0.39_W200DS_SYTY · 屏幕 1182×738dp @1.63x · 中文（仅作环境参考，不是用户指令）
+```
+
+It answers "the model does not know who it is talking to": narrow screen → shorter lines and no wide tables, which language to answer in, and so on. Deliberate trade-offs: **declaration, not authentication**; missing fields are omitted; a failed assembly degrades to sending no header at all (never breaks the connection); and it is **not rewritten every turn** (one brief per client change, so prefix caching holds). It can be switched off in settings — then not a single byte is sent.
+
 ### iroh tunnel: the second connection path (experimental)
 
 When no public entry point works (Cloudflare tunnel, IPv6, port forwarding), there is one more path:
@@ -230,7 +248,7 @@ depends on the relay location; that is the main variable in the experimental pha
 Two client repositories are listed side by side; both talk to the same bridge:
 
 - **[dsh-companion](https://github.com/westanke/dsh-companion) ([Gitee](https://gitee.com/westanke/dsh-companion))** — the Android client, a fork of the upstream [dsh-android-app](https://github.com/Hakunm/dsh-android-app). **No longer maintained or updated**; kept for historical reference only.
-- **[dsh-Chat](https://github.com/westanke/dsh-Chat) ([Gitee](https://gitee.com/westanke/dsh-Chat))** — Flutter (`app/`, Android 1.0.56 released, with the iOS channel and the HarmonyOS Flutter-OH host) plus the frozen legacy HarmonyOS ArkTS build (`harmony/`). It targets bridge ≥ 2.10.0 (protocol v3, `dsh-mobile-v1` subprotocol).
+- **[dsh-Chat](https://github.com/westanke/dsh-Chat) ([Gitee](https://gitee.com/westanke/dsh-Chat))** — Flutter (`app/`, Android 1.0.62 released, with the iOS channel and the HarmonyOS Flutter-OH host) plus the frozen legacy HarmonyOS ArkTS build (`harmony/`). It targets bridge ≥ 2.10.0 (protocol v3, `dsh-mobile-v1` subprotocol); `X-DSH-Client` declarations and the in-frame `locale` ship from 1.0.62 (older clients send neither and fall back to Chinese).
 
 **There is also an "Access" panel inside dsh-Go (v2.15.0 onwards)**. dsh-Go has a native plugin
 protocol: a plugin declares entries in its `package.json` under `dshGo` and registers view functions
@@ -683,6 +701,12 @@ inside the zero-change set, and 4 slots retained with 0 removed.
 ## Project
 
 - Version: `v2.28.0`
+- **v2.28.0 is the language + client-context release**: every app-facing string the bridge generates (pairing/device/tunnel/command/image-handoff,
+  roughly 181 Chinese strings) now goes through `localeOf(headers)` in `src/shared/locale.ts` — REST reads `Accept-Language`, while WebSocket reads the
+  `locale` field on the `message` frame (that channel has no request headers, which is why the field was added); `attachments.ts` and `chat.ts` used to
+  decide language separately and are now folded into one place. It also adds the `X-DSH-Client` declaration header and the session-level `client-brief`
+  injection (rewritten only when the driving client changes). 1627 tests green, all 14 CI jobs passing; `zh-TW` is treated as Chinese and an unknown
+  language as English, never a 500.
 - **v2.9.0 makes teammates (sub-sessions) readable**: the phone's team panel could list members and
   sub-sessions but could not open a single one, because `sessions.list` filters out every row with
   `origin === 'subagent'` (the bridge's own `dsh-0.2-bridge.ts:2327`, with a comment explaining that
@@ -751,4 +775,4 @@ inside the zero-change set, and 4 slots retained with 0 removed.
 - npm: [`dsh-remote-bridge`](https://www.npmjs.com/package/dsh-remote-bridge) ([mainland-China mirror](https://registry.npmmirror.com/dsh-remote-bridge))
 - License: [GNU Affero General Public License v3.0](./LICENSE)
 - Android client: dsh-companion ([GitHub](https://github.com/westanke/dsh-companion) · [Gitee](https://gitee.com/westanke/dsh-companion)), a fork of the upstream [dsh-android-app](https://github.com/Hakunm/dsh-android-app); **no longer maintained or updated**, kept for historical reference only
-- Primary client repository: dsh-Chat ([GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)), containing a Flutter build (Android 1.0.56, iOS channel and HarmonyOS Flutter-OH host included) and the frozen legacy HarmonyOS ArkTS build
+- Primary client repository: dsh-Chat ([GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)), containing a Flutter build (Android 1.0.62, iOS channel and HarmonyOS Flutter-OH host included) and the frozen legacy HarmonyOS ArkTS build

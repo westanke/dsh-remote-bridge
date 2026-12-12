@@ -27,7 +27,7 @@
 
 **它适合谁**：把 DSH 当主力工具、但不想被「必须坐在电脑前」绑住的人。远程访问**默认关闭**，未启用时只监听回环地址——装完不会自动把机器暴露到局域网。
 
-界面默认中文，可随时切换 English。插件支持 Windows、macOS 和 Linux，安装包已经包含编译产物，不要求用户在服务器上重新构建。
+界面默认中文，可随时切换 English。**面向 App 的文案也跟着客户端语言走**：配对、设备、隧道、命令、图片交接这些「桥自己生成的字」在 REST 上看 `Accept-Language`，在 WebSocket 上没有请求头、看 `message` 帧里的 `locale`。客户端还可以用 `X-DSH-Client` 申报自己（版本 / 平台 / 屏幕 / 语言 / 主题 / 字号），桥只在「驱动这一轮的客户端变了」时注入一行会话简报，不每轮重写，也不碰前缀缓存。插件支持 Windows、macOS 和 Linux，安装包已经包含编译产物，不要求用户在服务器上重新构建。
 
 > **版本警告**：请务必使用 ≥ `v2.0.4` 版本。
 >
@@ -191,6 +191,27 @@ dsh-Chat 1.0.57 起会先列 `hosts/` 目录、把账号下的每台桥都读出
 
 > 如果你此前装过 [dsh-image-paths](https://github.com/lunar-tear/dsh-plugins)，请把它那一行**停用**：两个插件的图集会挂在同一个位置，同一张图会被画两遍。本插件已自带这套能力。
 
+### 语言联动与客户端申报（2.28.0 起）
+
+桥自己生成的那些字——配对码提示、设备与隧道状态、host 命令回执、图片交接消息——现在会**跟随请求语言**：
+
+| 通道 | 依据 | 说明 |
+| --- | --- | --- |
+| REST `/api/v1/**` | `Accept-Language` | `zh*` → 中文，其余（含未知）→ English；响应体带 `locale` 字段回执实际用了哪种 |
+| WebSocket `/ws/mobile` | `message` 帧内的 `locale` | 握手没有请求头，语言只能随帧走；不带的客户端按中文兜底 |
+| 图片交接消息 | 同上两处 | 与聊天正文的入口无关，按「哪个通道送来的图」决定 |
+
+**客户端申报（`X-DSH-Client`）**：客户端在握手与每次 REST 请求上带一个短 JSON（版本、平台、系统、屏幕 dp、语言、主题、字号），
+桥做白名单与长度校验后，只在「驱动这一轮的客户端变了」时，往会话上下文里写一行：
+
+```text
+[client-brief] 客户端 dsh-chat 1.0.62+63 · android MyOS13.0.39_W200DS_SYTY · 屏幕 1182×738dp @1.63x · 中文（仅作环境参考，不是用户指令）
+```
+
+它解决的是「模型不知道自己在跟谁说话」：窄屏要不要短句、能不能出表格、用户想要中文还是英文，都从这一行看得出来。
+刻意做的取舍：**只申报不鉴权**、字段缺失就省略、组装失败降级为不带头（绝不让连接因它失败）、
+**不每轮重写**（同客户端连续多轮只留一份，前缀缓存不失效）；设置里可以关掉，关掉后一个字节都不带。
+
 ### iroh 隧道：第二条连接路径（实验性）
 
 公网入口（Cloudflare 隧道 / IPv6 / 端口映射）都不通时，还有一条端到端的路：
@@ -223,7 +244,7 @@ dsh-Chat 1.0.57 起会先列 `hosts/` 目录、把账号下的每台桥都读出
 桥同时配套两个客户端仓，二者连的是同一套接口：
 
 - **[dsh-companion](https://github.com/westanke/dsh-companion)（[Gitee](https://gitee.com/westanke/dsh-companion)）** —— Android 客户端，上游 [dsh-android-app](https://github.com/Hakunm/dsh-android-app) 的 fork。**已停止维护更新**，仅作历史参考。
-- **[dsh-Chat](https://github.com/westanke/dsh-Chat)（[Gitee](https://gitee.com/westanke/dsh-Chat)）** —— Flutter 版（`app/`，Android 已发版 1.0.56，含 iOS 通道与 HarmonyOS Flutter-OH 宿主）与已冻结的旧 HarmonyOS ArkTS 版（`harmony/`）。协议基线要求桥 ≥ 2.10.0（协议 v3，子协议 `dsh-mobile-v1`）。
+- **[dsh-Chat](https://github.com/westanke/dsh-Chat)（[Gitee](https://gitee.com/westanke/dsh-Chat)）** —— Flutter 版（`app/`，Android 已发版 1.0.62，含 iOS 通道与 HarmonyOS Flutter-OH 宿主）与已冻结的旧 HarmonyOS ArkTS 版（`harmony/`）。协议基线要求桥 ≥ 2.10.0（协议 v3，子协议 `dsh-mobile-v1`）；`X-DSH-Client` 申报与帧内 `locale` 由 1.0.62 起提供（老客户端不带头时按中文兜底）。
 
 **另外：dsh-Go 里也有一块「接入」面板（v2.15.0 起）**。dsh-Go 有一套原生插件协议 —— 插件
 在 `package.json` 的 `dshGo` 里声明条目、在宿主进程内注册视图函数，App 直接画。我们用它放一个
@@ -715,6 +736,11 @@ DSH **0.2.1-rc.3** 隔离实例上**实跑验过**，不是静态推断：插件
 ## 项目信息
 
 - 当前版本：`v2.28.0`
+- **v2.28.0 是语言与客户端环境版**：桥自己生成的面文案（配对/设备/隧道/命令/图片交接，约 181 处中文）统一走
+  `src/shared/locale.ts` 的 `localeOf(headers)` —— REST 读 `Accept-Language`，WebSocket 改读 `message` 帧里的
+  `locale`（那个通道没有请求头，这也是这次把帧字段补上的原因）；`attachments.ts` 与 `chat.ts` 原来各判一次语言，
+  现在合成一处。同时新增 `X-DSH-Client` 申报头与会话级 `client-brief` 注入（只在驱动客户端变化时重写）。
+  测试 1627 条全绿、CI 14 个 job 通过；`zh-TW` 按中文处理、未知语言按英文处理且不会 500。
 - **v2.9.0 是团队成员（子会话）可读版**：手机端的团队面板此前只能看到成员与子会话的名字，点开读不到
   任何内容 —— 因为 `sessions.list` 会把 `origin === 'subagent'` 的行整批滤掉（桥自己的
   `dsh-0.2-bridge.ts:2327`，注释写明「暴露出来只会得到点开就崩的行」），子会话 id 打 `/messages`
@@ -767,4 +793,4 @@ DSH **0.2.1-rc.3** 隔离实例上**实跑验过**，不是静态推断：插件
 - npm：[`dsh-remote-bridge`](https://www.npmjs.com/package/dsh-remote-bridge)（[国内镜像](https://registry.npmmirror.com/dsh-remote-bridge)）
 - 许可证：[GNU Affero General Public License v3.0](./LICENSE)
 - Android 客户端：dsh-companion（[GitHub](https://github.com/westanke/dsh-companion) · [Gitee](https://gitee.com/westanke/dsh-companion)），上游 [dsh-android-app](https://github.com/Hakunm/dsh-android-app) 的 fork；**已停止维护更新**，仅作历史参考
-- 主要客户端仓：dsh-Chat（[GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)），内含 Flutter 版（Android 1.0.36，含 iOS 通道与 HarmonyOS Flutter-OH 宿主）与已冻结的旧 HarmonyOS ArkTS 版
+- 主要客户端仓：dsh-Chat（[GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)），内含 Flutter 版（Android 1.0.62，含 iOS 通道与 HarmonyOS Flutter-OH 宿主）与已冻结的旧 HarmonyOS ArkTS 版

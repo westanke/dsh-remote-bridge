@@ -1,7 +1,7 @@
 {
   "name": "dsh-remote-bridge",
   "version": "2.28.0",
-  "description": "Versioned REST bridge for DeepSeek Harness: remote access for trusted clients (chat, files, devices) plus a Phone-settings panel inside the DSH WebUI.",
+  "description": "Versioned REST + WebSocket bridge for DeepSeek Harness: remote access for trusted clients (chat, files, devices), bilingual app-facing copy with client-declared context (X-DSH-Client), plus a Phone-settings panel inside the DSH WebUI.",
   "type": "module",
   "packageManager": "pnpm@11.19.0",
   "main": "lib/index.js",
