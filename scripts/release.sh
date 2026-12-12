@@ -268,9 +268,43 @@ atomgit_release() {
       -H "Authorization: Bearer $AT" -H 'Content-Type: application/json' -d "$payload" >/dev/null
     ok "AtomGit Release 已建"
   fi
-  # AtomGit 没有附件上传 API（attach_files / assets / upload 全 404），
-  # Release 正文里的下载链接指向 Gitee，够用。这里只提示，不算失败。
-  warn "AtomGit 不支持附件上传（API 不存在），产物以 Gitee 为准"
+  # AtomGit 附件上传（2026-12-12 复测可用，与 dsh-Chat 的 scripts/release.sh 同法）：
+  # 先取 tag 维度 upload_url 与 headers，再 PUT 字节。幂等：同名附件已存在就跳过；
+  # 任何失败只 warn，不阻塞发版（附件以 Gitee 为准，AtomGit 只求「有」）。
+  # 旧注释说「AtomGit 没有附件上传 API」是 2026-11 的结论，已被证伪。
+  atomgit_upload "$TAG" "artifacts/dsh-remote-bridge-${VER}.tgz"
+  atomgit_upload "$TAG" "artifacts/dsh-remote-bridge-v${VER}.tgz"
+  atomgit_upload "$TAG" "artifacts/SHA256SUMS.txt"
+}
+
+# 幂等上传：同名附件已在就跳过；失败只 warn。
+atomgit_upload() {
+  local tag="$1" file="$2"
+  local base; base=$(basename "$file")
+  [ -f "$file" ] || { warn "AtomGit 跳过缺失附件 $base"; return 0; }
+  [ "$DRY_RUN" = "1" ] && { say "  [dry] 上传 AtomGit 附件 $base"; return 0; }
+  local have
+  have=$(curl -s --max-time 30 -H "Authorization: Bearer $AT" \
+    "https://atomgit.com/api/v5/repos/westanke163/dsh-remote-bridge/releases/tags/$tag" 2>/dev/null \
+    | python3 -c "import json,sys
+try: print(' '.join(a.get('name','') for a in json.load(sys.stdin).get('assets',[])))
+except Exception: print('')" 2>/dev/null || true)
+  if echo " $have " | grep -qF " $base "; then ok "AtomGit 已有 $base"; return 0; fi
+  local meta
+  meta=$(curl -s --max-time 30 -G -H "Authorization: Bearer $AT" \
+    --data-urlencode "access_token=$AT" --data-urlencode "file_name=$base" \
+    "https://atomgit.com/api/v5/repos/westanke163/dsh-remote-bridge/releases/$tag/upload_url" 2>/dev/null || true)
+  if [ -z "$meta" ]; then warn "AtomGit 取上传地址失败（$base），跳过"; return 0; fi
+  if META="$meta" FILE="$file" python3 - <<'PYUP'
+import json, os, urllib.request
+meta = json.loads(os.environ["META"])
+data = open(os.environ["FILE"], "rb").read()
+req = urllib.request.Request(meta["url"], data=data, method="PUT")
+for k, v in (meta.get("headers") or {}).items(): req.add_header(k, v)
+with urllib.request.urlopen(req, timeout=600) as r: print(r.status)
+PYUP
+  then ok "AtomGit 已传 $base"; else warn "AtomGit 上传失败（$base），不阻塞发版"; fi
+  return 0
 }
 
 gitee_release
