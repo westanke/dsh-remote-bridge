@@ -1,3 +1,9 @@
+- **已发版（v2.28.0，2026-12-12）· 客户端环境申报：一行 client-brief 进上下文**：
+  `X-DSH-Client` 升级头 → `host/client-brief.ts` 解析画像（名称/版本/平台/系统/屏幕/语言/主题/字号），
+  只在「同一会话的画像变了」时插一行 `[client-brief]`（换端/切语言/转屏才重注，不每轮重写以保前缀缓存），
+  坏 JSON / 未申报静默退化；`message` 帧带 `locale`，图片交接与环境简报共用 `host/i18n.ts` 的 `localeOf`。
+  REST 保持原样（协议已弃用）。回归 +26 例（client-brief 15 / ws-client-brief 5 / host-locale 6）；
+  **验证**：`pnpm check` 全绿、全量 133 文件 / **1627 用例**。
 - 日期：2026-11-28（**已发版 v2.18.1：dsh-Go 面板二维码挪到最后并排缩小、非会话入口「开启并取码」直接执行、`/remote` 空根不再拦路**；上一版 v2.18.0 是 Windows 双栈与 cloudflared 三平台下载、`/tunnel` 与设置面板的地址范围、`/remote` 不开 WebUI 开远程 + dsh-Go 面板下载二维码，v2.17.5 是帧上限失败体验与 `questions` 帧）
 - **已发版（v2.27.1，2026-12-11）· 翻译接入内核调用面 + REST 弃用登记 + host.dshVersion 语义修正**：
   ① `cotTranslation/limits|translate` 进 `kernel-call` 白名单（28→30 条），能力位 `translation-v1`；
