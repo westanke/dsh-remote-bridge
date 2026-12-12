@@ -21,11 +21,8 @@ const zh = {
   renameMove: '重命名或移动',
   moveTrash: '移入回收站',
   refresh: '刷新',
-  workspaceSettings: '工作区设置',
   // The plugin's settings, as seen from the DSH settings page. Renamed from 「工作区设置」 in 2.0.5:
-  // the panel holds pairing, device permissions and the app download — the file workspace is not in
-  // it, so 「工作区」 named the wrong thing. `workspaceSettings` above stays for the standalone
-  // `/dsh-workspace` page, which really is the file workspace.
+  // the panel holds pairing, device permissions and the app download — the file workspace is not in it.
   phoneSettings: '手机设置',
   phoneSettingsHint: '管理这台机器的手机访问：配对、权限、回收站与客户端下载。',
   appDownloadTitle: '下载客户端',
@@ -368,7 +365,6 @@ const en: Messages = {
   renameMove: 'Rename or move',
   moveTrash: 'Move to trash',
   refresh: 'Refresh',
-  workspaceSettings: 'Workspace settings',
   // See the Chinese comment: the panel is about phone access, not the file workspace.
   phoneSettings: 'Phone settings',
   phoneSettingsHint: 'Manage phone access to this machine: pairing, permissions and the app download.',

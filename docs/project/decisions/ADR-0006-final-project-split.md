@@ -1,6 +1,6 @@
 # ADR-0006：正式版拆分与命名
 
-- 状态：accepted
+- 状态：superseded（由三仓拆分 + dsh-Chat（Flutter）取代）
 - 日期：2026-08-15
 
 ## 决策

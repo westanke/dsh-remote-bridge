@@ -2,7 +2,7 @@
 
 公开接口基址为 `http://HOST:PORT/api/v1`。`PORT` 默认是 `3090`，可由 DSH 设置里「手机设置 → 远程访问」修改。完整 schema 见 [OpenAPI](../api/openapi.yaml) 和 [AsyncAPI](../api/asyncapi.yaml)。
 
-绑定设置接受本机数值 IPv4/IPv6 地址，例如 `0.0.0.0`、`192.168.1.20` 或 `::`；它不接受域名。绑定 `0.0.0.0` 后，客户端仍可使用解析到该服务器的域名连接。监听配置属于回环管理 API，不是对外 `/api/v1` 契约的一部分。
+绑定设置接受本机数值 IPv4/IPv6 地址，默认 `::`（双栈），也可以填 `192.168.1.20` 等单播地址；它不接受域名。历史版本把默认值写成 `0.0.0.0`，启动时会自动迁移为 `::`，避免 Linux 上只剩纯 IPv4 socket。绑定后，客户端仍可使用解析到该服务器的域名连接。监听配置属于回环管理 API，不是对外 `/api/v1` 契约的一部分。
 
 ## 协议面状态与弃用表（2026-11-20 起）
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | **移动端网关（新）** | `ws://HOST:PORT/ws/mobile`，子协议 `dsh-mobile-v1`（`dshrb-v1` 另开通用内核调用面） | **新能力的唯一落点**。v2.8 起 |
 | REST（老） | `http://HOST:PORT/api/v1` | **老协议，逐步下线**：已冻结、只减不增 |
-| 事件流（老） | `GET /api/v1/events`（SSE，单向） | 老协议，仅作 WS 断线/降级的兜底 |
+| 事件流（老） | `WS /api/v1/events`（广播，单向） | 老协议，仅作移动端网关断线/降级的兜底 |
 | 管理面 | `/manage/*`（仅回环） | 永久保留，不是设备契约 |
 | **dsh-Go 原生界面** | 插件清单 `dshGo` + `ctx.dshGo`（App 侧由 dsh-Go 桥接承载 `/dsh-go/v1/*`） | **只读展示面，不是设备协议**：v2.15.0 起；本插件不发 HTTP |
 
@@ -128,8 +128,10 @@ curl -X POST http://192.168.1.20:3090/api/v1/pairings/exchange \
 
 ## 生成配置文本
 
-回环管理接口 `POST /manage/config/text` 直接产出一行可粘贴的 `DSH1:` 文本，
-用于「人已出门、电脑在家」时把连接信息带到手机上。WebUI 的「远程访问」页有对应按钮。
+回环管理接口 `POST /manage/config/text` 直接产出一行可粘贴的短码
+`地址列表#10位配对码`（形如 `https://xxx.trycloudflare.com,http://192.168.1.20:3090#A1B2C3D4E5`，配对码为 10 位十六进制），
+用于「人已出门、电脑在家」时把连接信息带到手机上；设备兑换配对码后才拿到设备令牌。
+`DSH1:` 长文本编码器已于 2.17.0 删除，服务端不再生成。WebUI 的「远程访问」页有对应按钮。
 
 ```sh
 curl -X POST http://127.0.0.1:3090/manage/config/text \
@@ -146,7 +148,7 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 | `scopes` | 设备权限，缺省为 5 项**非破坏性**权限（不含 `files.delete` / `settings.write`） |
 | `rootIds` | 授权的根，缺省为全部已注册根 |
 | `port` | 自动探测地址时拼接的端口，缺省取**实际监听端口**，取不到才用 `3090`（改过监听端口的机器上，按 3090 探测出来的地址全是死的） |
-| `endpoints` | 显式指定地址 `[{label, baseUrl}]`；缺省时自动探测本机非回环 IPv4 |
+| `endpoints` | 显式指定地址 `[{label, baseUrl}]`；缺省时自动探测本机非回环地址（IPv4/IPv6） |
 | `includeTunnel` | `true` 表示「**没跑就把隧道开起来**」并把它的公网地址排进候选第一位（v2.16.0）。缺省 `false`：生成文本是只读动作，不许它偷偷拉起公网入口；隧道没启用时回 `400 TUNNEL_DISABLED`，12 秒内拿不到地址回 `504 TUNNEL_URL_TIMEOUT` |
 
 ### 一个码多条路（v2.16.0）
@@ -155,7 +157,7 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 
 | 位置 | 谁在用 |
 | --- | --- |
-| `endpoints[0]` | **只认一个地址的老客户端**（`dsh-Chat` 的 `decodeDsh1` 取首个）。所以有隧道时它恒为隧道地址 —— 在家在外都通，是唯一不回归的选择 |
+| `endpoints[0]` | **只认一个地址的老客户端**（短码按逗号分割后取首个；历史 `DSH1:` 文本仍由客户端兼容解析）。所以有隧道时它恒为隧道地址 —— 在家在外都通，是唯一不回归的选择 |
 | 整张表 | 会探活的新客户端（历史 `dsh-companion` 的 `EndpointSelection.rank`，该仓已停止更新）：LAN 延迟 ≤ 最快 ×1.5 即优先，其余按延迟 |
 
 所以「局域网优先」是**客户端探活排序**的结果，不是数组顺序：同一份码在家里落到 LAN、出门落到隧道。
@@ -169,20 +171,22 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 响应 `201`：
 
 ```json
-{ "text": "DSH1:...", "displayName": "家里的电脑", "deviceName": "Pixel 9",
-  "endpoints": [{ "label": "局域网（eno1）", "baseUrl": "http://192.168.1.126:3090", "kind": "LAN" }],
-  "deviceId": "..." }
+{ "shortCode": "https://xxx.trycloudflare.com,http://192.168.1.126:3090#A1B2C3D4E5",
+  "displayName": "家里的电脑", "deviceName": "Pixel 9",
+  "endpoints": [
+    { "label": "云隧道", "baseUrl": "https://xxx.trycloudflare.com", "kind": "WAN" },
+    { "label": "局域网（eno1）", "baseUrl": "http://192.168.1.126:3090", "kind": "LAN" }] }
 ```
 
 两点刻意设计：
 
-- **响应不单独回传 `token`** —— 它已包含在 `text` 内，多一份只会让它出现在日志、
-  浏览器历史与开发者工具里。
-- **不返回配对码的 `expiresAt`** —— 那是配对码的十分钟有效期，而设备令牌**不过期**
-  （`devices` 表没有过期列）。回传它会被误读为「这段文本十分钟后失效」。
+- **响应不单独回传设备令牌** —— 短码里只有 10 位一次性配对码，设备兑换成功后才拿到
+  设备令牌；令牌只在兑换响应里出现一次，多一份只会让它出现在日志、浏览器历史与开发者工具里。
+- **不返回配对码的 `expiresAt`** —— 配对码十分钟有效，而设备令牌**不过期**
+  （`devices` 表没有过期列）。回传它会被误读为「这个码十分钟后连令牌一起失效」。
 
 探测不到任何非回环地址时返回 `400 NO_ENDPOINT`，此时应显式传 `endpoints`。
-`text` 内含设备令牌，等价于一把钥匙，只应发给自己。
+短码里的配对码等价于一把一次性钥匙，只应发给自己。
 
 ## Cloudflare 隧道管理
 
@@ -202,7 +206,7 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | `GET` | `/manage/cloudflare/status` | 当前隧道状态：`{ channel, url, running, enabled, error?, errorKey? }`。`enabled` 是用户落盘的选择（不是进程状态）：`create`/`stop` 分别置 true/false，进程意外退出不清它；会合服务只上报 `enabled` 的通道。未启动时 `running:false`、`url:null`。豁免判据 0 的端点之一，供本机面板读「隧道开着」；隧道来源的请求仍被判据 1/2/3 挡住（403），读不到隧道地址 |
-| `POST` | `/manage/cloudflare/create` | 查/建 `cloudflared` 可执行文件并启动 **Quick Tunnel**（转发到**隧道专用数据端口**，见下节；不是主监听端口 `3090`），响应 `201` 返回与 `status` 同构的状态。**请求体可选** `{ "configText": true }`（v2.5.2）：在隧道**起来之前**的这一次调用里等随机域名并顺带生成 `DSH1:` 令牌配置，响应在状态之外多带 `configText`（结构同 `POST /manage/config/text` 的 201），`url` 也回填为等到的地址；12s 内没等到地址则不带 `configText`、`url:null`，客户端可轮询 `status` 后补一步。`endpointLabel` 可改隧道那条候选的标签（缺省「云隧道」）。v2.16.0 起搭车生成的 `configText.endpoints` 是**多路候选**（隧道在前 + 本机 LAN/虚拟网）。启动成功后落盘 `enabled:true`（下载/端口失败不落盘） |
+| `POST` | `/manage/cloudflare/create` | 查/建 `cloudflared` 可执行文件并启动 **Quick Tunnel**（转发到**隧道专用数据端口**，见下节；不是主监听端口 `3090`），响应 `201` 返回与 `status` 同构的状态。**请求体可选** `{ "configText": true }`（v2.5.2）：在隧道**起来之前**的这一次调用里等随机域名并顺带生成短码 `地址列表#10位配对码`，响应在状态之外多带 `configText`（结构同 `POST /manage/config/text` 的 201：`shortCode` + `displayName` / `deviceName` + 候选 `endpoints`，可选 `iroh`），`url` 也回填为等到的地址；12s 内没等到地址则不带 `configText`、`url:null`，客户端可轮询 `status` 后补一步。`endpointLabel` 可改隧道那条候选的标签（缺省「云隧道」）。v2.16.0 起搭车生成的 `configText.endpoints` 是**多路候选**（隧道在前 + 本机 LAN/虚拟网）。启动成功后落盘 `enabled:true`（下载/端口失败不落盘） |
 | `POST` | `/manage/cloudflare/stop` | 停止当前隧道并落盘 `enabled:false`，返回 `200` 与状态。**唯一豁免判据 0 的写操作**（v2.5.2）：本机面板在隧道运行时仍可停机；经边缘（带转发/`cf-*` 头）仍 403 |
 | `GET` | `/manage/cloudflare/activity` | 创建期间的阶段进度（用户侧用它轮询画进度条）：`{ stage, labelKey, labelParams?, percent }`（v2.5.2 起文案为可本地化的 `labelKey`，不再下发拼好的中文）；`create` 结束即清空 |
 
@@ -226,7 +230,7 @@ dial sidecar，见 `dsh-Chat` 的「连接 → iroh」开关）。
 | --- | --- | --- |
 | `GET` | `/manage/iroh/status` | `{ enabled, running, relayMode, relayUrl?, ticket, error?, errorKey? }`。`ticket:null` = 未就绪。豁免判据 0（面板要知道在跑） |
 | `POST` | `/manage/iroh/settings` | 请求体 `{ enabled?, relayMode?, relayUrl? }`；返回 `{ settings, state }`。非法值 `400 IROH_SETTINGS_INVALID`（`errorKey:irohErrorRelayRequired`）。**不豁免判据 0**：隧道运行时改 relay 没有正当用途，先停再改 |
-| `POST` | `/manage/iroh/start` | 启动 serve，`201` 返回状态。可选 `{ "ticket": true }` 等 ticket 再返回；`{ "configText": true }` 额外搭车生成 `DSH1:` 配置文本（结构同 `/manage/config/text`，并多一个 `iroh:{ticket,relayMode,relayUrl?}` 字段）。15s 内拿不到 ticket 回 `504 IROH_TICKET_TIMEOUT` |
+| `POST` | `/manage/iroh/start` | 启动 serve，`201` 返回状态。可选 `{ "ticket": true }` 等 ticket 再返回；`{ "configText": true }` 额外搭车生成短码 `地址列表#10位配对码`（结构同 `/manage/config/text`：`shortCode` + 名称/候选地址，并多一个 `iroh:{ticket,relayMode,relayUrl?}` 字段）。15s 内拿不到 ticket 回 `504 IROH_TICKET_TIMEOUT` |
 | `POST` | `/manage/iroh/stop` | 停止 serve，`200` 返回状态。豁免判据 0（唯一收场出口） |
 
 `errorKey` 取值：`irohErrorBinaryMissing` / `irohErrorDownloadFailed` / `irohErrorExited` /
@@ -884,7 +888,7 @@ curl http://127.0.0.1:3090/api/v1/debug/host-services \
 
 ```json
 {
-  "pluginVersion": "2.4.2",
+  "pluginVersion": "x.y.z",
   "injected": [
     { "name": "sessionController", "available": true, "resolvable": true },
     { "name": "permissionPresets", "available": false, "resolvable": false,
@@ -1047,7 +1051,7 @@ assistant 消息，只有最后那条含正文。桥此前只送了 `role`，客
 每条被接受的 WebSocket 连接，第一帧都是 `connection.ready`，其 `data` 形如：
 
 ```json
-{ "bridgeVersion": "2.3.7", "capabilities": ["history-v1", "approvals-v1", "…"] }
+{ "bridgeVersion": "x.y.z", "capabilities": ["history-v1", "approvals-v1", "…"] }
 ```
 
 **请用 `capabilities` 做特性探测，不要硬比 `bridgeVersion`**：能力位回答的是「这台服务端**现在**

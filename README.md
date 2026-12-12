@@ -71,7 +71,7 @@
 ### 环境要求
 
 - 已安装并能正常启动的 DeepSeek Harness WebUI
-- DSH 内核 **`>=0.2.2-rc.1 <0.3.0`**（兼容 `0.2.2-rc.1` 及其后全部 `0.2.x`；schedule 的 create/edit 自 `0.2.2` 起才在内核 Remote 面上，附件读取也依赖 0.2.2 的新语义。历史适配记录见 [DSH 0.2.x 兼容性适配说明](./docs/project/DSH-0.2-COMPAT.md) 与 [DSH 0.2.2 适配调研](./docs/project/DSH-0.2.2-ADAPTATION.md)）。
+- DSH 内核 **`>=0.2.2-rc.1 <0.3.0`**（兼容 `0.2.2-rc.1` 及其后全部 `0.2.x`；schedule 的 create/edit 自 `0.2.2` 起才在内核 Remote 面上，附件读取也依赖 0.2.2 的新语义。历史适配记录见 [DSH 0.2.x 兼容性适配说明](./docs/project/DSH-0.2-COMPAT.md)）。
   `package.json` 的 `engines.dsh` 已声明同一范围 —— 内核按 semver 裁决，不满足时该插件被**禁用**（宿主进程不退出），用户可按内核提示授予精确版本豁免。
 - Node.js `^22.19.0` 或 `>=24.0.0`
 - 默认端口 `3090` 可用，或准备一个其他端口
@@ -85,11 +85,11 @@ dsh plugin --profile web add dsh-remote-bridge
 # 国内镜像更快时，指定 registry
 dsh plugin --profile web add dsh-remote-bridge --registry https://registry.npmmirror.com
 
-# ② GitHub Release 的 tarball
-dsh plugin --profile web add https://github.com/westanke/dsh-remote-bridge/releases/download/v2.14.0/dsh-remote-bridge-v2.14.0.tgz
+# ② GitHub Release 的 tarball（把 <ver> 换成 Releases 页最新 tag，不写死版本）
+dsh plugin --profile web add https://github.com/westanke/dsh-remote-bridge/releases/download/v<ver>/dsh-remote-bridge-v<ver>.tgz
 
 # ③ Gitee Release 的 tarball（国内访问更快）
-dsh plugin --profile web add https://gitee.com/westanke/dsh-remote-bridge/releases/download/v2.14.0/dsh-remote-bridge-v2.14.0.tgz
+dsh plugin --profile web add https://gitee.com/westanke/dsh-remote-bridge/releases/download/v<ver>/dsh-remote-bridge-v<ver>.tgz
 
 npx @deepseek-ai/dsh web
 ```
@@ -102,10 +102,10 @@ npx @deepseek-ai/dsh web
 
 重启 DSH 后，打开设置就能看到「手机设置」。它是**纯设置**，不含文件树；会话视图中工具轨迹旁的「文件」标签页已在 2.0.4 移除。**桌面端不再有浏览或编辑文件的界面**：独立页 `/dsh-workspace` 已在 2.2.0 删除，文件操作请走手机 App，或在会话里让 agent 用工具完成。
 
-从 GitHub Release 下载离线安装包时，可直接安装 tarball：
+从 GitHub Release 下载离线安装包时，可直接安装 tarball（文件名里的版本以 Releases 最新 tag 为准）：
 
 ```sh
-dsh plugin --profile web add ./dsh-remote-bridge-v2.14.0.tgz
+dsh plugin --profile web add ./dsh-remote-bridge-<ver>.tgz
 ```
 
 ## 第一次使用
@@ -244,7 +244,7 @@ dsh-Chat 1.0.57 起会先列 `hosts/` 目录、把账号下的每台桥都读出
 桥同时配套两个客户端仓，二者连的是同一套接口：
 
 - **[dsh-companion](https://github.com/westanke/dsh-companion)（[Gitee](https://gitee.com/westanke/dsh-companion)）** —— Android 客户端，上游 [dsh-android-app](https://github.com/Hakunm/dsh-android-app) 的 fork。**已停止维护更新**，仅作历史参考。
-- **[dsh-Chat](https://github.com/westanke/dsh-Chat)（[Gitee](https://gitee.com/westanke/dsh-Chat)）** —— Flutter 版（`app/`，Android 已发版 1.0.62，含 iOS 通道与 HarmonyOS Flutter-OH 宿主）与已冻结的旧 HarmonyOS ArkTS 版（`harmony/`）。协议基线要求桥 ≥ 2.10.0（协议 v3，子协议 `dsh-mobile-v1`）；`X-DSH-Client` 申报与帧内 `locale` 由 1.0.62 起提供（老客户端不带头时按中文兜底）。
+- **[dsh-Chat](https://github.com/westanke/dsh-Chat)（[Gitee](https://gitee.com/westanke/dsh-Chat)）** —— Flutter 版（`app/`，Android 已发版 1.0.62，含 iOS 通道与 HarmonyOS Flutter-OH 宿主）。协议基线要求桥 ≥ 2.10.0（协议 v3，子协议 `dsh-mobile-v1`）；`X-DSH-Client` 申报与帧内 `locale` 由 1.0.62 起提供（老客户端不带头时按中文兜底）。
 
 **另外：dsh-Go 里也有一块「接入」面板（v2.15.0 起）**。dsh-Go 有一套原生插件协议 —— 插件
 在 `package.json` 的 `dshGo` 里声明条目、在宿主进程内注册视图函数，App 直接画。我们用它放一个
@@ -530,7 +530,7 @@ dsh plugin --profile web remove dsh-remote-bridge
 无法启动（表现为「添加根目录返回 405」）。兼容层的完整说明——基于什么、为什么、改了什么、
 测了什么——见 [DSH 0.2.x 兼容性适配说明](./docs/project/DSH-0.2-COMPAT.md)。
 
-**对 DSH 0.2.1-rc.2 的适配结论**（2026-10-20 复核，依据 `docs/project/DSH-0.2.1-ADAPTATION.md`）：
+**对 DSH 0.2.1-rc.2 的适配结论**（2026-10-20 复核；原调研文档已随基线上移删除，结论保留）：
 本插件**刻意不 import 任何 `@deepseek-ai/*` 包**，全部宿主服务经结构类型 + Host 注入消费
 （见 `src/host/dsh-0.2-bridge.ts` 头注释）。逐一到 `0.2.1-rc.2` 实装包核对：`cordis.patch.yml`
 的 10 项 `inject` 服务名**全部仍存在且签名未变**，`engines.dsh` 在 0.2.1 被内核识别
@@ -585,7 +585,7 @@ pnpm check
 pnpm pack
 ```
 
-`pnpm check` 覆盖类型检查、文档一致性与测试；当前测试集为 **134 个测试文件 / 1627 个用例**，外加 **9 个浏览器层用例**（Playwright 实测量出的计算样式，含 375px 窄屏契约）。本轮帧上限相关 WS 用例已通过；完整门禁以合并前 `pnpm check` 为准。
+`pnpm check` 覆盖类型检查、文档一致性与测试；当前测试集为 **134 个测试文件 / 1618 个用例**，外加 **9 个浏览器层用例**（Playwright 实测量出的计算样式，含 375px 窄屏契约）。本轮帧上限相关 WS 用例已通过；完整门禁以合并前 `pnpm check` 为准。
 
 `npm pack` 的产物约 **0.64 MB**（v2.6.1 实测 669,434 字节，SHA-256 `9bf0189b…2cd35`）：2.2.0 删除独立页及其编辑器依赖、并关闭 source map 之后从 1.72 MB 降下来，之后随投影透传、权限 BFF 与五维加固小幅增长。
 
@@ -595,7 +595,7 @@ v2.5.0 在 DSH **0.2.1-rc.2** 上完成真机验证：14/14 宿主服务全部�
 CI 覆盖 Windows、Ubuntu 和 macOS **各两档内核**（`0.2.2-rc.1` 与 `0.2.2-rc.4`），
 即 `engines.dsh` 声明区间的下界与上界附近各测一次（issue #26 阶段 0.1）。
 
-**当前 HEAD（v2.28.0）的测试集**：134 个测试文件 / **1627 个用例**（`npx vitest run` 统计）。v2.28.0 补齐面板与 331 处宿主侧中文/英文双语文案、`message` 帧带 `locale`、`X-DSH-Client` 申报与一行 `[client-brief]` 注入；v2.27.x 的翻译内核调用面与 REST 弃用登记、v2.20 的图片块投影与短 TTL 缓存都在这条线上（明细见 `docs/project/CHANGELOG-DEV.md`）。合并前的 `pnpm check` 是完整门禁。
+**当前 HEAD（v2.28.0）的测试集**：134 个测试文件 / **1618 个用例**（`npx vitest run` 统计）。v2.28.0 补齐面板与 331 处宿主侧中文/英文双语文案、`message` 帧带 `locale`、`X-DSH-Client` 申报与一行 `[client-brief]` 注入；v2.27.x 的翻译内核调用面与 REST 弃用登记、v2.20 的图片块投影与短 TTL 缓存都在这条线上（明细见 `docs/project/CHANGELOG-DEV.md`）。合并前的 `pnpm check` 是完整门禁。
 
 **v2.16.0 的验证状态**：95 个测试文件 / **1073 个用例**全绿、`typecheck`/`docs:check`/构建通过。
 这一版把配置码升级成**有序候选列表**（`MOB-016`，issue IKX5K7）：一个 `DSH1:` 同时带隧道、LAN
@@ -614,7 +614,7 @@ CI 覆盖 Windows、Ubuntu 和 macOS **各两档内核**（`0.2.2-rc.1` 与 `0.2
 不在事件总线上广播）。唯一动作是复制接入信息 —— **没有任何写操作**，理由见上。清单与中英视图
 均过 App 侧官方检查器（`sdk/plugin-kit/bin/check.mjs`）判「能显示」。**dsh-Go App 真机未联调**。
 
-**v2.14.0 的验证状态**：93 个测试文件 / **1021 个用例**全绿、`typecheck`/`docs:check`/构建通过。
+**v2.14.0 的验证状态（历史；当前基线见[「从源码构建」的测试集](#从源码构建)）**：93 个测试文件 / **1021 个用例**全绿、`typecheck`/`docs:check`/构建通过。
 这一版补齐 dsh-Chat 的队列管理与目标 activation（issue IKX1ZM）：新增 `session-queues` /
 `queue-update` / `goals-get` 三帧与 `queue-item-updated` / `goal-updated` 两条推送（能力位
 `mobile-queue-v1` / `mobile-goal-activation-v1`）。队列读会话投影 `inbox`（冷会话的内核
@@ -765,4 +765,4 @@ DSH **0.2.1-rc.3** 隔离实例上**实跑验过**，不是静态推断：插件
 - npm：[`dsh-remote-bridge`](https://www.npmjs.com/package/dsh-remote-bridge)（[国内镜像](https://registry.npmmirror.com/dsh-remote-bridge)）
 - 许可证：[GNU Affero General Public License v3.0](./LICENSE)
 - Android 客户端：dsh-companion（[GitHub](https://github.com/westanke/dsh-companion) · [Gitee](https://gitee.com/westanke/dsh-companion)），上游 [dsh-android-app](https://github.com/Hakunm/dsh-android-app) 的 fork；**已停止维护更新**，仅作历史参考
-- 主要客户端仓：dsh-Chat（[GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)），内含 Flutter 版（Android 1.0.62，含 iOS 通道与 HarmonyOS Flutter-OH 宿主）与已冻结的旧 HarmonyOS ArkTS 版
+- 主要客户端仓：dsh-Chat（[GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)），内含 Flutter 版（Android 1.0.62，含 iOS 通道与 HarmonyOS Flutter-OH 宿主）

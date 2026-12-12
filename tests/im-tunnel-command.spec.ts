@@ -1,27 +1,22 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CandidateScope } from '../src/host/config-text.ts'
 import {
-  createTunnelCommand,
   createTunnelTool,
   formatTunnelReply,
-  registerTunnelCommand,
+  handleTunnelInvocation,
   registerTunnelTool,
-  TUNNEL_COMMAND_DESCRIPTION,
-  TUNNEL_COMMAND_NAME,
   TUNNEL_TOOL_DESCRIPTION,
   TUNNEL_TOOL_NAME,
-  type TunnelCommandOutcome,
-  type TunnelCommandRegistry,
   type TunnelCommandResult,
 } from '../src/host/im-command.ts'
 
 /**
- * `/tunnel` 命令的纯逻辑测试。
+ * `/remote tunnel` 执行体的纯逻辑测试（2026-12-10 起 `/tunnel` 已并入 `/remote`）。
  *
- * 这条命令是把「公网入口」交到一个聊天窗口里，所以测试重点不是「能不能开」，
- * 而是四件事：**参数只接受地址范围**（动词一律拒绝，不给自己留第二个入口）、
- * **范围要原样传到宿主侧**（issue #2）、**失败要回可读原因**（聊天记录里不该出现
- * 堆栈）、**并发要挡住**（IM 连发两条不该 spawn 两次）。
+ * 入口层用例（命令名/描述/hint、范围透传、动词拒绝）由
+ * `tests/remote-command.spec.ts` 的 `/remote tunnel` 组覆盖，这里不再重复；
+ * 本文件只测执行体本身：**每次都签发新码**、**失败只回可读原因**、
+ * **并发要挡住**、**回执形状稳定**。`open_tunnel_config` 工具组在下方。
  */
 
 const RESULT: TunnelCommandResult = {
@@ -40,96 +35,28 @@ function fakeDeps(openTunnel: (scope?: CandidateScope) => Promise<TunnelCommandR
   return { openTunnel, logger: { info: vi.fn(), warn: vi.fn() } }
 }
 
-describe('/tunnel 命令', () => {
-  it('成功时回聊天消息：地址 + 一次性配对码，且不再贴长 DSH1 文本（IM 转发会改字符）', async () => {
-    const command = createTunnelCommand(fakeDeps(async () => RESULT))
-    const outcome = await command.handler({ rawInput: '' })
-    expect(outcome.kind).toBe('success')
-    const text = (outcome as { text: string }).text
-    expect(text).toContain(RESULT.urls[0])
-    expect(text).toContain(RESULT.pairingCode)
-    // 回归锚：长文本经 IM 转发后掉字符，令牌变成「库里不存在的一枚」→ 连接必失败。
-    expect(text).not.toContain('DSH1:')
-    // 用户要照抄的那一行必须独占第一行：多条地址 + 一个配对码。
-    expect(text.split('\n')[0]).toBe(SHORT_CODE)
-    // LAN 与虚拟网地址也要在里面 —— 否则在家还得绕隧道。
-    expect(text).toContain(RESULT.urls[1]!)
-    expect(text).toContain(RESULT.urls[2]!)
-  })
-
+describe('handleTunnelInvocation（/remote tunnel 执行体）', () => {
   it('每执行一次都签发新配对码（隧道地址复用，码必须换）', async () => {
     // 桥侧同一时刻只允许一个隧道：第二次拿到同一个 url、但必须是新码，
-    // 否则用户「用完一次再发 /tunnel」拿到的还是过期码（真机 2026-11-23）。
+    // 否则用户「用完一次再发 /remote tunnel」拿到的还是过期码（真机 2026-11-23）。
     const codes: string[] = []
-    const command = createTunnelCommand(fakeDeps(async () => {
+    const deps = fakeDeps(async () => {
       const code = `CODE-${codes.length + 1}`
       codes.push(code)
       return { ...RESULT, pairingCode: code }
-    }))
-    const first = await command.handler({ rawInput: '' })
-    const second = await command.handler({ rawInput: '' })
+    })
+    const first = await handleTunnelInvocation(deps, '')
+    const second = await handleTunnelInvocation(deps, '')
     expect((first as { text: string }).text.split('\n')[0]).toContain('CODE-1')
     expect((second as { text: string }).text.split('\n')[0]).toContain('CODE-2')
     expect((second as { text: string }).text).toContain(RESULT.urls[0]!)
     expect(codes).toEqual(['CODE-1', 'CODE-2'])
   })
 
-  it('不带参数按默认 all 走（不传范围，等于 2.17.x 的全量候选）', async () => {
-    const openTunnel = vi.fn(async (_scope?: CandidateScope) => RESULT)
-    const command = createTunnelCommand(fakeDeps(openTunnel))
-    const outcome = await command.handler({ rawInput: '' })
-    expect(outcome.kind).toBe('success')
-    expect(openTunnel).toHaveBeenCalledTimes(1)
-    expect(openTunnel.mock.calls[0]?.[0]).toBe('all')
-    // 默认范围不往回执里塞范围前缀：老消息形状不变。
-    expect((outcome as { text: string }).text.split('\n')[1]).not.toContain('本范围')
-  })
-
-  it('四个范围参数原样透传（大小写与空白不敏感）', async () => {
-    const seen: Array<CandidateScope | undefined> = []
-    const command = createTunnelCommand(fakeDeps(async (scope) => {
-      seen.push(scope)
-      return RESULT
-    }))
-    for (const rawInput of ['lan', ' LAN ', 'wan', 'Tun', 'all']) {
-      const outcome = await command.handler({ rawInput })
-      expect(outcome.kind).toBe('success')
-    }
-    expect(seen).toEqual(['lan', 'lan', 'wan', 'tun', 'all'])
-  })
-
-  it('回执第二行标出范围（lan / wan 与 all 的回执不能长得一样）', async () => {
-    const command = createTunnelCommand(fakeDeps(async () => RESULT))
-    const lan = await command.handler({ rawInput: 'lan' })
-    const wan = await command.handler({ rawInput: 'wan' })
-    expect((lan as { text: string }).text.split('\n')[1]).toContain('本范围：局域网')
-    expect((wan as { text: string }).text.split('\n')[1]).toContain('本范围：外网 + 虚拟网 + IPv6')
-    // 第一行仍是可直接复制的那一行短码，范围只进第二行的说明。
-    expect((lan as { text: string }).text.split('\n')[0]).toBe(SHORT_CODE)
-  })
-
-  it('动词参数仍一律拒绝，且不消耗一次开隧道（/tunnel stop 这类第二入口不存在）', async () => {
-    const openTunnel = vi.fn(async (_scope?: CandidateScope) => RESULT)
-    const command = createTunnelCommand(fakeDeps(openTunnel))
-    for (const rawInput of ['stop', 'open', ' status ', '--force', 'lan stop']) {
-      const outcome = await command.handler({ rawInput })
-      expect(outcome.kind).toBe('error')
-      expect((outcome as { text: string }).text).toContain('用法')
-    }
-    expect(openTunnel).not.toHaveBeenCalled()
-  })
-
-  it('input.hint 列出四个范围（IM 没有补全，hint 是唯一的发现入口）', () => {
-    const command = createTunnelCommand(fakeDeps(async () => RESULT))
-    expect(command.input.hint).toBe('[lan|wan|tun|all]')
-    expect(TUNNEL_COMMAND_DESCRIPTION).toMatch(/lan \/ wan \/ tun \/ all/)
-  })
-
   it('失败时只回可读原因，不把堆栈塞进聊天记录', async () => {
-    const command = createTunnelCommand(fakeDeps(async () => {
+    const outcome = await handleTunnelInvocation(fakeDeps(async () => {
       throw new Error('cloudflared 下载失败，请检查网络')
-    }))
-    const outcome = await command.handler({ rawInput: '' })
+    }), '')
     expect(outcome.kind).toBe('error')
     const text = (outcome as { text: string }).text
     expect(text).toContain('开隧道失败')
@@ -138,10 +65,9 @@ describe('/tunnel 命令', () => {
   })
 
   it('非 Error 抛出物也能降级成文本，不会二次抛错', async () => {
-    const command = createTunnelCommand(fakeDeps(async () => {
+    const outcome = await handleTunnelInvocation(fakeDeps(async () => {
       throw 'boom'
-    }))
-    const outcome = await command.handler({ rawInput: '' })
+    }), '')
     expect(outcome.kind).toBe('error')
     expect((outcome as { text: string }).text).toContain('boom')
   })
@@ -151,10 +77,18 @@ describe('/tunnel 命令', () => {
     const openTunnel = vi.fn(() => new Promise<TunnelCommandResult>(resolve => {
       release = () => resolve(RESULT)
     }))
-    const command = createTunnelCommand(fakeDeps(openTunnel))
+    const deps = fakeDeps(openTunnel)
+    // 与 `/remote` 命令相同的单飞锁：由调用方提供 acquire / release。
+    let inFlight = false
+    const acquire = () => {
+      if (inFlight) return false
+      inFlight = true
+      return true
+    }
+    const releaseLock = () => { inFlight = false }
 
-    const first = command.handler({ rawInput: '' })
-    const second = await command.handler({ rawInput: '' })
+    const first = handleTunnelInvocation(deps, '', acquire, releaseLock)
+    const second = await handleTunnelInvocation(deps, '', acquire, releaseLock)
     expect(second.kind).toBe('error')
     expect((second as { text: string }).text).toContain('还没结束')
 
@@ -164,25 +98,9 @@ describe('/tunnel 命令', () => {
 
     // 结束后可以再来一次（in-flight 标志必须复位）。注意每次调用都会重置 release，
     // 所以要先发起、再放行，不能直接 await 一个没人解开的 promise。
-    const third = command.handler({ rawInput: '' })
+    const third = handleTunnelInvocation(deps, '', acquire, releaseLock)
     release?.()
     expect((await third).kind).toBe('success')
-  })
-
-  it('注册到内核时用固定的名字与描述，且返回可注销的 disposer', () => {
-    const disposer = vi.fn()
-    const registered: { name: string; description: string }[] = []
-    const registry: TunnelCommandRegistry = {
-      register(definition) {
-        registered.push({ name: definition.name, description: definition.description })
-        return disposer
-      },
-    }
-    const dispose = registerTunnelCommand(registry, fakeDeps(async () => RESULT))
-    expect(registered).toEqual([{ name: TUNNEL_COMMAND_NAME, description: TUNNEL_COMMAND_DESCRIPTION }])
-    expect(dispose).toBe(disposer)
-    dispose()
-    expect(disposer).toHaveBeenCalledTimes(1)
   })
 
   it('formatTunnelReply 的输出形状稳定（IM 消息分段依赖它）', () => {
@@ -193,11 +111,6 @@ describe('/tunnel 命令', () => {
     expect(lines[1]).toMatch(/导入框/)
     expect(lines[1]).not.toContain(RESULT.pairingCode)
     expect(lines).toHaveLength(2)
-  })
-
-  it('handler 返回值的 kind 只有 success / error 两种（内核只认这两种）', () => {
-    const outcomes: TunnelCommandOutcome['kind'][] = ['success', 'error']
-    expect(outcomes).toEqual(['success', 'error'])
   })
 })
 

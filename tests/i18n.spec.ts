@@ -4,9 +4,7 @@ import { translate, type MessageKey } from '../src/client/i18n.tsx'
 
 describe('workspace translations', () => {
   it('defaults to complete Chinese and English message formatting', () => {
-    expect(translate('zh-CN', 'workspaceSettings')).toBe('工作区设置')
     expect(translate('zh-CN', 'savedSize', { size: '12 B' })).toBe('已保存 12 B')
-    expect(translate('en', 'workspaceSettings')).toBe('Workspace settings')
     expect(translate('en', 'trashConfirm', { path: 'src/app.ts' })).toContain('src/app.ts')
   })
 
@@ -29,16 +27,11 @@ describe('workspace translations', () => {
   })
 
   // The panel used to be called 「工作区设置」, which named the wrong thing once the file workspace
-  // left it: what it holds now is phone access. `workspaceSettings` must survive untouched though —
-  // the standalone /dsh-workspace page really is the file workspace and still uses it.
-  it('separates the phone-settings label from the workspace-settings one', () => {
+  // left it: what it holds now is phone access. The standalone /dsh-workspace page no longer
+  // references the old workspace-settings key, so only the phone-settings label is live.
+  it('labels the panel as phone settings', () => {
     expect(translate('zh-CN', 'phoneSettings')).toBe('手机设置')
-    expect(translate('zh-CN', 'workspaceSettings')).toBe('工作区设置')
     expect(translate('en', 'phoneSettings')).toBe('Phone settings')
-    expect(translate('en', 'workspaceSettings')).toBe('Workspace settings')
-  })
-
-  it('interpolates the QR alt text with the client and site name', () => {
   })
 
   // 2026-11-25：dsh-companion（DSH 伴侣）的两张二维码已撤（issue IKXRAD），

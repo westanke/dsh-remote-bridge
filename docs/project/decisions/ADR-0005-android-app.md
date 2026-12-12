@@ -1,6 +1,6 @@
 # ADR-0005：独立原生 Android App
 
-- 状态：accepted
+- 状态：superseded（由三仓拆分 + dsh-Chat（Flutter）取代）
 - 日期：2026-08-14
 
 ## 决策

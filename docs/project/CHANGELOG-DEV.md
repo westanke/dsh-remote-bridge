@@ -1,6 +1,23 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 2026-12-12 docs 清理
+
+纯文档清理，行为零变化。
+
+- 协议面纠偏：事件流由 SSE 改为 **WS 广播**（`ws://HOST:PORT/api/v1/events`），监听默认 `::`，
+  配置凭据统一为短码 `地址列表#10位配对码`，删掉示例里的 `DSH1:` / `token` 字段。
+- 面板结构收敛为 **3 张主卡（远程访问 / iroh 隧道 / 设备）+ 1 张高级卡（根目录，四个分区）**，
+  `src/client/` 8 文件、`cards/` 9 文件，`ADMIN_TABS` 3 / `ADVANCED_TABS` 1。
+- 版本与基线去写死：README 安装示例改 `<ver>` 占位（以 Releases 最新 tag 为准），
+  API 示例版本改 `x.y.z`；STATUS 顶部单列当前版本 `2.28.0` / 内核 `0.2.2-rc.4` / 134 文件 1618 用例。
+- 历史件收口：删除 `DSH-0.2.1-ADAPTATION.md` 与 `DSH-0.2.2-ADAPTATION.md` 两份一次性差距调研
+  （`status: open` 条目为零），保留仍被多份文档引用的 `DSH-0.2-COMPAT.md`；旧 `/tunnel`、
+  ArkTS `harmony/` 路径与七卡描述统一标注「历史」。
+- ADR-0005/0006 标记 `superseded`，由三仓拆分 + `dsh-Chat`（Flutter）取代。
+
+**验证**：`./node_modules/.bin/tsx scripts/check-project-docs.ts` 全绿。
+
 ## 2.28.0+文档对齐 · 2026-12-12 · 全仓文档按现状对齐，删掉三份过期/一次性文档
 
 **为什么**：v2.28.0 发版后发现文档里还留着 Compose 时代的客户端描述、`0.1.0-rc.5` 的内核基线、

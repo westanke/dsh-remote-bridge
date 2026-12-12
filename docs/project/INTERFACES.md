@@ -528,7 +528,7 @@ export class FileService {  // 构造 (database, emit)
 | `IrohTunnelManager` / `IrohSettingsStore` / `parseIrohSettings` / `relayArgs` / `extractTicket` / `isValidRelayUrl` | `iroh.ts` | iroh 隧道（实验性第二 provider）：serve 生命周期、relay 设置校验与落盘、ticket 解析 |
 | `ensureIrohServe` / `probeMirrors` / `mirrorBases` / `irohServeAssetName` / `defaultIrohServePath` / `parseSha256File` / `IROH_SERVE_VERSION` | `iroh-bin.ts` | `iroh-serve` 分发：平台资产名（`iroh-serve-<ver>-<os>-<arch>`）、三站并发 `GET Range: bytes=0-0` 探活择源、跟 302 下载 + sha256 校验 + 原子落盘 |
 | `CloudflaredTunnelManager` / `ensureCloudflared` / `downloadUrlFor` / `archSuffix` / `cloudflaredBinaryName` / `writeFromDeb` / `writeFromTgz` / `extractQuickTunnelUrl` / `downloadHttps` / `isDebSource` | `cloudflared.ts` | 隧道管理（三平台归档：linux 裸二进制 / windows `.exe` / darwin `.tgz`；先复用本机/DSH 缓存/PATH 再下载，issue #1） |
-| `classifyHost` / `detectEndpoints` / `normalizeBaseUrl` / `composeCandidates` / `filterCandidatesByScope` / `parseCandidateScope` / `candidateUrlsFor` / `defaultDisplayName` / `DEFAULT_PORT` / `KIND_LABEL` / `EndpointKind` / `CandidateSources` / `CandidateScope` / `CANDIDATE_SCOPES` / `DEFAULT_CANDIDATE_SCOPE` / `CANDIDATE_SCOPE_LABEL` | `config-text.ts` | 候选地址表与多路候选（`composeCandidates`：隧道在前 + 本机 LAN/虚拟网，地址去重）；`filterCandidatesByScope` 按 `/tunnel` 的范围参数裁剪（issue #2）；`candidateUrlsFor` 是「配对码下面列哪些地址」的唯一出口（issue #3）。2.17.0 起不再导出 `DSH1:` 编码器（issue #28：IM 长文本掉字符） |
+| `classifyHost` / `detectEndpoints` / `normalizeBaseUrl` / `composeCandidates` / `filterCandidatesByScope` / `parseCandidateScope` / `candidateUrlsFor` / `defaultDisplayName` / `DEFAULT_PORT` / `KIND_LABEL` / `EndpointKind` / `CandidateSources` / `CandidateScope` / `CANDIDATE_SCOPES` / `DEFAULT_CANDIDATE_SCOPE` / `CANDIDATE_SCOPE_LABEL` | `config-text.ts` | 候选地址表与多路候选（`composeCandidates`：隧道在前 + 本机 LAN/虚拟网，地址去重）；`filterCandidatesByScope` 按 `/remote` 的范围参数裁剪（issue #2）；`candidateUrlsFor` 是「配对码下面列哪些地址」的唯一出口（issue #3）。2.17.0 起不再导出 `DSH1:` 编码器（issue #28：IM 长文本掉字符） |
 | `defaultRemoteHost` / `resolveListenerHost` / `listenOptionsFor` / `normalizeListenerHost` / `normalizeListenerPort` / `loopbackFor` / `DEFAULT_REMOTE_HOST` | `listener-config.ts` | 监听配置（Windows 默认 `::` 双栈并迁移历史 `0.0.0.0`，回环仍绑 `127.0.0.1`，issue #1） |
 | `probeHostServices` / `INJECTED_SERVICE_NAMES` / `OPTIONAL_SERVICE_NAMES` / `HostServiceReport` | `host-service-probe.ts` | 注入面探针 |
 | `BffRest` / `createBffRest` / `BffRoute` / `BffRestOptions` / `RestIo` / `ScheduleCreatePort` | `bff-rest.ts` | App 侧 REST BFF 的薄分发层（九条路由 → 三个域模块；JSON 体 32 KiB、chunk 体 1 MiB+4 KiB、speech 体 8 MiB） |
@@ -553,11 +553,11 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | --- | --- | --- |
 | `WorkspaceApiError` / `DirectoryPage` / `ContentResult` | `api.ts` | 浏览器侧 REST 客户端 |
 | 客户端插件入口（slot 注册） | `index.tsx` | 面板与图片交接渲染的注册点 |
-| 手机设置面板外壳 | `workspace.tsx` | 分区常量（`ADMIN_TABS` 5 张 / `ADVANCED_TABS` 3 张）、共享状态（refresh / 隧道 / 通知）、`CardsProvider` 接线 |
+| 手机设置面板外壳 | `workspace.tsx` | 分区常量（`ADMIN_TABS` 3 张 / `ADVANCED_TABS` 1 张）、共享状态（refresh / 隧道 / 通知）、`CardsProvider` 接线 |
 | 卡片共享上下文 | `cards/context.ts` | `CardsContext` / `useCards()`：至少两卡共用的状态与动作 |
 | 卡片外壳 | `cards/shell.tsx` | `SettingsCard` / `AdvancedGroup` / `tabIcon` / `tabLabelKey` / `tabDescKey` / `TAB_DESC_KEYS` |
 | 跨卡小部件与纯函数 | `cards/shared.tsx` | `CopyButton` / `formatBytes` / `formatEndpoint` / `messageOf` / `apiErrorKey` / `pluginStateKey` / `delay` |
-| 八张设置卡 | `cards/{roots,remote,tunnel,devices,trash,image,plugins,app-download}.tsx` | 每卡一个文件，签名统一 `{ open, onToggle }` |
+| 六张设置卡/分区 | `cards/{devices,iroh,remote,rendezvous,roots,tunnel}.tsx` | 每卡一个文件，签名统一 `{ open, onToggle }`；主列表 devices / iroh / remote / tunnel，高级组 roots，另有 rendezvous 分区 |
 | `PLUGINS_TAB_ID` / `PLUGINS_TAB_KIND` / `pluginsTabDefinition` / `PluginsTabTitle` / `makePluginsTabBody` | `plugins.tsx` | 插件清单的右侧栏 tab：`SidebarRightTabDefinition` + guide 卡片（rc.3 起可 pin） |
 | 交接消息解析 | `handoff.tsx` | 用户消息行首标记 → 图片 |
 | 语言 store 与文案 | `i18n.tsx` | `zh-CN` / `en` |
@@ -597,7 +597,7 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 5. **合约测试**：`tests/` 下补正向与拒绝路径；修 bug 必须带回归用例。
 6. **本文与锚点**：更新上面相应小节 + 文末 `interfaces-check` 区。
 7. **`pnpm check`**：typecheck → test → docs:check → build，全绿再提交。
-8. 跨仓影响：需要 `dsh-companion` 跟进的，先在本仓发版，再改 App（App 只消费公开 API）。
+8. 跨仓影响：需要历史客户端（已停更）跟进的，先在本仓发版，再改 App（App 只消费公开 API）。
 
 ---
 
@@ -763,7 +763,7 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export const PANEL_ID` | `src/host/dsh-go-panel.ts` | const |
 | `export const QR_ASSETS` | `src/host/dsh-go-panel.ts` | const（面板最底部并排的两张客户端下载二维码：`asset:` 引用 + 短标签 `caption`，须与 `package.json` 的 `dshGo.assets` 并存） |
 | `export function createRemoteCommand` | `src/host/remote-command.ts` | function（`/remote` 命令：空参=all，off/close/stop=关闭，`tunnel`/`iroh` 为功能后缀，裸 tun 指路 `/remote tunnel`） |
-| `export async function handleTunnelInvocation` | `src/host/im-command.ts` | function（`/remote tunnel` 与旧 `/tunnel` 共用的执行体：范围校验 + 回执 + 单飞） |
+| `export async function handleTunnelInvocation` | `src/host/im-command.ts` | function（旧 `/tunnel` 执行体：命令已不注册，仅测试引用；范围校验 + 回执 + 单飞） |
 | `export function formatIrohSuffix` | `src/host/remote-command.ts` | function（`/remote iroh` 回执：ticket 首行 + 中继一句） |
 | `export function formatRemoteReply` | `src/host/remote-command.ts` | function（回执：第一行短码，第二行范围/监听/有效期；`rootCount === 0` 时追加一句「码能用但手机看不到文件」，issue #8） |
 | `export async function openRemoteForCommand` | `src/host/remote-command.ts` | function（宿主半侧：未开→enable+轮询 operation；已开→createPairing；库里没有根时先按 `RouterOptions.ensureWorkspaceRoot()` 补登记一次，仍为空也照发码，issue #8） |

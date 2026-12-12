@@ -5,7 +5,7 @@
 
 > 生成时间：2026-12-12。桥版本 `2.28.0`（`package.json`）。
 > 客户端基线：`dsh-Chat` 1.0.62（Flutter，代码在 `app/lib`）。
-> 桥侧测试基线：134 个测试文件 / 1627 个用例。
+> 桥侧测试基线：134 个测试文件 / 1618 个用例。
 >
 > 能力位全集是 `src/host/capabilities.ts` 的 `BRIDGE_CAPABILITIES`，共 **57** 条，
 > 顺序即文件顺序。`tests/capabilities.spec.ts` 会拿每条位旁的注释去
@@ -184,7 +184,7 @@ grep -rn "\\['images'\\]" app/lib/bridge/models.dart
 grep -rn "pluginManager/listBundles\|pluginManager/setBundleEnabled" app/lib
 grep -rn "speech-transcribe" app/lib/bridge/speech.dart
 
-# 桥侧测试文件数（基线 134 / 1627，2026-12-12）
+# 桥侧测试文件数（基线 134 / 1618，2026-12-12）
 find tests -name '*.spec.ts' | wc -l
 ```
 

@@ -153,6 +153,8 @@ describe('/remote 命令', () => {
     expect(openTunnel).toHaveBeenCalledWith('all')
     expect(outcome.kind).toBe('success')
     expect(outcome.text.split('\n')[0]).toBe(`https://abc.trycloudflare.com#${CODE}`)
+    // issue #28 负向锚：长文本经 IM 转发会掉字符，令牌变成「库里不存在的一枚」→ 连接必失败。
+    expect(outcome.text).not.toContain('DSH1:')
 
     await command.handler({ rawInput: 'tunnel LAN' })
     expect(openTunnel.mock.lastCall?.[0]).toBe('lan')

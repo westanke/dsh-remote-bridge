@@ -49,7 +49,7 @@ dsh-remote-bridge/
 
 ```
                      ┌──────────────────────────────────────────┐
-  HTTP/SSE/WS 请求 →  │ src/host/server.ts                        │  监听器 + 鉴权装配 + 事件扇出
+  HTTP/WS 请求 →      │ src/host/server.ts                        │  监听器 + 鉴权装配 + 事件扇出
                      │  （RemoteApiServer / attachEmbeddedRoutes）│
                      └───────────────┬──────────────────────────┘
                                      ↓
@@ -75,7 +75,7 @@ dsh-remote-bridge/
     event-bus.ts                进程内事件总线 → server.ts 扇出到 WebSocket
     image-handoff.ts            识图路径设置 + 只读图片路由
     cloudflared.ts              Cloudflare 隧道进程管理
-    config-text.ts              DSH1: 配置文本编解码
+    config-text.ts              有序候选合成、范围过滤、短码组装
     path-policy.ts / root-resolver.ts / all-paths.ts / history-budget.ts / history-questions.ts / wire-json.ts / errors.ts / error-codes.ts
     host-service-probe.ts       注入面探针（观测，不参与业务）
 ```
@@ -148,20 +148,20 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `history-budget.ts` | 历史响应的字节预算与从最旧端裁剪（防手机端 OOM） |
 | `history-questions.ts` | 只列每轮用户提问的窄口（抽取判据 + 桥内翻页，配 `history-questions-v1`） |
 | `listener-config.ts` | 监听地址/端口归一化 |
-| `config-text.ts` | `DSH1:` 配置文本编解码与端点分类 |
+| `config-text.ts` | 有序候选合成、范围过滤、短码组装（`地址列表#10位配对码`）与端点分类 |
 | `image-handoff.ts` | 识图路径设置、文件名词白名单、媒体类型嗅探、只读图片路由 handler |
 | `cloudflared.ts` | `CloudflaredTunnelManager`：cloudflared 二进制下载（择源）与隧道进程管理 |
 | `iroh.ts` | `IrohTunnelManager`：iroh serve 进程管理（ticket、relay 模式设置落盘、错误键） |
 | `host-service-probe.ts` | 注入面探针：记录哪些 host service 真的注入了（**只在 apply 期间采样**） |
 | `dsh-go-panel.ts` | dsh-Go 原生界面（v2.15.0）：只读「接入」面板 + 状态条，读 `server.status` / `CloudflaredTunnelManager.publicState` / `database.listDevices`；挂载点只有 `index.ts`，与设备协议面无交叉 |
 
-### 3.2 `src/client/` —— DSH WebUI 浏览器半边（9 个文件 + `cards/` 下的 10 个卡片文件）
+### 3.2 `src/client/` —— DSH WebUI 浏览器半边（8 个文件 + `cards/` 下的 9 个文件）
 
 | 文件 | 职责 |
 | --- | --- |
 | `index.tsx` | 客户端插件入口：向 `settings.section` 等 slot 注册组件 |
-| `workspace.tsx` | 「📱 手机设置」面板**外壳**：分区常量（`ADMIN_TABS` 4 张 / `ADVANCED_TABS` 2 张）、共享状态（refresh / 隧道 / 通知）、`CardsProvider` 接线。每张卡的内容在 `cards/*.tsx` |
-| `cards/*.tsx` | 每张设置卡一个文件（10 个）。`context.ts` 是共享层，`shell.tsx` 是卡片外壳，`shared.tsx` 是跨卡小部件；其余 7 个各是一张卡 |
+| `workspace.tsx` | 「📱 手机设置」面板**外壳**：分区常量（`ADMIN_TABS` 3 张 / `ADVANCED_TABS` 1 张）、共享状态（refresh / 隧道 / 通知）、`CardsProvider` 接线。每张卡的内容在 `cards/*.tsx` |
+| `cards/*.tsx` | 每张设置卡一个文件（9 个）。`context.ts` 是共享层，`shell.tsx` 是卡片外壳，`shared.tsx` 是跨卡小部件；其余 6 个各是一张卡或分区（devices / iroh / remote / rendezvous / roots / tunnel） |
 | `plugins.tsx` | 插件清单的右侧栏形态：`SidebarRightTabDefinition` + guide 卡片（rc.3 起可 pin），body 复用 `/settings/plugins` |
 | `handoff.tsx` | 图片交接消息 → 真图片（只认用户消息里的行首标记，挂在 `conversation.chat.turnTail` 座位） |
 | `i18n.tsx` | 双语文案与语言 store（`zh-CN` / `en`），跨 slot 同步 |
@@ -325,7 +325,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/cloudflared.ts` | file | Cloudflare 隧道与二进制管理 |
 | `src/host/iroh.ts` | file | iroh 隧道（实验性第二 provider）：serve 生命周期、relay 设置、ticket 解析 |
 | `src/host/iroh-bin.ts` | file | `iroh-serve` 分发层：按平台拼资产名（linux/darwin/windows × amd64/arm64）、三站（AtomGit→Gitee→GitHub）并发 HEAD 测速择源、下载后较 `sha256` 再原子落盘到 `<dataDir>/iroh-bin/`；`IROH_SERVE_MIRRORS` 可整体覆盖 |
-| `src/host/config-text.ts` | file | DSH1 配置文本编解码 |
+| `src/host/config-text.ts` | file | 有序候选合成、范围过滤、短码组装 |
 | `src/host/database.ts` | file | node:sqlite 持久层组合根（连接/PRAGMA/迁移装配/跨表族事务，公开方法委托到 db/*.ts） |
 | `src/host/db/` | dir | 持久层按表族拆的模块（2026-10-31 从 database.ts 拆出，issue #5） |
 | `src/host/db/audit.ts` | file | 审计表族 AuditTable（append/list/prune 两段删除；只存 id/时间/动作/详情 JSON） |

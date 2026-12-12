@@ -29,9 +29,6 @@
 
 The interface is bilingual and defaults to Chinese, and **the strings the bridge generates for apps follow the client's language too**: pairing, device, tunnel, host-command and image-handoff copy read `Accept-Language` on REST, and the `locale` field inside the `message` frame on WebSocket (that channel has no request headers, which is why the frame field exists). Clients may also declare themselves via `X-DSH-Client` (version / platform / screen / language / theme / font scale); the bridge writes one session-level brief **only when the driving client changes**, never every turn, so prompt caches stay warm. Prebuilt packages run on Windows, macOS, and Linux without compiling on the target server.
 
-> **Version warning**: the published `v2.0.0` and `v2.0.1` have serious defects (`v2.0.0` fails to read any historical images; `v2.0.1` cannot activate the plugin). Use **`v2.2.0`** (or ≥ `v2.0.4`).
-> `v2.0.2` and `v2.0.3` were **never released** — do not look for installers under those version numbers.
->
 > **DSH 0.2.x compatibility** and the **0.2.1-rc.2 adaptation notes** involve the trade-offs of the
 > injected services and run long, so they live in
 > [Compatibility & known limits](#compatibility--known-limits) — worth a skim before installing.
@@ -74,8 +71,7 @@ So seeing `dsh-workspace` in a REST address or the state directory is **expected
 - DSH kernel **`>=0.2.2-rc.1 <0.3.0`** (compatible with `0.2.2-rc.1` and every later `0.2.x`;
   schedule create/edit only exists on the kernel remote surface since `0.2.2`, and attachment
   reads rely on the 0.2.2 semantics — see
-  [DSH 0.2.x compatibility notes](./docs/project/DSH-0.2-COMPAT.md) and the
-  [DSH 0.2.2 adaptation survey](./docs/project/DSH-0.2.2-ADAPTATION.md)).
+  [DSH 0.2.x compatibility notes](./docs/project/DSH-0.2-COMPAT.md)).
   `package.json` declares the same range under `engines.dsh`; the kernel resolves it with semver and
   only **disables** the plugin when unmet (the host process keeps running), with the user able to
   grant an exact-version exemption as the kernel suggests.
@@ -91,11 +87,11 @@ dsh plugin --profile web add dsh-remote-bridge
 # ...or point at the mainland-China mirror
 dsh plugin --profile web add dsh-remote-bridge --registry https://registry.npmmirror.com
 
-# 2. tarball from the GitHub release
-dsh plugin --profile web add https://github.com/westanke/dsh-remote-bridge/releases/download/v2.14.0/dsh-remote-bridge-v2.14.0.tgz
+# 2. tarball from the GitHub release (replace <ver> with the latest tag on Releases; never hard-code it)
+dsh plugin --profile web add https://github.com/westanke/dsh-remote-bridge/releases/download/v<ver>/dsh-remote-bridge-v<ver>.tgz
 
 # 3. tarball from the Gitee release (faster from mainland China)
-dsh plugin --profile web add https://gitee.com/westanke/dsh-remote-bridge/releases/download/v2.14.0/dsh-remote-bridge-v2.14.0.tgz
+dsh plugin --profile web add https://gitee.com/westanke/dsh-remote-bridge/releases/download/v<ver>/dsh-remote-bridge-v<ver>.tgz
 
 npx @deepseek-ai/dsh web
 ```
@@ -109,10 +105,10 @@ npx @deepseek-ai/dsh web
 
 Restart DSH after installation, then open settings — The section is titled **📱 Phone settings**. It is settings-only and does **not** contain the file tree. The in-conversation **Files** tab was removed in 2.0.4. **The desktop no longer offers a UI for browsing or editing files**: the standalone page `/dsh-workspace` was deleted in 2.2.0 — use the phone app, or ask the agent to use its tools in a conversation.
 
-To install a downloaded release archive:
+To install a downloaded release archive (the version in the filename follows the latest tag on Releases):
 
 ```sh
-dsh plugin --profile web add ./dsh-remote-bridge-v2.14.0.tgz
+dsh plugin --profile web add ./dsh-remote-bridge-<ver>.tgz
 ```
 
 ## First connection
@@ -248,7 +244,7 @@ depends on the relay location; that is the main variable in the experimental pha
 Two client repositories are listed side by side; both talk to the same bridge:
 
 - **[dsh-companion](https://github.com/westanke/dsh-companion) ([Gitee](https://gitee.com/westanke/dsh-companion))** — the Android client, a fork of the upstream [dsh-android-app](https://github.com/Hakunm/dsh-android-app). **No longer maintained or updated**; kept for historical reference only.
-- **[dsh-Chat](https://github.com/westanke/dsh-Chat) ([Gitee](https://gitee.com/westanke/dsh-Chat))** — Flutter (`app/`, Android 1.0.62 released, with the iOS channel and the HarmonyOS Flutter-OH host) plus the frozen legacy HarmonyOS ArkTS build (`harmony/`). It targets bridge ≥ 2.10.0 (protocol v3, `dsh-mobile-v1` subprotocol); `X-DSH-Client` declarations and the in-frame `locale` ship from 1.0.62 (older clients send neither and fall back to Chinese).
+- **[dsh-Chat](https://github.com/westanke/dsh-Chat) ([Gitee](https://gitee.com/westanke/dsh-Chat))** — Flutter (`app/`, Android 1.0.62 released, with the iOS channel and the HarmonyOS Flutter-OH host). It targets bridge ≥ 2.10.0 (protocol v3, `dsh-mobile-v1` subprotocol); `X-DSH-Client` declarations and the in-frame `locale` ship from 1.0.62 (older clients send neither and fall back to Chinese).
 
 **There is also an "Access" panel inside dsh-Go (v2.15.0 onwards)**. dsh-Go has a native plugin
 protocol: a plugin declares entries in its `package.json` under `dshGo` and registers view functions
@@ -559,15 +555,15 @@ pnpm check
 pnpm pack
 ```
 
-`pnpm check` covers type-checking, documentation consistency, and tests. Its current test set is **134 test files / 1627 cases**, plus **9 browser-layer cases** (Playwright measuring real computed styles, including the 375px narrow-viewport contract). The WS specs touched by the current frame-limit change pass; `pnpm check` before merge is the full gate.
+`pnpm check` covers type-checking, documentation consistency, and tests. Its current test set is **134 test files / 1618 cases**, plus **9 browser-layer cases** (Playwright measuring real computed styles, including the 375px narrow-viewport contract). The WS specs touched by the current frame-limit change pass; `pnpm check` before merge is the full gate.
 
 `npm pack` produces roughly a **0.64 MB** archive (v2.6.1 measured 669,434 bytes, SHA-256 `9bf0189b…2cd35`): 2.2.0 dropped the standalone page and its editor dependencies and turned source maps off, down from 1.72 MB; it has since grown slightly with projection passthrough, the permission BFF, and the five-dimension hardening.
 
 v2.5.0 was verified on DSH **0.2.1-rc.2** on real hardware: all 14/14 host services injected, the three jobs endpoints exercised, and the permission catalog returned the kernel's real three presets. **The current development baseline** is upstream `dsh-v0.2.2-rc.4` (commit `3f321d32bfe382212a8ed8785c1d47a5a300aa23`); see `engines.dsh` above for the supported range. CI covers Windows, Ubuntu, and macOS on **two kernel versions each** (`0.2.2-rc.1` and `0.2.2-rc.4`) — the lower bound and the near-upper bound of the range declared in `engines.dsh` (issue #26, phase 0.1).
 
-**Current HEAD (v2.28.0) test set**: 134 test files / **1627 cases** (`npx vitest run`). v2.28.0 completes the bilingual panel and 331 host-side strings, adds `message.locale`, the `X-DSH-Client` announcement and the one-line `[client-brief]` injection; the v2.27.x translation kernel calls and REST deprecation registry, the v2.20 image-block projection and short TTL caches all remain on this line (details in `docs/project/CHANGELOG-DEV.md`). `pnpm check` before merging is the full gate.
+**Current HEAD (v2.28.0) test set**: 134 test files / **1618 cases** (`npx vitest run`). v2.28.0 completes the bilingual panel and 331 host-side strings, adds `message.locale`, the `X-DSH-Client` announcement and the one-line `[client-brief]` injection; the v2.27.x translation kernel calls and REST deprecation registry, the v2.20 image-block projection and short TTL caches all remain on this line (details in `docs/project/CHANGELOG-DEV.md`). `pnpm check` before merging is the full gate.
 
-**v2.14.0 verification status**: 93 test files / **1021 cases** green; `typecheck`, `docs:check`,
+**v2.14.0 verification status (historical; current baseline in [Build from source](#build-from-source))**: 93 test files / **1021 cases** green; `typecheck`, `docs:check`,
 and the build all pass. This release catches dsh-Chat up on queue management and goal activation
 (issue IKX1ZM): three new frames (`session-queues`, `queue-update`, `goals-get`) and two pushes
 (`queue-item-updated`, `goal-updated`), gated by the `mobile-queue-v1` and
@@ -794,4 +790,4 @@ inside the zero-change set, and 4 slots retained with 0 removed.
 - npm: [`dsh-remote-bridge`](https://www.npmjs.com/package/dsh-remote-bridge) ([mainland-China mirror](https://registry.npmmirror.com/dsh-remote-bridge))
 - License: [GNU Affero General Public License v3.0](./LICENSE)
 - Android client: dsh-companion ([GitHub](https://github.com/westanke/dsh-companion) · [Gitee](https://gitee.com/westanke/dsh-companion)), a fork of the upstream [dsh-android-app](https://github.com/Hakunm/dsh-android-app); **no longer maintained or updated**, kept for historical reference only
-- Primary client repository: dsh-Chat ([GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)), containing a Flutter build (Android 1.0.62, iOS channel and HarmonyOS Flutter-OH host included) and the frozen legacy HarmonyOS ArkTS build
+- Primary client repository: dsh-Chat ([GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)), containing a Flutter build (Android 1.0.62, iOS channel and HarmonyOS Flutter-OH host included)

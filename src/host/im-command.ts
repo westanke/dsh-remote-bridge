@@ -1,5 +1,6 @@
 /**
- * `/tunnel` —— 从即时通讯（微信 / 飞书 / 钉钉 / 企业微信 …）里远程开隧道并取回配置文本。
+ * 远程开隧道并取回「地址表 + 一次性配对码」：`/remote tunnel` 命令入口与
+ * `open_tunnel_config` 工具共用的执行体与回执格式。
  *
  * ## 为什么需要它
  *
@@ -7,13 +8,14 @@
  * 此时公网入口不存在，WebUI 与 App 都够不着这台机器 —— 唯一的反向通道是 IM 机器人的
  * **长连接**（手机/IM 云 → 本机主动连出去，不需要任何入站端口）。
  *
- * 本模块只做一件事：注册一条 `/tunnel` 命令，把「开隧道 + 一次性配对码」的结果
- * 直接作为聊天消息回给发送者。**不做停止、不做改配置、不读任何文件** —— 攻击面刻意压到
+ * 本模块只暴露**执行体**：打开隧道 / 取本机地址，把「地址表 + 一次性配对码」交给调用方。
+ * 2026-12-10 起独立的 `/tunnel` 命令已并入 `/remote tunnel`，不再单独注册；IM 侧自然语言
+ * 入口是 `open_tunnel_config` 工具。**不做停止、不做改配置、不读任何文件** —— 攻击面刻意压到
  * 「最多被人开一次隧道」，而隧道本身不授予任何数据面权限（数据面仍要设备令牌）。
  *
  * ## 门禁在哪里（重要）
  *
- * 本命令**自己不做身份校验**，它依赖 IM 插件在派发命令之前执行的访问策略：
+ * 本执行体**自己不做身份校验**，它依赖 IM 插件在派发命令之前执行的访问策略：
  * `@xmanrui/dsh-im` 的每个机器人都有 `canExecuteCommands` / `defaultCanExecuteCommands`，
  * 非白名单发送者的 `/xxx` 根本到不了这里（`lib/index.js` 的 access policy 判定）。因此
  * 部署侧的必要条件是：**机器人保持 allowlist 模式，且只把自己加进白名单**。
@@ -23,7 +25,7 @@
  *
  * 「已开隧道」这一状态下，`/manage` 管理面被判据 0 整体关门（`auth.ts` 的
  * `TUNNEL_MODE_ADMIN_DISABLED`），`/manage/config/text` 必然 403 —— 走 HTTP 就取不到
- * 配置文本。命令在插件进程内执行，与路由共用同一个隧道管理器与同一套建配置逻辑，
+ * 配置文本。执行体在插件进程内执行，与路由共用同一个隧道管理器与同一套建配置逻辑，
  * 天然绕开这个自锁，且不需要为它额外豁免任何端点。
  *
  * @module dsh-remote-bridge/im-command
@@ -37,24 +39,9 @@ import {
   type CandidateScope,
 } from './config-text.ts'
 
-/**
- * 曾经的命令名（不带斜杠）。2026-12-10 起 `/tunnel` 并进 `/remote`，
- * 现在是 `/remote tunnel [lan|wan|tun|all]`；这个常量只留给兼容性说明与测试引用。
- */
-export const TUNNEL_COMMAND_NAME = 'tunnel'
-
-/**
- * 命令描述：会出现在 IM 的 `/help` 里。
- *
- * 带上参数列表，否则用户在 `/help` 里看不到「还能只要局域网地址」——
- * 参数是 issue #2 的新能力，帮助文本是它唯一的发现入口（IM 侧没有补全）。
- */
-export const TUNNEL_COMMAND_DESCRIPTION =
-  '开启 Cloudflare 隧道并返回地址与一次性配对码（可选 lan / wan / tun / all）'
-
 /** 用法说明：参数非法时原样回这句（不消耗一次开隧道）。 */
 const TUNNEL_COMMAND_USAGE =
-  '用法：/tunnel [lan|wan|tun|all]（默认 all）\n' +
+  '用法：/remote tunnel [lan|wan|tun|all]（默认 all）\n' +
   'lan=局域网地址（不启隧道）· wan=外网+虚拟网+IPv6 · tun=隧道+IPv6 · all=隧道+全部地址'
 
 /**
@@ -106,11 +93,6 @@ export type TunnelCommandOutcome =
   | { readonly kind: 'success'; readonly text: string }
   | { readonly kind: 'error'; readonly text: string }
 
-/** 内核 `CommandInvocation` 的结构子集：只声明本命令真的会读的字段。 */
-export interface TunnelCommandInvocation {
-  readonly rawInput: string
-}
-
 /** 配对码有效期（分钟），仅用于拼人话；真值在 `result.expiresAt`。 */
 function pairingMinutes(expiresAt: number): number {
   const remaining = Math.round((expiresAt - Date.now()) / 60_000)
@@ -121,7 +103,7 @@ function pairingMinutes(expiresAt: number): number {
  * 把结果拼成聊天消息。
  *
  * 第二行标出这次的范围（`all` 时省掉，保持老消息形状）—— 用户连发
- * `/tunnel lan` 与 `/tunnel all` 时，两条回执长得一模一样会让人以为是同一条。
+ * `/remote tunnel lan` 与 `/remote tunnel all` 时，两条回执长得一模一样会让人以为是同一条。
  */
 export function formatTunnelReply(
   result: TunnelCommandResult,
@@ -130,43 +112,19 @@ export function formatTunnelReply(
   const range = scope === DEFAULT_CANDIDATE_SCOPE ? '' : `本范围：${CANDIDATE_SCOPE_LABEL[scope]}；`
   return [
     `${result.urls.join(',')}#${result.pairingCode}`,
-    `（${range}一行粘进 App 的导入框即可：它会拆成多条候选地址 + 配对码，连哪条自己探；每次 /tunnel 都重新签发，${pairingMinutes(result.expiresAt)} 分钟内有效、只能用一次）`,
+    `（${range}一行粘进 App 的导入框即可：它会拆成多条候选地址 + 配对码，连哪条自己探；每次 /remote tunnel 都重新签发，${pairingMinutes(result.expiresAt)} 分钟内有效、只能用一次）`,
   ].join('\n')
-}
-
-/**
- * 创建 `/tunnel` 的命令定义（不注册，纯数据，便于单测）。
- *
- * 参数只接受**地址范围**（`lan` / `wan` / `tun` / `all`，issue #2）：它只裁剪
- * 「回哪几条地址」，不开第二个入口 —— `stop` / `open` 这类动词仍然一律拒绝，
- * 避免出现需要额外鉴权语义的操作面。未知参数回用法说明，且**不消耗**一次开隧道。
- */
-export function createTunnelCommand(deps: TunnelCommandDeps): {
-  name: string
-  description: string
-  input: { hint: string }
-  handler: (invocation: TunnelCommandInvocation) => Promise<TunnelCommandOutcome>
-} {
-  /** 同一时刻只允许一次开隧道（IM 侧重发、双端同时发都可能撞上）。 */
-  let inFlight = false
-
-  return {
-    name: TUNNEL_COMMAND_NAME,
-    description: TUNNEL_COMMAND_DESCRIPTION,
-    input: { hint: `[${CANDIDATE_SCOPES.join('|')}]` },
-    handler: invocation => handleTunnelInvocation(deps, invocation.rawInput, () => {
-      if (inFlight) return false
-      inFlight = true
-      return true
-    }, () => { inFlight = false }),
-  }
 }
 
 /**
  * `/remote tunnel [scope]` 的实际执行体（2026-12-10 起 `/tunnel` 并进 `/remote`）。
  *
- * 与命令定义分开，是因为两个入口（独立命令 `/tunnel`、合并后的 `/remote tunnel`）
- * 必须共用同一份参数校验与回执格式 —— 各写一份必然漂。`raw` 是**后缀之后**的参数。
+ * 参数只接受**地址范围**（`lan` / `wan` / `tun` / `all`，issue #2）：它只裁剪
+ * 「回哪几条地址」，不开第二个入口 —— `stop` / `open` 这类动词仍然一律拒绝，
+ * 避免出现需要额外鉴权语义的操作面。未知参数回用法说明，且**不消耗**一次开隧道。
+ *
+ * `raw` 是**后缀之后**的参数；`acquire` / `release` 由调用方提供，
+ * 让单飞锁跟调用方（`/remote` 命令实例）绑定。
  */
 export async function handleTunnelInvocation(
   deps: TunnelCommandDeps,
@@ -194,38 +152,14 @@ export async function handleTunnelInvocation(
   }
 }
 
-/** 命令注册表的最小结构契约（内核 `CommandRuntime` 的结构子集）。 */
-export interface TunnelCommandRegistry {
-  register(definition: {
-    name: string
-    description: string
-    input?: { hint: string; attachments?: boolean }
-    handler: (invocation: TunnelCommandInvocation) => Promise<TunnelCommandOutcome>
-  }): () => void
-}
-
-/**
- * 注册 `/tunnel` 并返回注销函数。
- *
- * 注册是**全局层**（不是 agent 子层），所以任何 IM 会话、任何工作区里都能用 ——
- * 这正是本命令的用途：开机时人不在电脑边。是否允许某个人执行，由 IM 插件的
- * 访问策略决定（见模块头注释）。
- */
-export function registerTunnelCommand(
-  registry: TunnelCommandRegistry,
-  deps: TunnelCommandDeps,
-): () => void {
-  return registry.register(createTunnelCommand(deps))
-}
-
 /**
  * ## 为什么除命令之外还要一个工具
  *
  * `@xmanrui/dsh-im` 5.4.0 的斜杠命令表是**封闭的**：内置 31 条，另外只把
  * `/compact` `/clear` `/permission` 三条委派给宿主（`lib/index.js` 里
  * `executeCommand("/compact")` 等固定字面量），**没有**「未知命令转交宿主命令表」的通用派发，
- * 也从不调用 `commands.list`。所以在 IM 里发 `/tunnel` 到不了上面那个命令处理函数 ——
- * 它会当成一句普通消息交给智能体。
+ * 也从不调用 `commands.list`。所以在 IM 里发 `/tunnel`（现为 `/remote tunnel`）到不了
+ * 宿主的命令派发 —— 它会当成一句普通消息交给智能体。
  *
  * 于是 IM 侧真正可用的入口是**工具**：用户用自然语言说一句（「帮我开隧道，把配置发我」），
  * 智能体调用本工具，结果直接回到聊天里。命令与工具共用同一个 `openTunnel()`，
@@ -242,8 +176,8 @@ export const TUNNEL_TOOL_NAME = 'open_tunnel_config'
  * 「用户说开隧道/取配置时调用」，否则模型倾向于自己用 bash 拼一条 curl。
  *
  * 两条历史教训都留在里面：
- * - issue IKX5N7：客户端新对话里 `/tunnel` 会被当普通消息交给智能体，模型拿到凭据后
- *   习惯先写一大段说明，凭据排到很后面 → 要求把凭据放到回复最前面。
+ * - issue IKX5N7：客户端新对话里 `/tunnel`（现为 `/remote tunnel`）会被当普通消息交给智能体，
+ *   模型拿到凭据后习惯先写一大段说明，凭据排到很后面 → 要求把凭据放到回复最前面。
  * - issue #28：曾经回一行 400+ 字符的 `DSH1:` 文本，经 IM 转发会掉字符（令牌变成
  *   库里不存在的一枚），所以现在只回「地址 + 一次性配对码」两行短文本。
  */
@@ -288,7 +222,7 @@ export function createTunnelTool(deps: TunnelCommandDeps): Parameters<TunnelTool
     name: TUNNEL_TOOL_NAME,
     description: TUNNEL_TOOL_DESCRIPTION,
     // 参数只有一个「地址范围」（issue #2）：它只裁剪回哪几条地址，不构成第二个
-    // 操作入口（仍然不能停隧道、不能改配置）。IM 侧 `/tunnel` 到不了宿主命令表
+    // 操作入口（仍然不能停隧道、不能改配置）。IM 侧 `/remote tunnel` 到不了宿主命令表
     // （见模块头注释），模型只能通过这条工具拿到范围能力，所以两边必须同名同义。
     parameters: {
       type: 'object',
