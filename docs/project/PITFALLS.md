@@ -2213,3 +2213,31 @@ issue IL1X2U（2026-12-10）：Windows 用户开 iroh 隧道固定报「iroh-ser
   写死 `iroh-serve` 会让面板文案指向下载器永远不会写的文件。
 - 回归：`tests/iroh-bin-redirect.spec.ts`（302→200 且 query 保留、GET 探活、5 跳上限、错误键、
   `.exe` 路径）、`tests/cloudflared.spec.ts` 的跟跳与上限两例（`ensureCloudflared` 同因）。
+
+### 客户端环境简报只在画像变化时注一次
+
+**症状**：加完 `X-DSH-Client` 解析后，每轮都在用户消息前插一行 `[client-brief]`；
+模型回答变得啰嗦、提示缓存命中率掉，长会话里上下文涨得很快。
+
+**根因**：把「环境」当成每轮都要重新申报的字段。它描述的是「这一轮是谁在驱动」，
+同一个客户端连着说话时画像**没变**，重复注入只是噪声，还会让前缀缓存失效。
+
+**现在怎么办**：`src/host/client-brief.ts` 的 `withClientBrief()` 按 `sessionId` 记指纹
+（`clientBriefFingerprint`），只有画像变了才插；换端（手机 ↔ CLI）、切语言、转屏才重注。
+注入是**桥侧对 `content` 的变换**，不新增 wire 字段，也不动 chat 适配器与内核参数。
+
+**铁律**：环境提示「变化才注」，不要每轮重写；坏 JSON / 没申报一律静默退化，
+绝不能让发消息本身失败。
+
+### REST 退役期间不为它补本地化
+
+**症状**：给 `/api/v1/.../messages` 也接上环境简报与双语，测试全绿，但这段代码要随
+REST 一起删掉，白写一遍还要维护。
+
+**根因**：协议面状态表（`API.md` 第 1 节）已把 REST 标为「已弃用，最早 3.0.0 移除」，
+新能力只进 `/ws/mobile` 帧。
+
+**现在怎么办**：语言与简报只在 WS 路径做（`message` 帧带 `locale`，升级头带
+`X-DSH-Client`）；REST 保持原样，等它下线。
+
+**铁律**：REST 只减不增 —— 别在退役协议上做新功能。

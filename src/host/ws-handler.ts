@@ -85,6 +85,8 @@ import type { DeviceToolBroker } from './device-tools.ts'
 import { JobsHandler, JobWatchers } from './ws-jobs.ts'
 import type { HostRemoteHandle } from './ws-host-services.ts'
 import { MobileEventBridge, makeEventAuthorizer, makeSessionFilter } from './ws-event-bridge.ts'
+import { parseClientBrief, CLIENT_BRIEF_HEADER } from './client-brief.ts'
+import { localeOf } from './i18n.ts'
 
 // ───────────────────────── 状态机 ─────────────────────────
 
@@ -775,6 +777,9 @@ export class MobileGatewayWsHandler {
           this.phoneSources === undefined
             ? undefined
             : (sessionId, deviceId) => { this.phoneSources?.capture(sessionId, deviceId) },
+          // 升级头里的客户端画像与界面语言：环境简报与图片交接共用这份判据。
+          parseClientBrief(req.headers[CLIENT_BRIEF_HEADER]),
+          localeOf(req.headers['accept-language']),
         ),
         sessions: new SessionHandler(this.chat, (frame) => this.sendFrame(webSocket, frame), this.database),
         hitl: new HitlHandler(this.chat, (frame) => this.sendFrame(webSocket, frame)),

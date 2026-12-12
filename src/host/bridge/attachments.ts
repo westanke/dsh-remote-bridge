@@ -13,6 +13,7 @@ import { ApiError } from '../errors.ts'
 import { DEFAULT_HANDOFF_SUBDIR, HANDOFF_FILE_NAME, HANDOFF_MEDIA_TYPES } from '../image-handoff.ts'
 import { recordFrameHubDropped, recordRpc } from '../metrics.ts'
 import { wireRelative } from '../path-policy.ts'
+import { localeOf } from '../i18n.ts'
 import type { SettingsApiProxy } from '../settings-adapter.ts'
 import type { Dsh02HostServices, ImageAttachmentRefLike, SessionAddressLike } from './kernel-services.ts'
 import type { PromptContentPartLike } from './kernel-services.ts'
@@ -310,16 +311,14 @@ async function modelSupportsImages(
  */
 export type HandoffLocale = 'zh' | 'en'
 
-/** 从 `Accept-Language` 里挑一个我们支持的语种；认不出来就是中文。 */
+/**
+ * 从 `Accept-Language` 里挑一个我们支持的语种；认不出来就是中文。
+ *
+ * 实现复用 `host/i18n.ts` 的 [localeOf]：同一件事只留一份判据，
+ * 否则「图片交接认 `en-US`、环境简报只认 `en`」这类分叉迟早要出现。
+ */
 export function handoffLocaleOf(acceptLanguage: string | undefined): HandoffLocale {
-  if (acceptLanguage === undefined) return 'zh'
-  // 形如 `zh-CN,zh;q=0.9,en;q=0.8`：按出现顺序取第一个认识的，尊重客户端排的优先级。
-  for (const tag of acceptLanguage.split(',')) {
-    const language = (tag.split(';')[0] ?? '').trim().toLowerCase()
-    if (language.startsWith('zh')) return 'zh'
-    if (language.startsWith('en')) return 'en'
-  }
-  return 'zh'
+  return localeOf(acceptLanguage)
 }
 
 /**

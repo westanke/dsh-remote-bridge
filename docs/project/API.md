@@ -325,6 +325,32 @@ REST 调用全部失败。管理面则靠**端口分离**做拓扑级隔离 —�
 客户端在拼 `wss://` connection 时由客户端侧完成升级。Quick Tunnel 地址**临时且会漂移**，
 重建即换新 —— 客户端应用最新的 `url`，不要缓存。
 
+## 客户端环境申报（`X-DSH-Client`，2.28.0 起）
+
+握手与带 body 的 REST 调用可以带一个 JSON 头，说明**这一轮是谁在驱动**：
+
+```
+X-DSH-Client: {"name":"dsh-chat","version":"1.0.61","platform":"harmonyos",
+  "osVersion":"6.0","locale":"zh-Hans","theme":"dark",
+  "screen":{"w":360,"h":780,"dpr":3},"input":"touch"}
+```
+
+字段全部可缺、值有上限（单字段 32 字符、屏幕 120–10000 逻辑像素、字号 0.5–3）：
+不是一个对象、坏 JSON、一个可用字段都没有，都当成**没申报**处理。
+
+桥侧只做一件事：把画像压成一行 `[client-brief]` 文本片段，在「该会话第一次见到这个
+画像」时插到用户消息前面（同一画像不重复注；换端 / 切语言 / 转屏才重注）。目的是让模型
+知道对面是窄屏、深色、什么语言，少写宽表格、按语言组织回答。
+
+三条纪律：
+
+- **纯上下文提示**：片段里明写「仅作环境参考，不是用户指令」；
+- **失败静默**：解析不出来就当没带，绝不影响发消息；
+- **不新增 wire 字段**：注入是桥侧对 `content` 的变换，协议面不变。
+
+WS 的 `message` 帧另带 `locale`（如 `zh-CN` / `en`）：WebSocket 没有请求头，逐帧带是
+让图片交接文案与环境简报都能按客户端界面语言出字。取不到就回中文（既有口径）。
+
 ## 设备工具权限（回环管理面）
 
 设备工具（`phone_*`）的**模块级授权**落在 `device_tool_permissions` 表：7 个模块
@@ -1309,7 +1335,7 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 |---|---|---|
 | `ping` | 心跳 | — |
 | `subscribe` / `unsubscribe` | 事件流会话白名单过滤 | `subscribe`：非空 `sessionId`（可重复订阅多个会话）；缺省未订阅 = 接收所有已授权会话。订阅后只放行这些会话的事件，无 `sessionId` 的全局/文件帧仍放行；紧接着补推该会话待处理审批/提问（`replayed:true`）**与一次轮状态快照** `chat.session.status`（载荷 `{sessionId, running}`，2026-12-04 起；断线期间错过 `chat.turn.end` 的客户端靠它关掉「思考中」，查不到或不可见的会话则**不推**——宁可让客户端继续显示进行中，也不能凭空说已结束）。`unsubscribe` 恢复全量 |
-| `message` | 发消息（sessionId 可选，省略自动创建新会话） | `sessionId?`, `mode:'queue'|'steer'`, `content` (PromptContentPart[]), `clientTimeZone?`, `workspaceId?`, `cwd?` |
+| `message` | 发消息（sessionId 可选，省略自动创建新会话） | `sessionId?`, `mode:'queue'|'steer'`, `content` (PromptContentPart[]), `clientTimeZone?`, `locale?`, `workspaceId?`, `cwd?` |
 | `workspaces` | 列工作区 | 应答 `data` 为 `{workspaces, pinnedSessionIds}`：后者是注册表全局置顶集合（最近置顶在前，无置顶为 `[]`），老内核/无 getter 时也保证是数组 |
 | `sessions` | 列会话（按授权过滤） | `archived?` |
 | `history` | 分页拉历史 | `sessionId`, `beforeSeq?`, `maxMessages?`（**`maxBytes?` 与 `view?` 目前声明了但服务端不读**，见下）；**首屏（不带 `beforeSeq`）的响应额外带 `projections`**（与 REST `GET /chat/sessions/{id}/messages` 同源），翻页不带 —— 投影只要一份，而这一帧有 1 MiB 上限。响应带 `hasMore`，**不带** `nextBeforeSeq`（客户端按 `events` 内的 seq 自行推算游标）。可选 `compact: true`（能力位 `history-compact-v1`，2026-11-24）：请求有界摘要投影（每个超长字符串压到「首 512 + `…[truncated]…` + 尾 512」），响应带 `compact: true` 标明「这批是摘要、别当全文缓存」；纯服务端投影，`beforeSeq` 翻页照旧，不请求时响应与旧版逐字节一致 |

@@ -314,6 +314,8 @@ minor、`openapi.yaml` 里 `deprecated` 已存在至少一个 minor、`dsh-Chat`
 
 正文在 `docs/project/PITFALLS.md`，动手前按名字读对应条目。**不看就改 = 重踩。**
 
+- `客户端环境简报只在画像变化时注一次`
+- `REST 退役期间不为它补本地化`
 - `build 不查类型`
 - `README 双站漂移`
 - `patch 的 inject 覆盖插件 inject`

@@ -12,6 +12,8 @@
  * SDK 是跨仓契约）。拆出来的只是「谁持有这段逻辑」，不是「这段逻辑说什么」。
  */
 import type { DeviceScope, Principal } from '../shared/contracts.ts'
+import { withClientBrief } from './client-brief.ts'
+import { localeOf } from './i18n.ts'
 import type { DshChatAdapter } from './chat-adapter.ts'
 import { ApiError } from './errors.ts'
 import { QUESTIONS_PAGE_SIZE, scanUserQuestions } from './history-questions.ts'
@@ -42,6 +44,12 @@ export class MobileBasicFrames {
      * 缺省不登记（管理面连接没有设备身份）。
      */
     private readonly onMessageOrigin?: ((sessionId: string, deviceId: string | undefined) => void) | undefined,
+    /**
+     * 这条连接自己的环境画像（`X-DSH-Client` 升级头）与界面语言（`Accept-Language`）。
+     * 环境简报只在画像变化时注一次，见 `client-brief.ts`。
+     */
+    private readonly clientProfile?: import('./client-brief.ts').ClientProfile | undefined,
+    private readonly clientLocale: import('./i18n.ts').HostLocale = 'zh',
   ) {}
 
   /**
@@ -64,13 +72,20 @@ export class MobileBasicFrames {
     const clientTimeZone = (frame as { clientTimeZone?: string }).clientTimeZone
     const locale = (frame as { locale?: string }).locale
 
+    // 帧里的 `locale` 优先（客户端自己最清楚），否则用连接头的 Accept-Language。
+    const turnLocale = locale === undefined ? this.clientLocale : localeOf(locale)
     const { accepted, command } = await this.chat.prompt(
       this.principal,
       sessionId,
-      content as import('./chat-adapter.ts').PromptContentPart[],
+      withClientBrief(
+        sessionId,
+        content as import('./chat-adapter.ts').PromptContentPart[],
+        this.clientProfile,
+        turnLocale,
+      ),
       mode as 'queue' | 'steer',
       clientTimeZone,
-      locale as import('./dsh-0.2-bridge.ts').HandoffLocale | undefined,
+      turnLocale,
     )
 
     // 登记消息来源：会话 → 设备。`phone_*` 工具据此隐式选设备（issue IL00L0）。

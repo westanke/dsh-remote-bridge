@@ -240,6 +240,8 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/provider-url-policy.ts` | ≈190 行 | 供应商 baseURL 地址策略（纯函数） |
 | `src/host/device-identity.ts` | ≈200 行 | 设备身份探测（纯函数） |
 | `src/host/cloudflared.ts` | ≈430 行 | 隧道与二进制下载 |
+| `src/host/client-brief.ts` | ≈240 行 | 客户端环境申报（`X-DSH-Client`）解析、一行简报与会话级去重；纯函数 + 一个小 Map |
+| `src/host/i18n.ts` | ≈40 行 | 主机侧语种判据（`Accept-Language` → zh/en）与 `pick`；图片交接与简报共用 |
 | `src/host/tunnel-listener.ts` | ≈215 行 | 隧道专用数据端口（issue #26 阶段 0.2）：端口分离的唯一落点，cloudflared 指向它 |
 | `src/client/workspace.tsx` | ≈473 行 | 面板外壳（拆卡前是 1308 行的巨型组件） |
 | `src/shared/version.ts` | 1 行 | 版本号；与 `package.json`、两站 README、OpenAPI/AsyncAPI 版本同源 |
@@ -283,6 +285,8 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/auth.ts` | file | 设备 token / loopback admin 鉴权与限流 |
 | `src/host/stat-metadata.ts` | file | 文件元数据对外取整（ADR-0013）：`modifiedAtOf(info)` 把 `mtimeMs` 的 100ns 小数 `Math.floor` 成整数毫秒，根解析/文件列表/内容/ETag/WS 传输六处共用 |
 | `src/host/capabilities.ts` | file | 能力位清单与 connection.ready 载荷 |
+| `src/host/client-brief.ts` | file | 客户端环境申报（`X-DSH-Client`）：解析画像、压成一行 `[client-brief]`、按会话去重；坏输入静默退化 |
+| `src/host/i18n.ts` | file | 主机侧语种判据：`localeOf(accept-language)` → zh/en，`pick` 按语种取一句；图片交接与环境简报共用 |
 | `src/host/bff-rest.ts` | file | App 侧 REST BFF 分发（分块上传/定时任务/官方语音九条路由的薄路由层，逻辑在 bff-*.ts） |
 | `src/host/bff-schedule.ts` | file | REST 定时任务（五段 Vixie cron 与 IANA 时区校验、内核记录↔REST cron 视图映射、PATCH 局部更新） |
 | `src/host/bff-speech.ts` | file | REST 官方语音（catalog/transcriptions/config，复用 ws-speech 的上限与归一，缺服务回 200 available:false） |
