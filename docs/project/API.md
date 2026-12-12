@@ -330,7 +330,7 @@ REST 调用全部失败。管理面则靠**端口分离**做拓扑级隔离 —�
 握手与带 body 的 REST 调用可以带一个 JSON 头，说明**这一轮是谁在驱动**：
 
 ```
-X-DSH-Client: {"name":"dsh-chat","version":"1.0.61","platform":"harmonyos",
+X-DSH-Client: {"name":"dsh-chat","version":"1.0.62","platform":"harmonyos",
   "osVersion":"6.0","locale":"zh-Hans","theme":"dark",
   "screen":{"w":360,"h":780,"dpr":3},"input":"touch"}
 ```

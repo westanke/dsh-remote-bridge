@@ -3,7 +3,7 @@
   只在「同一会话的画像变了」时插一行 `[client-brief]`（换端/切语言/转屏才重注，不每轮重写以保前缀缓存），
   坏 JSON / 未申报静默退化；`message` 帧带 `locale`，图片交接与环境简报共用 `host/i18n.ts` 的 `localeOf`。
   REST 保持原样（协议已弃用）。回归 +26 例（client-brief 15 / ws-client-brief 5 / host-locale 6）；
-  **验证**：`pnpm check` 全绿、全量 133 文件 / **1627 用例**。
+  **验证**：`pnpm check` 全绿、全量 134 文件 / **1627 用例**。
 - 日期：2026-11-28（**已发版 v2.18.1：dsh-Go 面板二维码挪到最后并排缩小、非会话入口「开启并取码」直接执行、`/remote` 空根不再拦路**；上一版 v2.18.0 是 Windows 双栈与 cloudflared 三平台下载、`/tunnel` 与设置面板的地址范围、`/remote` 不开 WebUI 开远程 + dsh-Go 面板下载二维码，v2.17.5 是帧上限失败体验与 `questions` 帧）
 - **已发版（v2.27.1，2026-12-11）· 翻译接入内核调用面 + REST 弃用登记 + host.dshVersion 语义修正**：
   ① `cotTranslation/limits|translate` 进 `kernel-call` 白名单（28→30 条），能力位 `translation-v1`；
@@ -764,8 +764,8 @@
     （`expected [AsyncFunction Mock] not to be [AsyncFunction Mock]`），恢复后 45 用例全绿。
   - **真机验证（2026-10-16）**：用户重启 dsh 后，plan 模式评审 —— **手机端弹出卡片，
     电脑端 WebUI 同时正常弹出**。红线「不得抢答、不得让电脑端卡片消失」**未踩**。
-    回滚预案留档 `docs/project/ROLLBACK-prepend-2026-10-16.md`，
-    实装目录各留 `lib/index.js.bak-before-prepend`。
+    回滚预案曾留档 `ROLLBACK-prepend-2026-10-16.md`（**2026-12-12 删除**：prepend 之后稳定运行，
+    回滚点已无保留价值），当时实装目录各留 `lib/index.js.bak-before-prepend`。
   - **未做**（本轮刻意只改一件事，避免说不清是哪件起的作用）：① 加
     `hasInteractionClient` 在线判据（有 id 但没手机连就`next()` 放行，防止劫持电脑端）；
     ② 用 `AbortSignal.any` 在答完后主动 abort 下游；③ `sessionIdOfAgent` 链序把
@@ -832,12 +832,12 @@
 - 二维码资产：提交进仓库并由 `tests/app-qr.spec.ts` 解码校验，指向 Releases **列表页**（非具体文件），因此发新版不需重新生成
 - 2.2.0（删独立页 + 瘦身）：删除独立页 `/dsh-workspace`（文件树 + CodeMirror 6 编辑器）及 `src/standalone/`、`assets/workspace.html`、`src/client/editor.tsx`、`workspace.tsx` 中的 `WorkspaceApp`/`DirectoryNode`/`CommandDialog`/`AdminOverlay`、`scripts/test-server.ts`，以及 8 个 `@codemirror/*` 与 `@lezer/highlight` 依赖；同时关闭 tsdown source map（映射本身约 5 MB，而插件发的是预构建 bundle、包内又没有原始 TS 源码，消费者根本用不上）。理由：手机 App 的文件页已原生覆盖同一套能力，桌面端这个页面无人使用。发布包 **1.72 MB → 0.25 MB**；`/dsh-workspace-api` 代理前缀与全部 REST 文件端点未动，App 不受影响
 - 附件能力边界：会话历史图片需要宿主提供 `ctx.attachments` 服务；缺失时插件照常激活，读取接口返回 `ATTACHMENT_STORE_UNAVAILABLE`，附件类上传返回 `FILE_UPLOADS_UNAVAILABLE`
-- 最近验证：`pnpm typecheck` 通过 · `pnpm test` **38 个测试文件 / 291 个用例全绿** · `pnpm docs:check` 通过（10 文档 / 39 任务 / 9 ADR） · `pnpm build` 两个 entry（host / client）构建完成 · `npm pack`（触发 `prepack → pnpm check` 全闸）通过。**实装目录在发布时同步**（`cp` 把 `lib/` 三个文件拷入 `desktop` 与 `web` 两个 profile，逐文件 SHA-256 校验）：插件为进程内加载，需**重启 dsh** 才生效，浏览器还需 Ctrl+Shift+R 强刷。另有 **4 个浏览器层用例**（Playwright 用真实浏览器量计算样式），4/4 通过
+- （以下四条是 v2.4.1 当时的快照，不是当前值）最近验证：`pnpm typecheck` 通过 · `pnpm test` **38 个测试文件 / 291 个用例全绿** · `pnpm docs:check` 通过（10 文档 / 39 任务 / 9 ADR） · `pnpm build` 两个 entry（host / client）构建完成 · `npm pack`（触发 `prepack → pnpm check` 全闸）通过。**实装目录在发布时同步**（`cp` 把 `lib/` 三个文件拷入 `desktop` 与 `web` 两个 profile，逐文件 SHA-256 校验）：插件为进程内加载，需**重启 dsh** 才生效，浏览器还需 Ctrl+Shift+R 强刷。另有 **4 个浏览器层用例**（Playwright 用真实浏览器量计算样式），4/4 通过
 - 界面截图：桌面界面截图**已删除**（那是改名前的旧界面，含 v1.0.0 徽章与旧的 1400px 文件树对话框）。重录需要能驱动插件面板的浏览器环境，目前不具备；二维码另有 SVG/PNG 资产。桌面文件工作区界面（独立页）已于 2.2.0 删除，不再有对应截图需求
 - 仓库：`https://github.com/westanke/dsh-remote-bridge`，topic 包含 `dsh-plugin`
 - Release：**v2.4.1** —— Gitee `https://gitee.com/westanke/dsh-remote-bridge/releases/tag/v2.4.1`（自传 2 资产 `dsh-remote-bridge-2.4.1.tgz` + `SHA256SUMS.txt`，另平台自动生成 zip / tar.gz）；GitHub `https://github.com/westanke/dsh-remote-bridge/releases/tag/v2.4.1`（2 资产，tgz 555,503 字节）。两站上一版均为 **v2.4.0**（其内容为 Cloudflare WAN 隧道接入；再往前 v2.3.7 为两站齐发的上上版）
 - **GitHub 站早期缺口**：GitHub 上的 Release 最早是 `v2.2.0`（2026-10-09），`v2.0.4` ~ `v2.1.3` 只建在 Gitee（tag 两端都在）；`v2.2.0` 起两站齐发
-- Release 历史：`v2.0.0` / `v2.0.1` 为已知缺陷版，`v2.0.2` / `v2.0.3` 从未发布；v2.3.2 未单独发版，其修复并入 v2.3.3 的 Release notes；npm 现为 **v2.4.1**
-- 正式产物：`artifacts/dsh-remote-bridge-2.4.1.tgz`，**555,503 字节（约 0.53 MB）**，SHA-256 `ad44dbaff25bbd4c6a1ead9ece3b4f08c2bba8dc4dd22c2f350e54cf3b88198d`（`npm pack` 生成；npm dist.integrity `sha512-2wsGPPucDvj9Y…cAXseb2HrHInA==`、shasum `451a71384a4e663214d3b1120cdd4ff2283befab`）。**`artifacts/` 只留本版 2.4.1 一个 tgz**（上一版 v2.4.0 的本地包按「发新版 → 上传 → 回读校验 → 再删上一版本地包」的规矩删除；仓库根另有一个 `dsh-remote-bridge-2.1.3.tgz` 历史包、未被 git 跟踪，勿删）
+- Release 历史：`v2.0.0` / `v2.0.1` 为已知缺陷版，`v2.0.2` / `v2.0.3` 从未发布；v2.3.2 未单独发版，其修复并入 v2.3.3 的 Release notes；npm 当时为 **v2.4.1**（当前版见文首）
+- （v2.4.1 当时）正式产物：`artifacts/dsh-remote-bridge-2.4.1.tgz`，**555,503 字节（约 0.53 MB）**，SHA-256 `ad44dbaff25bbd4c6a1ead9ece3b4f08c2bba8dc4dd22c2f350e54cf3b88198d`（`npm pack` 生成；npm dist.integrity `sha512-2wsGPPucDvj9Y…cAXseb2HrHInA==`、shasum `451a71384a4e663214d3b1120cdd4ff2283befab`）。**`artifacts/` 只留本版 2.4.1 一个 tgz**（上一版 v2.4.0 的本地包按「发新版 → 上传 → 回读校验 → 再删上一版本地包」的规矩删除；仓库根另有一个 `dsh-remote-bridge-2.1.3.tgz` 历史包、未被 git 跟踪，勿删）
 - 分发：npm [`dsh-remote-bridge`](https://www.npmjs.com/package/dsh-remote-bridge)（官方源 + npmmirror 均有），`dsh plugin --profile web add dsh-remote-bridge` 可用
 - 阻塞项：Android 与 DSH WebUI 的后续完整能力对等仍按 `PARITY-001` 推进

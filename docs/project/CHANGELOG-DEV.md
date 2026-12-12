@@ -1,6 +1,28 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 2.28.0+文档对齐 · 2026-12-12 · 全仓文档按现状对齐，删掉三份过期/一次性文档
+
+**为什么**：v2.28.0 发版后发现文档里还留着 Compose 时代的客户端描述、`0.1.0-rc.5` 的内核基线、
+`2.4.1` 的「当前」测试数与「现为」版本，以及一份已停止更新的客户端对照表 —— 读者按它
+排查会走错方向。纯文档改动，**行为零变化**。
+
+- 更正过期事实：`COMPATIBILITY.md`（内核基线 `0.2.2-rc.4`、客户端改 Flutter `dsh-Chat` 1.0.62、
+  `MOB-017` 已完成）；`ROADMAP.md`（APP-001~004 / TEST-002 / REL-001 / REL-005 / IMAGE-001 /
+  MOB-001 改 done 并写明现状，`PROTO-001` 21 → **49** 个 operation）；`ARCHITECTURE.md`
+  流程图节点、`README(中英)`/`STATUS`/`TESTING` 的测试基线统一为 **134 文件 / 1627 用例**。
+- 补齐协议面登记：`INTERFACES.md`、`asyncapi.yaml` 的 `message.locale`，`openapi.yaml`
+  的 `X-DSH-Client` / `Accept-Language` 说明；`PIN-AND-UNREAD.md` 的状态从「实现中」
+  改为「2.19.0 已发布、dsh-Chat 已接线」。
+- 重写 `CAPABILITY-CLIENT-MATRIX.md`：57 个能力位逐条对当前源码与 `dsh-Chat` 证据
+  （已消费 51 / 未消费 4 / 不可消费 2）。
+- 删除：`CLIENT-GAP-INVENTORY.md`（由矩阵取代）、`ROLLBACK-prepend-2026-10-16.md`
+  （prepend 已稳定）、根目录一次性探针 `.histprobe.cjs`（`scripts/ws-frame-probe.mjs` 覆盖同一需求）。
+- 顺带修 `scripts/release.sh` 两处裸变量紧跟全角括号（`tests/shell-portability.spec.ts` 捕获）。
+
+**验证**：`npm run docs:check` 三段全绿；`npx vitest run` **134 文件 / 1627 用例全绿**；
+`tsc --noEmit` 干净。
+
 ## 2.28.0 · 2026-12-12 · 客户端环境申报：一行 client-brief 进上下文
 
 **这一版一件事**：客户端把「谁在驱动这一轮」申报给桥，桥压成一行环境简报插进消息，

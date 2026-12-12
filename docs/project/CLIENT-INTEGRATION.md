@@ -1,7 +1,7 @@
 # 客户端接入指南（帧优先）
 
 > 面向：写客户端的人（Flutter / Kotlin / ArkTS 都适用）。
-> 版本口径：桥 `2.18.1`；定时任务的 wire 形状以 DSH 内核 `0.2.2` 的
+> 版本口径：桥 `2.28.0`；定时任务的 wire 形状以 DSH 内核 `0.2.2` 的
 > `@deepseek-ai/dsh-schedule/src/types.ts` 为准（桥只做透传，见 `src/host/ws-schedule.ts:52-58`）。
 >
 > 先读 [API.md](API.md) §移动端网关（帧列表、握手、错误帧）与

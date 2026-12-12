@@ -316,7 +316,7 @@
   ② 审批/提问的**主动推送走 `event` 帧**（`chat.approval.*` / `chat.userQuestions/*` 载荷），
   不是 `approval-requested` / `question-requested` 这类专用 kind；③ `connection-resync-required`
   是真帧（反压溢出后提示全量重同步）。
-- `message` 帧：`sessionId` 可选（省略自动建会话）、`mode:'queue'|'steer'`、`content`（PromptContentPart[]，图片 Base64 无 `data:` 前缀）、`clientTimeZone`、`workspaceId`/`cwd`。
+- `message` 帧：`sessionId` 可选（省略自动建会话）、`mode:'queue'|'steer'`、`content`（PromptContentPart[]，图片 Base64 无 `data:` 前缀）、`clientTimeZone`、`locale?`（客户端语言，为空时桥按 `Accept-Language` 兜底，见 `API.md:351`）、`workspaceId`/`cwd`。
 - `history` 帧：`beforeSeq`/`maxMessages`（`maxBytes`/`view` 虽在类型里声明但**服务端不读**，字节上限是服务端固定的 2 MiB，见 `API.md` 的 `history` 帧脚注）；响应带 `hasMore`，**不带** `nextBeforeSeq`。
 - `history-questions` 帧（2026-12-02，能力位 `history-questions-v1`，`history-questions.ts`）：**只列每轮的用户提问**，回 `{sessionId, questions(升序), hasMore, nextBeforeSeq?, scannedPages}`，条目 `{seq,time,text,images?,truncated?}`。抽取判据（`source.kind` 缺省或 `user`、`{event:{…}}` 双层包装、parts 里的 `image`/`media` 只计数）与客户端 `dsh-Chat` 的正文目录逐字对齐；分页在桥内完成（内部每页 200 条 + `compact` 投影，默认 32 页 / 上限 200 页，默认 1000 条 / 上限 2000 条），要 `chat.read`。
 - HITL：`question-answer` / `question-cancel` / `approval-response` 由客户端发起；`questions`（只读，2026-11-27）拉会话待处理提问的**并集**（本桥前台接管 + 内核 `continued`），与 REST `GET /chat/sessions/{id}/questions` 同一实现，供重连后补齐、替掉那条 3.0.0 要删的 REST；**待处理项的推送走 `event` 帧**（`chat.userQuestions/*` / `chat.approval.*` 载荷），`outcome: 'allowed-once'|'rejected'`，**不支持始终允许**；重放待处理项 `replayed=true`，客户端按 `approvalId`/`callId` 去重。

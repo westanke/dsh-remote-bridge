@@ -65,7 +65,7 @@ v2.4.2 那次就是漏了 npm，被用户追问才补的。
 | `src/shared/version.ts` 的 `PLUGIN_VERSION` | 界面与 `/healthz` 显示 |
 | `docs/api/openapi.yaml` | `info.version` 与 `pluginVersion` 的 `const` |
 | `docs/api/asyncapi.yaml` | `info.version` |
-| `kotlin-sdk/build.gradle.kts` | 客户端 SDK 版本 |
+| `kotlin-sdk/build.gradle.kts` | 客户端 SDK 版本（**独立版本线**，当前 `2.4.2`；`docs:check` 不校验它与桥同号） |
 | `tests/http-api.spec.ts` | `/healthz` 的版本断言 |
 
 - 在 `CHANGELOG-DEV.md` 顶部按既有格式加一段（日期 · 版本 + 标题）。**写清为什么**，
@@ -251,8 +251,13 @@ npm view <name> version --registry=https://registry.npmmirror.com   # 验证
 
 ## 3. 双站 Release
 
-`main` 先推 Gitee，再用 `gh-mirror-rest.py` 镜像到 GitHub（本机 `github.com:443` 不通，
-`api.github.com` 通）。然后打 tag、两站各建 Release，附件是第 1 步的产物 + `SHA256SUMS.txt`。
+`main` 与 tag 先推 Gitee + AtomGit（`scripts/push-all.sh`）。GitHub 由
+`.github/workflows/mirror-sync.yml` 单向镜像：refs 与 Release 元数据/正文都同步，**二进制资产不搬**
+（GitHub 侧的产物由 `release.yml` 在 tag 上自建自传，`scripts/ci/attach-release-asset.sh` 负责挂到 Release）。
+本机 `github.com:443` 不通、`api.github.com` 通，要立刻催一次镜像就
+`POST /repos/westanke/dsh-remote-bridge/actions/workflows/mirror-sync.yml/dispatches`。
+然后两站各建 Release，附件是第 1 步的产物 + `SHA256SUMS.txt`（AtomGit 附件由 `scripts/release.sh`
+的 `atomgit_upload()` 补传，取不到上传地址时只 warn、CI 会兜底）。
 
 > **附件名要传两份（2026-10-19 踩到）**：`npm pack` 产出的是 `dsh-remote-bridge-<ver>.tgz`
 > （**没有 v 前缀**），而 README 里两条安装命令写的是 `dsh-remote-bridge-v<ver>.tgz`（带 v）。

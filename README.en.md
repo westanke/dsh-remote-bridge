@@ -540,13 +540,13 @@ pnpm check
 pnpm pack
 ```
 
-`pnpm check` covers type-checking, documentation consistency, and tests. Its current test set is **97 test files / 1112 cases**, plus **9 browser-layer cases** (Playwright measuring real computed styles, including the 375px narrow-viewport contract). The WS specs touched by the current frame-limit change pass; `pnpm check` before merge is the full gate.
+`pnpm check` covers type-checking, documentation consistency, and tests. Its current test set is **134 test files / 1627 cases**, plus **9 browser-layer cases** (Playwright measuring real computed styles, including the 375px narrow-viewport contract). The WS specs touched by the current frame-limit change pass; `pnpm check` before merge is the full gate.
 
 `npm pack` produces roughly a **0.64 MB** archive (v2.6.1 measured 669,434 bytes, SHA-256 `9bf0189b…2cd35`): 2.2.0 dropped the standalone page and its editor dependencies and turned source maps off, down from 1.72 MB; it has since grown slightly with projection passthrough, the permission BFF, and the five-dimension hardening.
 
 v2.5.0 was verified on DSH **0.2.1-rc.2** on real hardware: all 14/14 host services injected, the three jobs endpoints exercised, and the permission catalog returned the kernel's real three presets. **The current development baseline** is upstream `dsh-v0.2.2-rc.4` (commit `3f321d32bfe382212a8ed8785c1d47a5a300aa23`); see `engines.dsh` above for the supported range. CI covers Windows, Ubuntu, and macOS on **two kernel versions each** (`0.2.2-rc.1` and `0.2.2-rc.4`) — the lower bound and the near-upper bound of the range declared in `engines.dsh` (issue #26, phase 0.1).
 
-**Current HEAD (v2.20.0) test set**: 101 test files / **1233 cases** (`npx vitest list`). v2.20.0 makes images attached to assistant messages visible on the phone (the bridge rewrites `[Image: source: …]` markers into the image blocks the client understands and serves the bytes from its own index instead of kernel session records), and adds short TTL caches to the session list and the model list (3s / 10s, explicitly invalidated on writes) to cut repeated full payloads over the tunnel; the file-write / trash / workspace-management frames, the Windows dual-stack and the cloudflared three-platform line from v2.19.0 remain (details in `docs/project/CHANGELOG-DEV.md`). `pnpm check` before merging is the full gate.
+**Current HEAD (v2.28.0) test set**: 134 test files / **1627 cases** (`npx vitest run`). v2.28.0 completes the bilingual panel and 331 host-side strings, adds `message.locale`, the `X-DSH-Client` announcement and the one-line `[client-brief]` injection; the v2.27.x translation kernel calls and REST deprecation registry, the v2.20 image-block projection and short TTL caches all remain on this line (details in `docs/project/CHANGELOG-DEV.md`). `pnpm check` before merging is the full gate.
 
 **v2.14.0 verification status**: 93 test files / **1021 cases** green; `typecheck`, `docs:check`,
 and the build all pass. This release catches dsh-Chat up on queue management and goal activation
@@ -702,7 +702,7 @@ inside the zero-change set, and 4 slots retained with 0 removed.
 
 - Version: `v2.28.0`
 - **v2.28.0 is the language + client-context release**: every app-facing string the bridge generates (pairing/device/tunnel/command/image-handoff,
-  roughly 181 Chinese strings) now goes through `localeOf(headers)` in `src/shared/locale.ts` — REST reads `Accept-Language`, while WebSocket reads the
+  roughly 181 Chinese strings) now goes through `localeOf(headers)` in `src/host/i18n.ts` — REST reads `Accept-Language`, while WebSocket reads the
   `locale` field on the `message` frame (that channel has no request headers, which is why the field was added); `attachments.ts` and `chat.ts` used to
   decide language separately and are now folded into one place. It also adds the `X-DSH-Client` declaration header and the session-level `client-brief`
   injection (rewritten only when the driving client changes). 1627 tests green, all 14 CI jobs passing; `zh-TW` is treated as Chinese and an unknown

@@ -2,7 +2,14 @@ openapi: 3.1.0
 info:
   title: DeepSeek Harness Mobile API
   version: 2.28.0
-  description: Versioned file and chat BFF for mobile and third-party DSH clients. HTTP and HTTPS are both supported.
+  description: |
+    Versioned file and chat BFF for mobile and third-party DSH clients. HTTP and HTTPS are both supported.
+
+    **客户端申报与语言（2026-12-12 起，桥 2.28.0）**：请求可带 `X-DSH-Client`（JSON 画像：
+    `name` / `version` / `platform` / `os` / `model` / `screen` / `locale` / `theme` /
+    `fontScale` / `input`）与 `Accept-Language`。桥用语言做图片交接文案，并在驱动客户端变化时
+    往会话上下文注入一行 `client-brief`。两者都是可选的：缺失或坏 JSON 一律静默退化为桥的默认值，
+    且**不参与鉴权**（申报不等于身份）。详见 `docs/project/API.md` 的「客户端申报与语言」一节。
 servers:
   - url: http://127.0.0.1:3090/api/v1
     description: Default listener; the bind IP and port are configurable from the local DSH WebUI

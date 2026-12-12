@@ -1,21 +1,22 @@
 # 置顶（pin）与未读（unread）：现状与口径
 
-> 写于 2026-11-28，桥 `2.18.1`；客户端证据来自 `dsh-Chat` 同日快照。
+> 初稿写于 2026-11-28（桥 `2.18.1`），2026-12-12 按 `v2.28.0` 校对。
 > 这份文档要解决的是两类误会：
 > 1. 以为「桥没做置顶」——其实内核有真值、桥有两条通道；
 > 2. 以为「未读是协议字段」——其实协议里**没有**任何已读位置，未读完全由客户端推导。
 >
-> **状态先说清楚**（`AGENTS.md §5` 的三态）：置顶的帧化实现**已写进源码，
-> 但已在本仓提交、尚未发布**——对已发布客户端而言它是「未发布」，
-> 所以本文契约标注为「已实现、未发布」，客户端在 `2.19.0` 之前不要只依赖它。
+> **状态**：置顶的帧化实现自 **v2.19.0 起已发布**（能力位 `session-pin-v1`），
+> dsh-Chat 已接线：先按能力位探测走 `session-pin` / `session-unpin` 帧，
+> 老桥才退回 kernel-call（`app/lib/bridge/gateway_api.dart:80-110`）。
+> 下面契约按「已发布」读；仍没发布的只有「跨设备已读位置」那一类（§2.3）。
 
 ## 0. 一页结论
 
 | 事项 | 权威来源 | 现状 | 客户端当前做法 |
 | --- | --- | --- | --- |
 | 置顶的真值 | 内核 `WorkspaceRegistry.pinnedSessionIds`（注册表级、全局，非按设备） | 稳定 | 经桥读取 |
-| 置顶的写 | 旧：kernel-call `workspace/pinSession` / `workspace/unpinSession`；新：帧 `session-pin` / `session-unpin` | 旧通道可用；**新帧已实现、未发布** | dsh-Chat 走 kernel-call（`gateway_api.dart:75-105`） |
-| 置顶的读 | 帧 `workspaces` 的 `data.pinnedSessionIds`（顶层字段，恒为数组） | **已实现、未发布**（此前字段缺席） | 解析顶层字段，缺席时保留本地值（`chat_state.dart:365-380`） |
+| 置顶的写 | 旧：kernel-call `workspace/pinSession` / `workspace/unpinSession`；新：帧 `session-pin` / `session-unpin` | 旧通道可用；**新帧自 2.19.0 起已发布** | dsh-Chat 先按 `session-pin-v1` 走帧，老桥退回 kernel-call（`gateway_api.dart:80-110`） |
+| 置顶的读 | 帧 `workspaces` 的 `data.pinnedSessionIds`（顶层字段，恒为数组） | **已发布**（≥2.19.0；此前字段缺席） | 解析顶层字段，缺席时保留本地值（`gateway_api.dart:34-36`、`chat_state.dart:365-380`） |
 | 未读 | **没有协议字段**；客户端本地集合 | 协议层面不承诺 | 内存 `Set<String>`，重启即清（`chat_state.dart:155`、`:346-358`） |
 | 已读位置 | 不存在（没有 `lastReadSeq`，没有 `POST /read`） | 不实现 | 客户端自己按事件流记账 |
 
@@ -45,7 +46,7 @@ workspace/unpinSession { request: { sessionId } }   scope: chat.write
 （`src/host/bridge/kernel-allowlist.ts:128-129`；会话授权提取器读 `args.request.sessionId`，
 所以**多一个顶层键都会被内核拒绝**。）
 
-**桥层，新通道（已实现、未发布）**：`session-pin` 帧。见 §1.3。
+**桥层，新通道（自 2.19.0 发布）**：`session-pin` 帧。见 §1.3。
 
 **客户端层**：dsh-Chat 目前只用旧通道；它已经**预留**了新通道的读法：
 
@@ -63,7 +64,7 @@ workspace/unpinSession { request: { sessionId } }   scope: chat.write
 `AGENTS.md §1.1`：新能力只进 `/ws/mobile` 帧，REST 冻结。置顶是 2026-11-28 新增的能力，
 所以**只有帧，没有 REST**，也没有计划补 REST。客户端不要等 `POST /chat/sessions/{id}/pin`。
 
-## 1.3 契约（**已实现、未发布**：工作区已编码并提交）
+## 1.3 契约（**已发布**：v2.19.0 起）
 
 > 依据：`src/host/ws-protocol.ts:494-505`（帧类型）、`src/host/ws-sessions.ts:125-152`（处理器）、
 > `src/host/ws-basic.ts:74-78`（`workspaces` 应答）、`src/host/capabilities.ts:66-69`（能力位）。
@@ -227,13 +228,12 @@ UI 侧只把集合当布尔用：抽屉行尾圆点仅在「没有运行徽标�
 
 # 3. 已知不一致（写在这里，别在客户端代码里猜）
 
-1. **客户端还没迁移，注释也落后**：桥侧这一批（源码 + asyncapi + API.md + INTERFACES.md +
-   SECURITY.md + CHANGELOG-DEV.md）已一致，但 `dsh-Chat` 仍走 kernel-call，
-   `chat_state.dart:369` 还写着「桥的 workspaces 帧当前不回 pinnedSessionIds」。
-   客户端**行为**是对的（字段缺席才不覆盖本地集合），只是注释与写路径该更新。
+1. **客户端已迁移**：`dsh-Chat` 现在先按能力位探测 `session-pin-v1`、走专用帧，
+   老桥（无位）才退回 kernel-call（`app/lib/bridge/gateway_api.dart:80-110`）；
+   `workspaces` 帧的 `pinnedSessionIds` 恒为数组，字段缺席才保留本地集合，注释已同步。
 2. **`session-pin` 无 scope 校验**：与 `session-archive` 等会话帧一致，桥只做会话可见性校验
    （`chat/sessions.ts:430-447`），不要求 `chat.write`；而 kernel-call 那条路要求
    `chat.write`（`kernel-allowlist.ts:128-129`）。迁移时**别把「帧不需要 scope」理解成
    「旧通道也不需要」**——旧通道的 scope 仍在执法。
-3. **置顶实现已提交、尚未发布**：本文写的是「如果按当前源码发布」的契约。
-   发布前的任何改动都可能改变细节，客户端应以 `session-pin-v1` 位为准，而不是以本文为准。
+3. **以能力位为准**：`session-pin-v1` 自 2.19.0 随桥发布，本文契约即已发布行为；
+   但客户端仍应探测能力位而不是判桥版本号 —— 老桥没有这个位，走 kernel-call 兜底。

@@ -776,6 +776,11 @@ components:
         every other field is handler-specific (see `docs/project/API.md` §
         「客户端→服务端帧」 for the per-type field table).
 
+        **`message` 帧的 `locale?`**（2026-12-12 起，桥 2.28.0）：客户端语言（如
+        `zh-CN` / `en-US`）。WS 帧没有请求头，所以语言要在帧里带一份；桥用它生成图片交接
+        文案与 `client-brief`，为空时按握手时的 `Accept-Language` 兜底。缺席是合法状态，
+        老客户端不会因此失败。
+
         `requestId` is optional on most frames and **required** on `file-resolve`,
         `file-download-open` and `file-upload-open`. When present and non-empty it
         is echoed verbatim on `data.requestId` of **whatever frame answers this

@@ -613,7 +613,7 @@ pnpm check
 pnpm pack
 ```
 
-`pnpm check` 覆盖类型检查、文档一致性与测试；当前测试集为 **97 个测试文件 / 1112 个用例**，外加 **9 个浏览器层用例**（Playwright 实测量出的计算样式，含 375px 窄屏契约）。本轮帧上限相关 WS 用例已通过；完整门禁以合并前 `pnpm check` 为准。
+`pnpm check` 覆盖类型检查、文档一致性与测试；当前测试集为 **134 个测试文件 / 1627 个用例**，外加 **9 个浏览器层用例**（Playwright 实测量出的计算样式，含 375px 窄屏契约）。本轮帧上限相关 WS 用例已通过；完整门禁以合并前 `pnpm check` 为准。
 
 `npm pack` 的产物约 **0.64 MB**（v2.6.1 实测 669,434 字节，SHA-256 `9bf0189b…2cd35`）：2.2.0 删除独立页及其编辑器依赖、并关闭 source map 之后从 1.72 MB 降下来，之后随投影透传、权限 BFF 与五维加固小幅增长。
 
@@ -623,7 +623,7 @@ v2.5.0 在 DSH **0.2.1-rc.2** 上完成真机验证：14/14 宿主服务全部�
 CI 覆盖 Windows、Ubuntu 和 macOS **各两档内核**（`0.2.2-rc.1` 与 `0.2.2-rc.4`），
 即 `engines.dsh` 声明区间的下界与上界附近各测一次（issue #26 阶段 0.1）。
 
-**当前 HEAD（v2.20.0）的测试集**：101 个测试文件 / **1233 个用例**（`npx vitest list` 统计）。v2.20.0 让手机端看得见「助手消息里附带的图片」（正文里的 `[Image: source: …]` 由桥换成客户端认识的图片块，字节从桥侧索引直接回，不再依赖内核会话记录），并给会话列表与模型清单各加短 TTL 缓存（3 秒 / 10 秒，写操作显式失效）以削减隧道上的重复整包下发；v2.19.0 那条线上的文件写/回收站/工作区管理帧、Windows 双栈、cloudflared 三平台都在（明细见 `docs/project/CHANGELOG-DEV.md`）。合并前的 `pnpm check` 是完整门禁。
+**当前 HEAD（v2.28.0）的测试集**：134 个测试文件 / **1627 个用例**（`npx vitest run` 统计）。v2.28.0 补齐面板与 331 处宿主侧中文/英文双语文案、`message` 帧带 `locale`、`X-DSH-Client` 申报与一行 `[client-brief]` 注入；v2.27.x 的翻译内核调用面与 REST 弃用登记、v2.20 的图片块投影与短 TTL 缓存都在这条线上（明细见 `docs/project/CHANGELOG-DEV.md`）。合并前的 `pnpm check` 是完整门禁。
 
 **v2.16.0 的验证状态**：95 个测试文件 / **1073 个用例**全绿、`typecheck`/`docs:check`/构建通过。
 这一版把配置码升级成**有序候选列表**（`MOB-016`，issue IKX5K7）：一个 `DSH1:` 同时带隧道、LAN
@@ -737,9 +737,9 @@ DSH **0.2.1-rc.3** 隔离实例上**实跑验过**，不是静态推断：插件
 
 - 当前版本：`v2.28.0`
 - **v2.28.0 是语言与客户端环境版**：桥自己生成的面文案（配对/设备/隧道/命令/图片交接，约 181 处中文）统一走
-  `src/shared/locale.ts` 的 `localeOf(headers)` —— REST 读 `Accept-Language`，WebSocket 改读 `message` 帧里的
+  `src/host/i18n.ts` 的 `localeOf(headers)` —— REST 读 `Accept-Language`，WebSocket 改读 `message` 帧里的
   `locale`（那个通道没有请求头，这也是这次把帧字段补上的原因）；`attachments.ts` 与 `chat.ts` 原来各判一次语言，
-  现在合成一处。同时新增 `X-DSH-Client` 申报头与会话级 `client-brief` 注入（只在驱动客户端变化时重写）。
+  现在合成一处。同时新增 `X-DSH-Client` 申报头（`src/host/client-brief.ts`）与会话级 `client-brief` 注入（只在驱动客户端变化时重写）。
   测试 1627 条全绿、CI 14 个 job 通过；`zh-TW` 按中文处理、未知语言按英文处理且不会 500。
 - **v2.9.0 是团队成员（子会话）可读版**：手机端的团队面板此前只能看到成员与子会话的名字，点开读不到
   任何内容 —— 因为 `sessions.list` 会把 `origin === 'subagent'` 的行整批滤掉（桥自己的

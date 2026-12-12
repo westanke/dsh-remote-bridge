@@ -1,6 +1,6 @@
 # Kotlin SDK
 
-该模块是 DeepSeek Harness Android App 的版本化网络层，支持 HTTP/HTTPS、Bearer token、文件与聊天 REST、工作区/会话管理、TODO/权限投影、DSH host 斜杠命令、供应商/凭据状态、模型发现、会话模型/思考强度选择，以及自动退避重连的 WebSocket。App 位于独立项目 `dsh-android-app`；DSH WebUI 功能对等按插件 API 能力矩阵推进，不直接调用 DSH 私有 wire。
+该模块是 dsh-Chat（Flutter，Android / iOS / 鸿蒙）与早期 Android 客户端的版本化网络层，支持 HTTP/HTTPS、Bearer token、文件与聊天 REST、工作区/会话管理、TODO/权限投影、DSH host 斜杠命令、供应商/凭据状态、模型发现、会话模型/思考强度选择，以及自动退避重连的 WebSocket。客户端位于同工作区的 `dsh-Chat`（Flutter `app/`）；早期独立 `dsh-android-app` 工程已废弃。DSH WebUI 功能对等按插件 API 能力矩阵推进，不直接调用 DSH 私有 wire。SDK 版本线独立于桥（当前 `2.4.2`，`docs:check` 不校验它）。
 
 ```kotlin
 val client = DshWorkspaceClient(

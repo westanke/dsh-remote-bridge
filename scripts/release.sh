@@ -294,7 +294,7 @@ except Exception: print('')" 2>/dev/null || true)
   meta=$(curl -s --max-time 30 -G -H "Authorization: Bearer $AT" \
     --data-urlencode "access_token=$AT" --data-urlencode "file_name=$base" \
     "https://atomgit.com/api/v5/repos/westanke163/dsh-remote-bridge/releases/$tag/upload_url" 2>/dev/null || true)
-  if [ -z "$meta" ]; then warn "AtomGit 取上传地址失败（$base），跳过"; return 0; fi
+  if [ -z "$meta" ]; then warn "AtomGit 取上传地址失败（${base}），跳过"; return 0; fi
   if META="$meta" FILE="$file" python3 - <<'PYUP'
 import json, os, urllib.request
 meta = json.loads(os.environ["META"])
@@ -303,7 +303,7 @@ req = urllib.request.Request(meta["url"], data=data, method="PUT")
 for k, v in (meta.get("headers") or {}).items(): req.add_header(k, v)
 with urllib.request.urlopen(req, timeout=600) as r: print(r.status)
 PYUP
-  then ok "AtomGit 已传 $base"; else warn "AtomGit 上传失败（$base），不阻塞发版"; fi
+  then ok "AtomGit 已传 $base"; else warn "AtomGit 上传失败（${base}），不阻塞发版"; fi
   return 0
 }
 

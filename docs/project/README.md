@@ -50,8 +50,7 @@
 | --- | --- |
 | [CLIENT-INTEGRATION.md](CLIENT-INTEGRATION.md) | **面向客户端开发者**：定时任务帧的形状（七种 `timing` / 三种 `target` / 成功与错误应答 / 常见错误码）、后台任务「重连先拉基线」清单、附件分块上传的进度语义（六端点、块大小、`alreadyReceived` 并发含义）。 |
 | [CAPABILITY-CLIENT-MATRIX.md](CAPABILITY-CLIENT-MATRIX.md) | **能力位 ↔ 客户端消费矩阵**：`BRIDGE_CAPABILITIES` 逐条标注对应帧/端点、`dsh-Chat` 是否消费（文件:行号）与未消费原因，末尾给已消费/未消费/不可消费计数。 |
-| [CLIENT-GAP-INVENTORY.md](CLIENT-GAP-INVENTORY.md) | **客户端接入缺口清单**：桥已提供、dsh-Chat 一次都没碰过的帧与能力位（真缺口 6 项 / 白捡能力位 22 项 / 整组空白 6 组 / 客户端缺的三样基础设施），附建议接入顺序与可复算口径。 |
-| [PIN-AND-UNREAD.md](PIN-AND-UNREAD.md) | **置顶与未读的现状与口径**：置顶的 kernel-call 旧通道与 `session-pin` 帧（实现中）、`workspaces` 的 `pinnedSessionIds`；未读为什么由客户端本地推导、`lastReadSeq` 为何不在协议里、桥暂不承诺哪些字段。 |
+| [PIN-AND-UNREAD.md](PIN-AND-UNREAD.md) | **置顶与未读的现状与口径**：`session-pin` 帧（**自 2.19.0 已发布**，能力位 `session-pin-v1`；老桥回落 kernel-call）、`workspaces` 的 `pinnedSessionIds`；未读为什么由客户端本地推导、`lastReadSeq` 为何不在协议里、桥暂不承诺哪些字段。 |
 
 ## 复盘
 

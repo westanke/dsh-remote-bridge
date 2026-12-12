@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
   Web["DSH WebUI plugin"] --> Embedded["DSH same-origin route"]
-  APK["DeepSeek Harness Android (Compose)"] --> Listener["Configurable workspace listener"]
+  APK["dsh-Chat (Flutter: Android / iOS / 鸿蒙)"] --> Listener["Configurable workspace listener"]
   Embedded --> Router["Versioned API router"]
   Listener --> Router
   Router --> Auth["Pairing, devices and scopes"]
