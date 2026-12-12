@@ -253,39 +253,48 @@ path/query 可能带凭据）。`discover` 的 `baseURL` 是临时覆盖、不�
 - **issue #26 阶段 0.2 起这条从「规则」变成「拓扑」**：cloudflared 只转到隧道专用数据端口，
   管理面在主端口，两者不在同一个监听上。见下节 §隧道数据面的端口分离。
 
-### IM 命令 `/tunnel` 的信任边界（2.5.2 起）
+<a id="im-command-trust-boundary"></a>
 
-`/tunnel` 是**宿主命令**（`ctx.commands.register`），`open_tunnel_config` 是**工具**
-（`ctx.tools.register`），两者实现同在 `src/host/im-command.ts`、共用同一个
-`ApiRouter.openTunnelForCommand(scope)`。它们让用户把隧道拉起来并取回一行
-`<url1>,<url2>,…#<pairingCode>` 短码（2.17.0 起不再回 `DSH1:` 长文本，issue #28）。
-存在的理由是它绕开了本插件的整个入站面：IM 机器人是**本机主动连出去**的长连接，
-所以「没有隧道」时这条路照样通。
+### 开隧道 / 开远程访问：命令与工具的信任边界（2.5.2 起；2.25.0 起命令并进 `/remote`）
+
+两条能力各有一个宿主命令和一个工具，两两共用同一份执行体：
+
+| 能力 | 宿主命令 | 工具 | 共用实现 |
+| --- | --- | --- | --- |
+| 开远程访问（本机监听 + 配对码） | `/remote [lan\|wan\|all]`、`/remote off` | `open_remote_access` | `ApiRouter.openRemoteForCommand()` → `remote.enable()` / `createPairing()` |
+| 开 Cloudflare 隧道（回短码） | `/remote tunnel [lan\|wan\|tun\|all]` | `open_tunnel_config` | `ApiRouter.openTunnelForCommand(scope)` → `createTunnel()` |
+
+> 2026-12-10 起不再注册独立的 `/tunnel` 命令：它并进 `/remote` 的 `tunnel` 后缀（v2.25.0），
+> 命令面不增宽。本节讲的是这两条能力与它们的判据，与命令叫什么无关。
+
+它们让用户把隧道 / 远程访问拉起来并取回一行 `<url1>,<url2>,…#<pairingCode>` 短码
+（2.17.0 起不再回 `DSH1:` 长文本，issue #28）。存在的理由是它绕开了本插件的整个入站面：
+IM 机器人是**本机主动连出去**的长连接，所以「没有隧道 / 没开远程」时这条路照样通。
 
 两个入口都要有，是因为 `@xmanrui/dsh-im` 5.4.0 的斜杠命令表是**封闭的**（内置 31 条 +
 `/compact` `/clear` `/permission` 三条固定委派，没有通用派发，也从不调用 `commands.list`）：
-IM 里发 `/tunnel` 只会当成普通消息交给智能体。所以命令服务于「能发命令的客户端」，
+IM 里发 `/remote` 只会当成普通消息交给智能体。所以命令服务于「能发命令的客户端」，
 工具服务于「只会说话的 IM 窗口」。
 
 它对管理面判据 **没有任何豁免**，也不新增任何 REST 端点：
 
-- 命令在插件进程内直接调用 `ApiRouter.openTunnelForCommand(scope)`，走的是与
-  `POST /manage/cloudflare/create` **同一套** `createTunnel()` 实现（审计标签为 `im-command`，
-  便于和本机管理面的 `loopback-admin` 分开查）。因此它不需要、也不应该给 `/manage` 开口子。
-- 隧道**已在运行时**复用当前地址出配置文本，不再 `startQuick` —— 这一条同样不是提权：
+- 命令在插件进程内直接调用 `ApiRouter.openTunnelForCommand(scope)` /
+  `openRemoteForCommand(scope)`，走的是与 `POST /manage/cloudflare/create`、
+  `remote.enable()` **同一套**实现（审计标签为 `im-command`，便于和本机管理面的
+  `loopback-admin` 分开查）。因此它不需要、也不应该给 `/manage` 开口子。
+- 隧道**已在运行时**复用当前地址出短码，不再 `startQuick` —— 这一条同样不是提权：
   它签发的新设备令牌与面板上点一次「生成配置文本」完全等价（一样的 scope、一样要落审计）。
 - **能力边界**：只开不停、只收一个地址范围参数（`lan` / `wan` / `tun` / `all`，issue #2）、不读文件。
-  范围参数**只裁剪候选地址**，不构成第二入口：`stop` / `open` 这类动词一律仍是用法错误。
-  `lan` / `wan` 分支连 cloudflared 都不启动（审计记 `cloudflare.pairing`），因此它们
-  **不新增任何入站面**——签出的配对码与面板「生成配对码」同 scope、同审计口径。
-  刻意不提供 `/tunnel stop`：停机已经有面板出口，再开一个远程入口只会把
-  「关掉公网入口」变成一个可被滥用的动作。
+  范围参数**只裁剪候选地址**，不构成第二入口：`stop` / `open` 这类动词一律仍是用法错误
+  （关远程访问用 `/remote off`；停隧道回 WebUI）。`lan` / `wan` 分支连 cloudflared 都不启动
+  （审计记 `cloudflare.pairing`），因此它们**不新增任何入站面**——签出的配对码与面板
+  「生成配对码」同 scope、同审计口径。
 
 > ⚠️ **本命令的身份校验不在本仓**。它依赖 `@xmanrui/dsh-im` 的访问策略
 > （`canExecuteCommands` / `defaultCanExecuteCommands` + allowlist）：非白名单发送者的消息
 > 在 IM 插件里就被拒，根本到不了命令处理函数。因此**部署前提**是机器人保持 allowlist 模式，
 > 且白名单只包含自己。若把机器人设为「允许所有用户执行命令」，本命令就是一个公开的开机按钮 ——
-> 这一点写进 README「在聊天窗口里远程开隧道」一节的告警框。
+> 这一点写进 README「在聊天窗口里开远程访问与隧道」一节的告警框。
 
 ### `/remote` 与 dsh-Go 面板：两条入口、同一份写实现（issue #4 起，#7 修正）
 
@@ -296,7 +305,7 @@ IM 里发 `/tunnel` 只会当成普通消息交给智能体。所以命令服务
   因此 `/remote` 没有比「对智能体说：把远程打开」多给任何东西。它不新增 REST 端点，
   复用 `ApiRouter.openRemoteForCommand()` → `remote.enable()` / `createPairing()`，与面板上点一次
   「开启 + 生成配对码」同一套实现、同一套审计（`listener.enable` / `remote.pairing`，标签 `im-command`）。
-  能力边界：只开不停到 `off` 为止、只收 `lan`/`wan`/`all`、**不启动 cloudflared**、不读文件；`tun` 明确拒绝并指路 `/tunnel`。
+  能力边界：只开不停到 `off` 为止、只收 `lan`/`wan`/`all`、**不启动 cloudflared**、不读文件；`tun` 明确拒绝并指路 `/remote tunnel`。
 - **dsh-Go 面板**（issue #7 起可以写，但只走上面那条实现）：2.18.0 时的判断是「native 路由没有
   回环判据，面板一律不写」。核对 `dsh-go-bridge` 源码后这条不成立 —— 桥接的 native 路由在进
   handler 前过的是 `Connection` 守卫（`lib/index.js` 头注释：与 `/api` 同一套 Host/Origin 栅栏 +

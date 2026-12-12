@@ -345,7 +345,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/history-questions.ts` | file | `history-questions` 帧的抽取与分页扫描（只列每轮用户提问；判据与客户端正文目录逐字对齐） |
 | `src/host/host-service-probe.ts` | file | 宿主服务注入面探针 |
 | `src/host/image-handoff.ts` | file | 识图路径设置与只读图片路由 |
-| `src/host/im-command.ts` | file | IM `/tunnel` 命令：开隧道并回传 DSH1 配置文本（门禁依赖 IM 插件白名单，见 SECURITY.md） |
+| `src/host/im-command.ts` | file | 开隧道的执行体 + `open_tunnel_config` 工具：回 `<地址>#<配对码>` 短码（原 `/tunnel` 命令已并进 `/remote tunnel`；门禁依赖 IM 插件白名单，见 SECURITY.md） |
 | `src/host/job-adapter.ts` | file | 后台任务 adapter |
 | `src/host/listener-config.ts` | file | 监听地址/端口归一化 |
 | `src/host/metrics.ts` | file | 进程内薄指标收集器（计数 + 固定样本环分位数） |

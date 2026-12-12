@@ -157,7 +157,7 @@ A Quick tunnel gets a new hostname every restart, and IPv6 / LAN prefixes drift 
 
 **What it does**
 
-- Bridge side: collects loopback, LAN, public IPv6 and tunnel addresses for the range you pick, encrypts them together with the `DSH1:` config, and republishes on address changes (event-driven, with coalescing).
+- Bridge side: collects every reachable address (LAN / virtual network / IPv6 / tunnel, always the `all` set), encrypts them together with the pairing credential (and the iroh ticket when it is running), and republishes on address changes (event-driven, with coalescing).
 - **The iroh tunnel rides along** (since 2.25.0): when the switch is on and a ticket exists, `iroh: { ticket, relayMode, relayUrl? }` is published in the same file — one pull gives the phone both "where I am" and "how to hole-punch to me", so no long config has to be copied by hand.
 - Phone side: in the connect page tap **Fetch address with Gitee account** → sign in to the same account → pull, decrypt, and try each address by measured latency; the first connection pairs with the auto-pair key stored in the repository, and reconnects silently refresh the address first.
 - The store only ever sees ciphertext: the room key (`roomKey`) never leaves the bridge and the phone.
@@ -292,52 +292,71 @@ probes picks the local address at home and the tunnel when you are away, so one 
 places; older clients that only read the first entry still get the tunnel, which works everywhere.
 Add your own public address (DDNS + port forwarding, or IPv6) by passing it in `endpoints`.
 
-Both the host command `/tunnel` and the `open_tunnel_config` tool accept one optional address
-range — `lan` (LAN addresses only, no tunnel), `wan` (public IPv4 + virtual network + every IPv6,
-no tunnel), `tun` (tunnel + every IPv6) or `all` (the default, unchanged from 2.17.x). The range
-only trims which addresses come back; verbs such as `stop` are still rejected.
+### Enabling remote access and tunnels from a chat window
 
-Since 2.17.0 the long `DSH1:` text is no longer generated (issue #28): a 400+ character single-line
-credential gets **characters dropped** when forwarded through WeChat or email, which turned the
-device token into a key that matched no row in the database — the phone only reported "token is
-invalid" with no hint that the message itself had been mangled.
-
-The public API is independent of DSH private wire protocols. Authorized clients can:
-
-- list, register, rename, and remove DSH workspace registrations;
-- create, rename, fork, and archive sessions;
-- read history, stream text and reasoning, steer messages, and cancel runs;
-- display TODOs, slash commands, permission modes, and approval requests;
-- select Agents, models, and reasoning effort;
-- inspect or update built-in and fully custom model providers;
-- manage files and trash within explicitly granted roots.
-
-### Turning remote access on without the WebUI: `/remote`
-
-The command above opens a tunnel. If all you need is the phone connecting **at home**, use `/remote`:
-it turns the listener on, issues a pairing code, and hands back **the addresses and the code together** —
-no trip back to the desktop UI.
+**One command, `/remote`, does all of it.** Four suffixes:
 
 ```
-/remote [lan|wan|all|off]
+/remote [lan|wan|all]              # turn the listener on (starts it if needed) + a one-time pairing code
+/remote off                        # close remote access (close / stop alias), back to loopback only
+/remote tunnel [lan|wan|tun|all]   # open a Cloudflare tunnel + the `addresses#code` line
+/remote iroh                       # read-only: iroh switch / running state / relay / first ticket line
 ```
 
-`lan` / `wan` return that class of address only (no tunnel, same meaning as the `/tunnel` arguments),
-`all` is the default (unchanged from 2.17.x), and `off` closes remote access (back to loopback only).
-Since 2.25.0 `/tunnel` folded into this command behind **feature suffixes**, so the command surface
-does not grow:
+The bare-range suffixes (`lan` / `wan` / `all`) only trim which addresses come back and never start
+cloudflared: a tunnel at home is slower, and a machine that cannot download cloudflared (issue #1 on
+Windows) still has to get a usable LAN code. Range semantics:
 
-| Usage | Meaning |
-| --- | --- |
-| `/remote tunnel [lan\|wan\|tun\|all]` | Former `/tunnel`: opens the Cloudflare tunnel and returns the `addresses#code` line (single-flight, same range trimming) |
-| `/remote iroh` | **Read-only**: switch state, whether the endpoint is running, relay mode, first line of the ticket; if it is not running it points back at the WebUI switch |
+| Range | Addresses returned | Starts a tunnel? |
+| --- | --- | --- |
+| `lan` | LAN addresses (`192.168.*`, `10.*`, `172.16–31.*`, IPv6 ULA, host name) | no |
+| `wan` | public IPv4 + virtual network (`100.64/10`) + every IPv6 | no |
+| `all` | every local address (**no tunnel**; the default for `/remote`) | no |
+| `tun` | tunnel address (first) + every IPv6 — only as `/remote tunnel tun` | yes |
+| `all` (with the `tunnel` prefix) | tunnel + every local address (default for `/remote tunnel`) | yes |
 
-A bare `tun` is still rejected (write `/remote tunnel tun`) instead of silently meaning `all`; `iroh`
-deliberately has no `start` / `stop` verbs, because those are local preference and audit semantics that
-should not be flipped from a chat window. `/remote` never starts cloudflared, because getting a LAN code
-should not depend on whether cloudflared can be downloaded (issue #1).
-In an IM window the agent can call the `open_remote_access` tool (`{action, scope}`) and replies with the
-same "addresses + code" pair, credential first so it can be forwarded verbatim.
+A bare range and the `tunnel` suffix are two different things: `/remote lan|wan|all` never opens a
+tunnel, only `/remote tunnel …` does, and `tun` exists only as a range for that suffix.
+
+The reply is one line, candidate list on the left and a 10-digit single-use pairing code on the right:
+
+```
+https://<random>.trycloudflare.com,http://<LAN-IP>:3090,http://<virtual-IP>:3090#48291-30675
+```
+
+Paste it into the app's import box: a probing client takes the LAN address at home and the tunnel when
+you are away, so one line works both places; older clients that only read the first entry still get the
+tunnel. If the range filters everything out, the reply says so in words instead of returning a code-only
+stub.
+
+It is deliberately a short code rather than the long `DSH1:` text (since 2.17.0): a 400+ character single-line
+credential gets **characters dropped** when forwarded through WeChat or email, which turns the device
+token into a key that matches no row in the database — the phone only reports "token is invalid"
+(issue #28).
+
+Two rules worth remembering: a bare `tun` is rejected (write `/remote tunnel tun`) rather than silently
+meaning `all`, and `iroh` is read-only — switch and relay changes stay in the WebUI, because they are
+local preference and audit semantics.
+
+**In an IM window**, `@xmanrui/dsh-im`'s slash-command table is **closed** (31 built-ins plus
+`/compact` `/clear` `/permission` delegated to the host; there is no generic "unknown command goes to
+the host" dispatch), so typing a command there never reaches the bridge. Use natural language instead —
+"open a tunnel and send me the code" makes the agent call `open_tunnel_config`; "turn on remote access
+and send me a pairing code" calls `open_remote_access` (`{action, scope}`). Both return the same
+"addresses + code" line.
+
+Triggering it while a tunnel is already running reuses the current address and just issues a new pairing
+code; a device row is only written when the code is actually redeemed, so no zombie devices pile up.
+
+The capability boundary is deliberately small: it can **start** only — no stop, no config changes, no
+file reads — and the only argument is an address range. Even if the code leaks, the worst case is "a
+tunnel was opened"; the tunnel itself grants no data-plane permission (reading files or sending messages
+still needs a device token).
+
+> ⚠️ **Required precondition: the IM bot must be in allowlist mode with only you on the list.**
+> Identity checks for this channel live in the IM plugin's own access policy (`canExecuteCommands` +
+> allowlist), not here. A bot that lets anyone DM commands is a public on-switch — a deployment problem
+> the code cannot compensate for. See [SECURITY.md](docs/project/SECURITY.md#im-command-trust-boundary).
 
 **No QR code on the client? You do not need one**: the one-line code is the credential — paste it into the
 app's import box. For installing the client itself, the dsh-Go **Access** panel shows two download QR codes
@@ -346,7 +365,7 @@ button that simply asks dsh-Go to run `/remote` in the current conversation.
 
 ## Remote access and security
 
-The default remote target is `0.0.0.0:3090`; both values are configurable. Clients may connect through any reachable IP address or domain name.
+The default remote target is `:::3090` (`::` with `IPV6_V6ONLY=0`, so IPv4 and IPv6 share one listener; only loopback uses `127.0.0.1`), port 3090; both are configurable. Clients may connect through any reachable IP address or domain name; the candidate list filters by the address family actually bound and IPv6 URLs get brackets. Historical `0.0.0.0` values migrate to `::` at startup — **`0.0.0.0` is not dual-stack** (on Linux it listens on IPv4 only).
 
 HTTP is supported and TLS is not mandatory. That keeps trusted-LAN and temporary deployments simple, but plain HTTP sends device tokens, chat, and file content in clear text. Use HTTPS through Caddy/Nginx, a VPN, Tailscale/WireGuard, or a trusted tunnel on public or untrusted networks.
 

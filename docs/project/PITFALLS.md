@@ -930,7 +930,7 @@ node /usr/local/nodejs/bin/dsh plugin --profile web add <workspace>/pack/<tgz>
 
 **纪律**：凡在 `apply` 里注册可选入口（命令/工具/服务），一律 `try/catch` 降级成
 「少一个入口 + 一条 warn」，绝不让 `apply` 抛错。代价不对等：一个入口不可用 vs 整桥假死。
-回归口径见 `src/index.ts` 的 `/tunnel` 命令与 `open_tunnel_config` 工具注册块。
+回归口径见 `src/index.ts` 的 `/remote` 命令（`tunnel` 后缀）与 `open_tunnel_config` 工具注册块。
 
 ### 产物校验值必须在打 tag 之前提交（否则 tag 里的哈希是上一版的）
 
@@ -1511,7 +1511,7 @@ then releases it。（注意 `nextFrame()` 取一帧就 `return`，会把流关�
 
 ### IM 长文本掉字符：连接凭据不能走聊天窗口
 
-**症状**：用户在 IM 里 `/tunnel` 拿到配置码，粘进 App 却连不上；桥的日志/接口报 `TOKEN_INVALID`，
+**症状**：用户在 IM 里发 `/tunnel`（当时的命令名；现为 `/remote tunnel`，且 IM 侧要走自然语言 + 工具）拿到配置码，粘进 App 却连不上；桥的日志/接口报 `TOKEN_INVALID`，
 而设备表里既没有吊销记录也没有删除记录。把用户发回来的那一行解码，`token` 只有 42 位，
 桥签发的一律 43 位（`randomBytes(32).toString('base64url')`，`src/host/database.ts:261`），
 sha256 也不在任何一台设备上。
@@ -1522,7 +1522,7 @@ sha256 也不在任何一台设备上。
 
 **铁律**：**任何要用户跨 IM 复制的连接凭据，长度必须压到不会坏的量级**（配对码 10 位 hex 级别）。
 2.17.0 起这条铁律收紧到「**完全不生成**长凭据」：`encodeConfigText()` 已从服务端删除，
-`/tunnel`、`open_tunnel_config`、WebUI「生成连接短码」、`POST /manage/config/text` 全部只出
+`/remote tunnel`、`open_tunnel_config`、WebUI「生成连接短码」、`POST /manage/config/text` 全部只出
 一行 `<url1>,<url2>,…#<pairingCode>`。`DSH1:` 只剩客户端侧的向下兼容输入 ——
 **别再把生成端加回来**，那是把已经踩实的坑重新打开。
 
@@ -1606,7 +1606,7 @@ Linux 上 `net.ipv6.bindv6only=1` 时 IPv4 连不上。
 `listenOptionsFor()`（`::` 显式 `ipv6Only: false`），历史值走
 `resolveListenerHost()` 迁移（任何平台的 `0.0.0.0` → `::`）。**别把 `0.0.0.0`
 当双栈**。会合服务固定按 `all` 范围上报（局域网/虚拟网/IPv6/隧道），不跟随
-`/tunnel` 的范围裁剪。
+`/remote tunnel` 的范围裁剪。
 
 **还有一个反向坑**：Windows 上把**回环**监听也换成 `::1` 会把本机访问全断掉 ——
 `::1` 与 `127.0.0.1` 在 Windows 是两套独立的栈。所以 `loopbackFor()` 在 Windows 上
@@ -1618,7 +1618,8 @@ Linux 上 `net.ipv6.bindv6only=1` 时 IPv4 连不上。
 
 ### cloudflared 归档名只按 linux 拼
 
-**症状**：Windows / macOS 上 `/tunnel` 永远 502 `TUNNEL_DOWNLOAD_FAILED`，原因是
+**症状**：Windows / macOS 上开隧道永远 502 `TUNNEL_DOWNLOAD_FAILED`（当时命令还叫 `/tunnel`，
+现为 `/remote tunnel`），原因是
 `cloudflared 尚不支持 win32 平台`。
 
 **根因**：`archSuffix()` 早先只认 linux，`ensureCloudflared()` 又只查
@@ -1641,7 +1642,7 @@ writeFromTgz / ensureCloudflared reuse。
 
 ### 隧道候选不能靠 kind 认
 
-**症状**：`/tunnel lan` 回执里还带着 `https://xxx.trycloudflare.com`，或者「只留外网」的
+**症状**：`/remote tunnel lan` 回执里还带着 `https://xxx.trycloudflare.com`，或者「只留外网」的
 口径把隧道地址当成本机公网地址发出去。
 
 **根因**：隧道的 `baseUrl` 是**域名**（`trycloudflare.com`），`classifyHost()` 只认 IP，
@@ -1653,23 +1654,23 @@ normalizeBaseUrl(tunnelUrl)`，前缀 `/api/v1` 与尾斜杠都会剥掉），�
 `filterCandidatesByScope()` 里，命令 / 工具 / 宿主入口三条路都调它。范围筛完为空要**抛可读
 错误**，不要回残码（用户复制过去只会一直连不上）。
 
-**回归锚**：`tests/config-text.spec.ts` › filterCandidatesByScope（/tunnel 的地址范围，issue #2）。
+**回归锚**：`tests/config-text.spec.ts` › filterCandidatesByScope（隧道/远程的地址范围，issue #2）。
 
 ---
 
 ### tunnel 候选表必须带实际端口
 
-**症状**：用户把监听端口从 3090 改成别的之后，`/tunnel` 回的码里每条地址都是死的 ——
+**症状**：用户把监听端口从 3090 改成别的之后，隧道短码里每条地址都是死的 ——
 App 里看得到候选、连哪条都超时。
 
 **根因**：`composeCandidates()` 的 `port` 默认 `DEFAULT_PORT`（3090）。`buildConfigText()`
 （面板「生成配置文本」）早就传了实际端口，`openTunnelForCommand()` 却只传了 `listenerHost`，
 于是 IM 那条路一直按 3090 拼。
 
-**现在怎么办**：`/tunnel` 的候选表用 `options.remote.status().port`（非正整数才回落
+**现在怎么办**：`/remote tunnel` 的候选表用 `options.remote.status().port`（非正整数才回落
 `DEFAULT_PORT`），与配置文本同口径。
 
-**回归锚**：`tests/tunnel-create-config.spec.ts` › `/tunnel 的地址范围参数（issue #2）`
+**回归锚**：`tests/tunnel-create-config.spec.ts` › `/remote tunnel` 的地址范围参数（issue #2）
 （用例里的 `remote` 使用随机端口，写死 3090 会立刻红）。
 
 ---
