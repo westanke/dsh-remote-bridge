@@ -227,7 +227,11 @@ export class SessionReadHandler {
       return true
     }
     try {
-      await this.remote.invoke(SERVICE, 'mark', { sessionId: rawId, mark })
+      // 参数名必须是内核形参名：`@Remote async mark(sessionId, action: SessionReadAction)`。
+      // 传 `{mark: …}` 会让内核按缺参拒绝，而 reject 只回一句 `session-read/failed`，
+      // 真机上表现为「打开会话后未读清不掉、重启 App 又全变未读」——2026-12-13 真机验收踩到。
+      await this.remote.invoke(SERVICE, 'mark', { sessionId: rawId, action: mark })
+      // 回给客户端的帧仍叫 `mark`：那是桥自己的 wire 形状，不必跟着内核改名。
       safeSend(send, { kind: 'session-read-marked', data: { sessionId: rawId, mark } })
     } catch (error) {
       safeSend(send, { kind: 'error', data: this.errorBody(error, FAILED_MESSAGE) })

@@ -97,9 +97,11 @@ describe('SessionReadHandler', () => {
       sessionId: 's1',
       mark: { type: 'read', throughTurn: 7 },
     })
+    // 第二个实参必须叫 `action`（内核形参名：`mark(sessionId, action)`）。
+    // 曾误传 `mark`，内核按缺参拒绝、客户端未读清不掉；这条断言是那次真机回归的门。
     expect(invoke).toHaveBeenCalledWith('sessionStatus', 'mark', {
       sessionId: 's1',
-      mark: { type: 'read', throughTurn: 7 },
+      action: { type: 'read', throughTurn: 7 },
     })
     expect(sent[0]).toEqual({ kind: 'session-read-marked', data: { sessionId: 's1', mark: { type: 'read', throughTurn: 7 } } })
   })

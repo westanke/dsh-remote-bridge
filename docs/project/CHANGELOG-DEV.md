@@ -67,6 +67,12 @@
   见 `PIN-AND-UNREAD.md` §0），跨设备不共享、离线期间完成的会话补不上提醒。
   服务走**可选服务**路径不进 `inject`：0.2.x 上没有它，硬依赖会让整个插件不激活；
   缺席时不发位、subscribe 回 `session-read-end {reason:'unavailable'}`。
+- fix(session-read): `session-read-mark` 调内核时第二个实参名必须是 **`action`**
+  （内核形参 `mark(sessionId, action)`），此前误传 `mark`，内核按缺参拒绝、桥只回
+  `session-read/failed` —— 真机表现是「打开会话未读清不掉、重启 App 又全变未读」。
+  客户端帧字段仍叫 `mark`（桥自己的 wire 形状），只有上游实参名改了；
+  `tests/session-read.spec.ts` 的实参断言同步收紧，并把这条写进 `PIN-AND-UNREAD.md`
+  （该文档的 `session-read-end` 表行原先被一段说明挤到表外，一并搬回表内）。
 
 ## 2.28.0+文档对齐 · 2026-12-12 · 全仓文档按现状对齐，删掉三份过期/一次性文档
 

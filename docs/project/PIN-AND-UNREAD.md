@@ -218,12 +218,18 @@ UI 侧只把集合当布尔用：抽屉行尾圆点仅在「没有运行徽标�
 | `session-read-mark` | 客户端 → 桥 | `{sessionId, mark: {type:'unread'} \| {type:'read'\|'acknowledge', throughTurn}}` |
 | `session-read` | 桥 → 客户端 | `{type:'baseline', items[]}` 或 `{type:'changed', state}` |
 | `session-read-marked` | 桥 → 客户端 | `{sessionId, mark}` |
+| `session-read-end` | 桥 → 客户端 | `{reason: 'closed'\|'unavailable'\|'invalid-response'\|'failed'}`；`unavailable`/`failed` 另带 `message`（不透宿主路径） |
+
+**「原样转发」指的是形状，不是实参名**：客户端帧里那一项叫 `mark`，桥调内核时必须落成
+`sessionStatus/mark(sessionId, action)` 的 **`action`**。2026-12-13 真机验收踩过：实参名写成
+`mark` 时内核按缺参拒绝，桥只回一句 `session-read/failed`，客户端表现为「打开会话未读清不掉、
+重启 App 又全变未读」—— 单测当时把错的形状一起断言了，所以绿着也能错。改这行时同时看
+`tests/session-read.spec.ts` 的实参断言。
 
 **授权是逐条判的**：`follow` 的远程句柄以 owner 身份建立，内核不按设备过滤，
 所以桥在每条记录上都过 `isSessionAuthorized(principal, sessionId)` —— baseline 逐条过滤
 （全不可见回 `items:[]`，客户端不会卡在「等基线」），changed 不可见整帧丢弃，
 `session-read-mark` 越权直接回 `SESSION_FORBIDDEN`。漏了这层就是跨授权根读别人的读位。
-| `session-read-end` | 桥 → 客户端 | `{reason: 'closed'\|'unavailable'\|'invalid-response'\|'failed'}`；`unavailable`/`failed` 另带 `message`（不透宿主路径） |
 
 **记录形状完全由内核定义**，桥一个字段都不改：`SessionReadState =
 {sessionId, completedTurn, failed, readTurn, manualUnread}`。注意它记的是**轮次**（`readTurn`
