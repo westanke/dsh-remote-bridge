@@ -68,7 +68,7 @@ So seeing `dsh-workspace` in a REST address or the state directory is **expected
 ### Requirements
 
 - A working DeepSeek Harness WebUI installation
-- DSH kernel **`>=0.2.2-rc.1 <0.3.0`** (compatible with `0.2.2-rc.1` and every later `0.2.x`;
+- DSH kernel **`>=0.3.0-rc.1 <0.4.0`** (0.3.0-rc.1 moved the model catalog from the `session` namespace to `models` and from `SessionController` to `modelController` — a breaking change; **deployments still below `0.3.0-rc.1` should stay on bridge `2.28.0`**;
   schedule create/edit only exists on the kernel remote surface since `0.2.2`, and attachment
   reads rely on the 0.2.2 semantics — see
   [DSH 0.2.x compatibility notes](./docs/project/DSH-0.2-COMPAT.md)).
@@ -559,7 +559,7 @@ pnpm pack
 
 `npm pack` produces roughly a **0.64 MB** archive (v2.6.1 measured 669,434 bytes, SHA-256 `9bf0189b…2cd35`): 2.2.0 dropped the standalone page and its editor dependencies and turned source maps off, down from 1.72 MB; it has since grown slightly with projection passthrough, the permission BFF, and the five-dimension hardening.
 
-v2.5.0 was verified on DSH **0.2.1-rc.2** on real hardware: all 14/14 host services injected, the three jobs endpoints exercised, and the permission catalog returned the kernel's real three presets. **The current development baseline** is upstream `dsh-v0.2.2-rc.4` (commit `3f321d32bfe382212a8ed8785c1d47a5a300aa23`); see `engines.dsh` above for the supported range. CI covers Windows, Ubuntu, and macOS on **two kernel versions each** (`0.2.2-rc.1` and `0.2.2-rc.4`) — the lower bound and the near-upper bound of the range declared in `engines.dsh` (issue #26, phase 0.1).
+v2.5.0 was verified on DSH **0.2.1-rc.2** on real hardware: all 14/14 host services injected, the three jobs endpoints exercised, and the permission catalog returned the kernel's real three presets. **The current development baseline** is upstream `dsh-v0.3.0-rc.1` (tag `dsh-v0.3.0-rc.1`, commit `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`); see `engines.dsh` above for the supported range. CI covers Windows, Ubuntu, and macOS on kernel `0.3.0-rc.1` (a single tier since issue #36, down from the two `0.2.x` tiers).
 
 **Current HEAD (v2.28.0) test set**: 134 test files / **1618 cases** (`npx vitest run`). v2.28.0 completes the bilingual panel and 331 host-side strings, adds `message.locale`, the `X-DSH-Client` announcement and the one-line `[client-brief]` injection; the v2.27.x translation kernel calls and REST deprecation registry, the v2.20 image-block projection and short TTL caches all remain on this line (details in `docs/project/CHANGELOG-DEV.md`). `pnpm check` before merging is the full gate.
 
@@ -692,7 +692,7 @@ create/edit/`expectedUpdatedAt`/pause-resume, P0-2), removal of the stale `dsh.c
 entry (P1-3), `throughSeq` type alignment (P1-4), and the P2 five-pack (`session/wait`
 long-polling, builtin command tokens, model-catalog push, attachment metadata passthrough,
 schedule timing/target passthrough). The supported range is now
-`engines.dsh >=0.2.2-rc.1 <0.3.0`. **Not yet re-verified on real hardware.**
+`engines.dsh` lower bound raised to `0.2.2-rc.1` (upper bound was still `0.3.0`). **Not yet re-verified on real hardware.**
 
 **v2.10.1 verification status**: 81 test files / **841 cases** green. That release fixed two
 defects: approvals now delegate on entry and race both ends (#13 — the desktop approval card no

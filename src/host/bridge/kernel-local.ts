@@ -218,8 +218,18 @@ const LOCAL_ENDPOINTS: readonly LocalEndpoint[] = [
     run: host => host.llm.listProviders(),
   },
   {
-    descriptor: { namespace: 'session', method: 'modelCatalog', parameters: [] },
-    run: host => host.sessionController.modelCatalog(),
+    // 0.3.0-rc.1 把模型目录从 SessionController 挪到 modelController（issue #36）：
+    // 端点名 `session/modelCatalog` → `models/catalog`，服务也跟着换。
+    // 服务缺席时抛 `gateway/service-unavailable`（照 permissionPresets 那条的范式），
+    // 让调用点走降级，而不是抛一个「读不到注入属性」的实现细节。
+    descriptor: { namespace: 'models', method: 'catalog', parameters: [] },
+    run: async host => {
+      const service = readLocalService<{ catalog?: () => Promise<unknown> }>(host, 'modelController')
+      if (service === null || typeof service.catalog !== 'function') {
+        throw Object.assign(new Error('modelController service is unavailable'), { code: 'gateway/service-unavailable' })
+      }
+      return await service.catalog()
+    },
   },
   {
     // 两个顶层参 + 声明 cancellation（真描述符如此，`signal` 接在参数后面）。

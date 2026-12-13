@@ -117,7 +117,8 @@ export const KERNEL_ALLOWLIST: readonly KernelAllowlistEntry[] = [
   // —— 会话只读 ——
   { endpoint: 'session/search', scope: 'chat.read', summary: 'Search Session content within the roots this device may read.', filtersSessions: true },
   { endpoint: 'session/state', scope: 'chat.read', summary: 'Read one Session state snapshot without resuming it.', sessions: requestSession },
-  { endpoint: 'session/canOpenWorkspacePath', scope: 'chat.read', summary: 'Check whether a workspace path may be opened.' },
+  // 0.3.0-rc.1 把这条从 `session` 挪到 `desktopFiles`（issue #36），语义与返回不变。
+  { endpoint: 'desktopFiles/canOpen', scope: 'chat.read', summary: 'Check whether a workspace path may be opened.' },
   // 会话可见技能目录（dsh-Chat 斜杠面板的「技能」分组；只读、按会话过滤）。
   { endpoint: 'skills/list', scope: 'chat.read', summary: 'List the user-invocable skills visible to one Session composition.', sessions: requestSession },
   // —— 消息反馈（写入，但只影响标记）——
@@ -127,7 +128,8 @@ export const KERNEL_ALLOWLIST: readonly KernelAllowlistEntry[] = [
   // —— 会话收藏（可逆）——
   { endpoint: 'workspace/pinSession', scope: 'chat.write', summary: 'Pin a Session in the workspace list.', sessions: requestSession },
   { endpoint: 'workspace/unpinSession', scope: 'chat.write', summary: 'Unpin a Session in the workspace list.', sessions: requestSession },
-  { endpoint: 'session/initializeDefaultModel', scope: 'chat.write', summary: 'Persist the first available model for a Session.' },
+  // 同上：模型目录一族整体迁到 `models` 命名空间。
+  { endpoint: 'models/initializeDefaultModel', scope: 'chat.write', summary: 'Persist the first available model for a Session.' },
   // —— 插件市场与产品分析（只读）——
   { endpoint: 'productAnalytics/enabled', scope: 'settings.read', summary: 'Report whether product analytics is enabled.' },
   { endpoint: 'pluginMarket/search', scope: 'settings.read', summary: 'Search the plugin market index.' },
@@ -390,7 +392,7 @@ export const BRIDGE_OWNED_ENDPOINTS: readonly string[] = [
   'session/follow',
   'session/fork',
   'session/list',
-  'session/modelCatalog',
+  'models/catalog',
   'session/page',
   'session/projections',
   'session/prompt',

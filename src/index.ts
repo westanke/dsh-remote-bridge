@@ -17,6 +17,7 @@ import {
   type TunnelToolRegistry,
 } from './host/im-command.ts'
 import { runStartupRetention } from './host/retention.ts'
+import { compareKernelVersion, dshRuntimeVersion, LAST_KERNEL_0_2_BRIDGE_VERSION, MIN_KERNEL_VERSION } from './host/runtime-version.ts'
 import {
   registerRemoteCommand,
   registerRemoteTool,
@@ -154,6 +155,20 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   if (!Number.isSafeInteger(maxUploadBytes) || maxUploadBytes < 1) throw new Error('dsh-remote-bridge: maxUploadBytes must be positive')
   const maxPayloadBytes = config.maxPayloadBytes ?? 1024 * 1024
   if (!Number.isSafeInteger(maxPayloadBytes) || maxPayloadBytes < 1) throw new Error('dsh-remote-bridge: maxPayloadBytes must be positive')
+
+  // 内核版本引导（issue #36）：本版本起 `engines.dsh` 是 `>=0.3.0-rc.1 <0.4.0`，
+  // 低于下界的内核会被内核自己 disabled —— 用户只看到「插件没生效」，看不到原因。
+  // 这里只在**日志**里说清「为什么」与「该退到哪个版本」，不改变任何功能判定：
+  // 功能能不能用由能力位与可选服务决定，版本不是第二套开关。
+  //
+  // 读不到版本（嵌入式启动 / 入口路径不是可解析位置）时**不猜**，只跳过这条提示。
+  const kernelVersion = dshRuntimeVersion()
+  if (kernelVersion !== null && compareKernelVersion(kernelVersion, MIN_KERNEL_VERSION) < 0) {
+    ctx.logger.warn(new Error(
+      `dsh-remote-bridge: kernel ${kernelVersion} is below the minimum ${MIN_KERNEL_VERSION}; `
+      + `upgrade DSH, or stay on bridge ${LAST_KERNEL_0_2_BRIDGE_VERSION} for kernel 0.2.x`,
+    ))
+  }
 
   const database = new WorkspaceDatabase(dataDir)
   // 清掉历史遗留的「标记式」撤销设备。

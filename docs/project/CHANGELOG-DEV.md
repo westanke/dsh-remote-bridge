@@ -1,6 +1,42 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · 适配 DSH 0.3.0-rc.1（**破坏性**：内核基线抬到 0.3.0-rc.1）
+
+**DSH 最低版本：`0.3.0-rc.1`（`engines.dsh` = `>=0.3.0-rc.1 <0.4.0`）。
+内核 0.2.x 请继续用桥 `2.28.0`，不要升到本版。** 对应 issue
+[#36](https://github.com/westanke/dsh-remote-bridge/issues/36) / [IL2ESG](https://gitee.com/westanke/dsh-remote-bridge/issues/IL2ESG)。
+
+**为什么是破坏性的**：DSH 0.3.0-rc.1 删掉了 `SessionController.modelCatalog()`，把模型目录搬到
+`modelController.catalog()`，端点名从 `session/modelCatalog` 改为 `models/catalog`。本版**只认新端点、
+不做双端点回落**（旧端点在内核上已不存在，回落只会把「版本不对」伪装成「目录为空」）。
+
+三条端点迁移（rc.1 上的新落点）：
+
+| 旧端点（0.2.x） | 新端点（0.3.0-rc.1） | 桥内位置 |
+|---|---|---|
+| `session/modelCatalog` | `models/catalog`（`modelController`） | `kernel-views.ts`、`kernel-allowlist.ts` |
+| `session/initializeDefaultModel` | `models/initializeDefaultModel`（`modelController`） | `kernel-allowlist.ts` |
+| `session/canOpenWorkspacePath` | `desktopFiles/canOpen`（`workspaceFiles`） | `kernel-allowlist.ts` |
+
+- **行为影响**：会话模型视图（`/settings/models`、`models` 帧）、图片交接的「当前模型是否收图」判定
+  全部改走 `optionalService(host, 'modelController')`。服务缺席时目录降级为空，插件**不会**整体不激活
+  —— `modelController` 不进 inject（同 `jobController` 的理由：inject 是硬依赖）。
+- **引擎门槛**：`package.json` 的 `engines.dsh` 与中英 README 同步为 `>=0.3.0-rc.1 <0.4.0`
+  （`docs:check` 第二段逐字校验）。注意 `0.3.0-RC.1` 这种大写写法**不满足** semver 比较，必须是 `-rc.1`。
+- **低版本引导**：新增 `src/host/runtime-version.ts`（`MIN_KERNEL_VERSION` /
+  `LAST_KERNEL_0_2_BRIDGE_VERSION` / 无依赖的 `compareKernelVersion`）。`apply()` 在内核版本低于基线时
+  打一条 `ctx.logger.warn`，明确指向「升级 DSH 或留在桥 2.28.0」。**只打日志，不参与功能判定** ——
+  功能判定仍然只靠能力位（`API.md` §协议面状态），避免「版本号写法差异」变成「功能时好时坏」。
+- **CI**：矩阵从 0.2.2-rc.1 / 0.2.2-rc.4 两档收成一档 `0.3.0-rc.1`（tag `dsh-v0.3.0-rc.1`）。
+  `tests/kernel-*.spec.ts` 支持 `DSH_KERNEL_PACKAGES` 指向任意内核目录；`kernel-allowlist.spec.ts`
+  在「本机内核低于基线」时跳过端点存在性断言并告警，避免误报成白名单写错。
+- **客户端不受影响**：`dsh-Chat` 不引用任何内核端点名，只用能力位 `model-catalog-v1` 与桥的
+  `GET /settings/models` / `models` 帧。
+
+**验证**：`tsc --noEmit` 干净（`DSH_KERNEL_PACKAGES` 指向 rc.1）；定向 vitest 7 文件 / 124 用例全绿；
+`scripts/check-project-docs.ts` 三段全绿。
+
 ## 2026-12-12 docs 清理
 
 纯文档清理，行为零变化。

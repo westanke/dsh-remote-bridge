@@ -13,7 +13,7 @@ export type {
   PromptContentPartLike, FileUploadsLike, AttachmentStoreLike, SessionAddressLike,
   ImageAttachmentRefLike, SessionControllerLike, WorkspaceControllerLike, WorkspaceRegistryLike,
   SettingsControllerLike, CredentialsControllerLike, AgentPresetsLike, PermissionPresetsLike,
-  JobControllerLike, LlmLike, Dsh02HostServices, UserQuestionsLike,
+  JobControllerLike, LlmLike, ModelCatalogLike, ModelControllerLike, Dsh02HostServices, UserQuestionsLike,
 } from './kernel-contracts.ts'
 
 // ── RPC envelope helpers ───────────────────────────────────────────────────

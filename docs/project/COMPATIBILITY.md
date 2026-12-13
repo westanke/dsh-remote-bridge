@@ -5,7 +5,7 @@
 | 组件 | 支持范围 | 验证方式 |
 | --- | --- | --- |
 | Node.js | `^22.19.0 || >=24.0.0` | CI 22.19 和 24 |
-| DSH | 源码基线 `master@3f321d32`（内核 `0.2.2-rc.4`；`engines.dsh` 声明 `>=0.2.2-rc.1 <0.3.0`） | tarball profile 安装、配置组合和真实启动；CI 两档内核（`rc.1` / `rc.4`）各跑一遍 |
+| DSH | `0.3.0-rc.1` 起（`engines.dsh` 声明 `>=0.3.0-rc.1 <0.4.0`）。**`0.2.x` 内核不再支持，请继续用桥 `2.28.0`** —— `0.3.0-rc.1` 把模型目录从 `session` 命名空间搬到 `models`、从 `SessionController` 搬到 `modelController`（issue #36），桥按破坏性变更处理，不做双端点回落 | tarball profile 安装、配置组合和真实启动；CI 内核档位 `0.3.0-rc.1` |
 | Windows | Windows Server 2022 / Windows 11 | `windows-latest` |
 | macOS | GitHub 当前 macOS runner | `macos-latest` |
 | Linux | Ubuntu 当前 LTS runner | `ubuntu-latest` |

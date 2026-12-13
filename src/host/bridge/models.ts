@@ -43,7 +43,7 @@ export const modelCapacityCache = new Map<string, { at: number; capacity: ModelC
 /**
  * 把一个模型条目的容量字段补齐。
  *
- * **为什么不能直接从 `modelCatalog()` 拿**：0.2.x 的 `ModelCatalogModel` 只有
+ * **为什么不能直接从模型目录拿**：`ModelCatalogModel`（0.3.0-rc.1 的 `models/catalog`）只有
  * `{ id, name, description?, reasoning? }` —— 目录里没有 `contextWindow` /
  * `maxTokens` / `inputModalities`。这三个只在 `LlmResolvedModelInfo` 里，得走
  * `llm.resolveModelInfo(provider, model)`。目录条目自带容量是 1.x 的旧形状。

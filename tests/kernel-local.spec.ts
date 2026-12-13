@@ -138,6 +138,7 @@ describe('local kernel transport (in-process)', () => {
       'llm/discoverModels', // 3c
       'llm/listConfigurableProviders',
       'llm/listProviders',
+      'models/catalog', // 3c（0.3.0-rc.1 起从 session/modelCatalog 迁来，issue #36）
       'permissionPresets/catalog', // 3c
       'session/attachment', // 3d
       'session/cancel', // 3a
@@ -145,7 +146,6 @@ describe('local kernel transport (in-process)', () => {
       'session/follow',
       'session/fork',
       'session/list',
-      'session/modelCatalog', // 3c
       'session/page', // 3a
       'session/projections',
       'session/prompt', // 3d
@@ -178,7 +178,15 @@ describe('local kernel transport (in-process)', () => {
  * 机器上的生成描述符去比：只要内核改了参数名/流式标记/取消声明，这条就先红。
  * CI 上没有内核，整段 `skipIf` 跳过。
  */
-const KERNEL_PACKAGES = '/home/wangke/.local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai'
+/**
+ * 本机装有内核时用来对照的包目录。
+ *
+ * 允许用环境变量指定：本机同时存在 `0.2.2-rc.5`（全局）与 `0.3.0-rc.1`（tarball profile）
+ * 两套内核，而桥自 2.29.0 起只支持后者。默认值仍指全局那份，但 `DSH_KERNEL_PACKAGES`
+ * 可以把这段漂移对照指到真正要支持的那一档。
+ */
+const KERNEL_PACKAGES = process.env.DSH_KERNEL_PACKAGES
+  ?? '/home/wangke/.local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai'
 
 function kernelDescriptorFiles(): string[] {
   if (!existsSync(KERNEL_PACKAGES)) return []

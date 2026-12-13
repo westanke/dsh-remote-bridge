@@ -10,7 +10,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import type { Dsh02HostServices, SessionAddressLike } from './kernel-services.ts'
+import type { Dsh02HostServices, ModelCatalogLike, SessionAddressLike } from './kernel-services.ts'
 import type { KernelGateway } from './proxy-options.ts'
 import {
   invokeBareEndpoint,
@@ -228,8 +228,8 @@ export async function readSessionModels(
     // A failed resume must not break model reads: the catalog and the projection stay
     // meaningful for a still-cold session.
   }
-  const catalog = await invokeBareEndpoint<Awaited<ReturnType<Dsh02HostServices['sessionController']['modelCatalog']>>>(
-    kernel.caller, kernel.catalog.byName, 'session/modelCatalog',
+  const catalog = await invokeBareEndpoint<ModelCatalogLike>(
+    kernel.caller, kernel.catalog.byName, 'models/catalog',
   )
   const baseline = await invokeRequestEndpoint<Awaited<ReturnType<Dsh02HostServices['sessionController']['projections']>>>(
     kernel.caller, kernel.catalog.byName, 'session/projections', { sessionId }, signal,
@@ -330,8 +330,8 @@ export async function readLlmProviders(kernel: KernelGateway, signal: AbortSigna
 
 /** delta 4：设置页的模型目录 —— 与会话视图同源，同样补容量。 */
 export async function readLlmModels(host: Dsh02HostServices, kernel: KernelGateway, signal: AbortSignal): Promise<unknown> {
-  const catalog = await invokeBareEndpoint<{ groups?: unknown; failures?: unknown }>(
-    kernel.caller, kernel.catalog.byName, 'session/modelCatalog', signal,
+  const catalog = await invokeBareEndpoint<ModelCatalogLike>(
+    kernel.caller, kernel.catalog.byName, 'models/catalog', signal,
   )
   const groups = Array.isArray(catalog.groups) ? catalog.groups : []
   return { groups: await enrichModelGroups(host, groups, signal), failures: Array.isArray(catalog.failures) ? catalog.failures : [] }

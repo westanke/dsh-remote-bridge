@@ -86,6 +86,12 @@ export const OPTIONAL_SERVICE_NAMES = [
    * 文件变更监听（A1）因此未实现，留此存照。
    */
   'workspaceFiles',
+  /**
+   * `@deepseek-ai/dsh-api-settings-controller` 的模型目录（DSH `0.3.0-rc.1` 起）。
+   * rc.1 把 `SessionController.modelCatalog()` 删了，目录改由这个服务提供；
+   * 缺失时模型视图与图片交接的模型判定都降级（见 issue #36）。
+   */
+  'modelController',
 ] as const
 
 export type OptionalServiceName = (typeof OPTIONAL_SERVICE_NAMES)[number]

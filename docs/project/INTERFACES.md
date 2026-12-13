@@ -702,6 +702,8 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export function questionAnswerTerminal` | `src/host/bridge/kernel-deltas.ts` | function |
 | `export type { Dsh02HostServices }` | `src/host/bridge/kernel-contracts.ts` | type |
 | `export interface Dsh02HostServices` | `src/host/bridge/kernel-contracts.ts` | interface |
+| `export interface ModelCatalogLike` | `src/host/bridge/kernel-contracts.ts` | interface（`{ default, routableProviders, groups, failures }`，与 rc.1 `models/catalog` 返回同形） |
+| `export interface ModelControllerLike` | `src/host/bridge/kernel-contracts.ts` | interface（`catalog()`；DSH 0.3.0-rc.1 起模型目录的**唯一**来源，issue #36） |
 | `export function pickMobileSubprotocol` | `src/host/ws-protocol.ts` | function |
 | `export async function uploadAttachmentStreamToKernel` | `src/host/bridge/file-upload-stream.ts` | function |
 | `export class WorkspaceDatabase` | `src/host/database.ts` | class |
@@ -815,6 +817,9 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export class CommandsHandler` | `src/host/ws-commands.ts` | class（commands/execute + model/permission 通用二级菜单 + permission 档位切换） |
 | `export class HostHandler` | `src/host/ws-host.ts` | class（host 主机快照；dshVersion 报真实内核版本，解析不到为空串） |
 | `export function dshRuntimeVersion` | `src/host/runtime-version.ts` | function（从 dsh 进程入口解析内核版本，供 host 帧 dshVersion） |
+| `export const MIN_KERNEL_VERSION` | `src/host/runtime-version.ts` | const（`'0.3.0-rc.1'`，`engines.dsh` 的下界，issue #36） |
+| `export const LAST_KERNEL_0_2_BRIDGE_VERSION` | `src/host/runtime-version.ts` | const（`'2.28.0'`，内核 0.2.x 上应停留的桥版本） |
+| `export function compareKernelVersion` | `src/host/runtime-version.ts` | function（semver 子集比较：core 三段数值 + 预发布按规范，无依赖） |
 | `export type MobileChannel` | `src/host/mobile-channel.ts` | type（legacy/control/conversation） |
 | `export const MOBILE_CHANNEL_HEADER` | `src/host/mobile-channel.ts` | const（升级头名 x-dsh-channel） |
 | `export function parseMobileChannel` | `src/host/mobile-channel.ts` | function（精确匹配；缺省/不认识一律 legacy） |

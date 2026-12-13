@@ -14,6 +14,7 @@ import {
   type KernelScopeAuthorizer,
 } from '../src/host/bridge/kernel-allowlist.ts'
 import { DEVICE_SCOPES, type DeviceScope } from '../src/shared/contracts.ts'
+import { compareKernelVersion, MIN_KERNEL_VERSION } from '../src/host/runtime-version.ts'
 
 /**
  * 这份 spec 守的是「通用内核调用面的唯一执法点」的四条安全性质：
@@ -254,7 +255,28 @@ describe('single path principle', () => {
  * 生成登记表里。内核哪天把端点改名/下架，这里先红，而不是等手机上收到
  * `kernel/endpoint-unknown`。
  */
-const KERNEL_PACKAGES = '/home/wangke/.local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai'
+// 允许用环境变量指到别的内核安装：本机同时有 `0.2.2-rc.5`（全局）与 `0.3.0-rc.1`
+// （tarball profile）两套，而桥自 2.29.0 起只支持后者。
+const KERNEL_PACKAGES = process.env.DSH_KERNEL_PACKAGES
+  ?? '/home/wangke/.local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai'
+
+/**
+ * 这套内核的版本串（从 `dsh/package.json` 读，读不到给空串）。
+ *
+ * 为什么要判它：白名单里的端点名随内核版本变（`0.3.0-rc.1` 把 `session/*` 三条搬走了）。
+ * 本机若只有旧内核，逐条断言必然红 —— 而红的原因是「本机装的是旧内核」，
+ * 不是「白名单写错了」。所以低于下界时整段 skip 并说明原因，别让漂移对照变成噪音。
+ */
+function installedKernelVersion(): string {
+  try {
+    const pkg = JSON.parse(readFileSync(`${KERNEL_PACKAGES}/dsh/package.json`, 'utf8')) as { version?: unknown }
+    return typeof pkg.version === 'string' ? pkg.version : ''
+  } catch {
+    return ''
+  }
+}
+
+const INSTALLED_KERNEL_VERSION = installedKernelVersion()
 
 /**
  * `typert.host.js` 的登记表键形如 `    'session/search': {`（缩进固定四格）。
@@ -278,10 +300,18 @@ function installedKernelEndpoints(): ReadonlySet<string> {
 
 const INSTALLED_KERNEL_ENDPOINTS = installedKernelEndpoints()
 
-describe.skipIf(INSTALLED_KERNEL_ENDPOINTS.size === 0)('allowlist against the installed kernel (0.2.2-rc.4)', () => {
+describe.skipIf(INSTALLED_KERNEL_ENDPOINTS.size === 0)('allowlist against the installed kernel', () => {
   it('still names endpoints the kernel really exposes', () => {
     // 下限断言：正则或目录结构变了时不许「零命中 → 零问题」假绿。
     expect(INSTALLED_KERNEL_ENDPOINTS.size).toBeGreaterThan(200)
+
+    // 装的是低于下界的内核时跳过：白名单按 0.3.0-rc.1 的端点名写，
+    // 在 0.2.x 上逐条比对只会得到「旧内核没有新端点」这种无信息量的红。
+    // 用 `DSH_KERNEL_PACKAGES` 指到 0.3.0-rc.1 的安装目录即可真正跑这段。
+    if (compareKernelVersion(INSTALLED_KERNEL_VERSION, MIN_KERNEL_VERSION) < 0) {
+      console.warn(`skipping endpoint-name comparison: installed kernel ${INSTALLED_KERNEL_VERSION || 'unknown'} < ${MIN_KERNEL_VERSION}; set DSH_KERNEL_PACKAGES to a 0.3.0-rc.1 install`)
+      return
+    }
 
     for (const entry of KERNEL_ALLOWLIST) {
       // 白名单写错名字不会在单测里炸，只会在手机上变成 kernel/endpoint-unknown；

@@ -153,7 +153,7 @@ export async function streamRequestEndpoint(
 }
 
 /**
- * 无参端点（`session/modelCatalog` / `permissionPresets/catalog` / `workspace/follow`）。
+ * 无参端点（`models/catalog` / `permissionPresets/catalog` / `workspace/follow`）。
  *
  * 仍然走 {@link invokeKernelEndpoint}：参数校验在这里不是走过场 —— 描述符若声明了
  * 参数而我们传空对象，本地就会报 `missing`，比让内核拒收早一步、也好查一步。

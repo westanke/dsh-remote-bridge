@@ -51,7 +51,9 @@ export class HostHandler {
           dshVersion: dshRuntimeVersion() ?? '',
           cwd: homedir(),
           attachedSessions: sessions.length,
-          // 本桥没有 canOpenWorkspacePath 内核通道：保守给 false，客户端据此隐藏「在此打开」入口。
+          // 内核侧对应的能力是 `desktopFiles/canOpen`（0.3.0-rc.1 起；旧名 `session/canOpenWorkspacePath`），
+          // 桥只在通用调用面白名单里开放它，`host` 帧这一跳仍保守给 false —— 客户端据此隐藏
+          // 「在此打开」入口，而不是等它点下去才报错。
           canOpenPath: false,
           ...(typeof firstGroup.id !== 'string' || typeof firstModelId !== 'string'
             ? {}

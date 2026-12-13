@@ -241,7 +241,9 @@ describe('readTypertRegistry', () => {
  * 2026-11-19 的 0.2.2-rc.4），内核哪天改键，这里先红，而不是等手机上收到一句
  * `args fields do not match the descriptor`。
  */
-const KERNEL_PACKAGES = '/home/wangke/.local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai'
+// 允许用环境变量指到别的内核安装（本机同时有 0.2.2-rc.5 与 0.3.0-rc.1 两套）。
+const KERNEL_PACKAGES = process.env.DSH_KERNEL_PACKAGES
+  ?? '/home/wangke/.local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai'
 
 function kernelDescriptorFiles(): string[] {
   if (!existsSync(KERNEL_PACKAGES)) return []
@@ -256,7 +258,9 @@ const SAMPLE_WIRES: Record<string, { wires: string[], stream: boolean, cancellat
   'session/page': { wires: ['request'], stream: false, cancellation: true },
   'session/follow': { wires: ['request'], stream: true, cancellation: true },
   'session/cancel': { wires: ['request'], stream: false, cancellation: false },
-  'session/modelCatalog': { wires: [], stream: false, cancellation: false },
+  'models/catalog': { wires: [], stream: false, cancellation: false },
+  'models/initializeDefaultModel': { wires: [], stream: false, cancellation: false },
+  'desktopFiles/canOpen': { wires: [], stream: false, cancellation: false },
   'session/attachment': { wires: ['request'], stream: false, cancellation: false },
   'settings/mutate': { wires: ['ns', 'ops', 'expectedRevision'], stream: false, cancellation: false },
   'credentials/describe': { wires: ['refs'], stream: false, cancellation: false },

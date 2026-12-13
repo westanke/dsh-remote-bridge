@@ -54,6 +54,65 @@ export function dshRuntimeVersion(entry: string | undefined = process.argv[1]): 
   return null
 }
 
+/**
+ * 本版本要求的内核下界（与 `package.json` 的 `engines.dsh` 下界同一个值）。
+ *
+ * 为什么源码里还要再写一份：`engines.dsh` 由内核裁决，不满足时插件直接 INACTIVE，
+ * 用户只看到「插件没生效」，看不到「因为你内核太旧」。这条常量只用于**日志引导**，
+ * 不参与任何功能判定 —— 功能能不能用由能力位与可选服务决定。
+ *
+ * 注意必须小写 `rc`：semver 的预发布标识区分大小写，`0.3.0-RC.1` 不等于 `0.3.0-rc.1`。
+ */
+export const MIN_KERNEL_VERSION = '0.3.0-rc.1'
+
+/** 本版本已经不适配、但用户可能还在用的最后一个桥版本（日志里直接给出可回退的版本）。 */
+export const LAST_KERNEL_0_2_BRIDGE_VERSION = '2.28.0'
+
+/**
+ * semver 子集比较（够用于内核版本串：`major.minor.patch[-pre]`）。
+ *
+ * 不引 `semver` 依赖：桥的 dependencies 只有 `lucide-react` 与 `ws`，为一个日志引导
+ * 加一条依赖不值得。预发布比较按 semver 规范：有预发布的**小于**同号正式版，
+ * 预发布之间按标识逐段比（数字段按数值，其余按字典序）。
+ */
+export function compareKernelVersion(a: string, b: string): number {
+  const parse = (value: string): { core: number[]; pre: string[] } => {
+    const [core, pre] = value.split('-', 2)
+    return {
+      core: (core ?? '').split('.').map(part => Number.parseInt(part, 10) || 0),
+      pre: pre === undefined || pre === '' ? [] : pre.split('.'),
+    }
+  }
+  const left = parse(a)
+  const right = parse(b)
+  for (let i = 0; i < 3; i += 1) {
+    const delta = (left.core[i] ?? 0) - (right.core[i] ?? 0)
+    if (delta !== 0) return delta
+  }
+  if (left.pre.length === 0 && right.pre.length === 0) return 0
+  if (left.pre.length === 0) return 1
+  if (right.pre.length === 0) return -1
+  const n = Math.max(left.pre.length, right.pre.length)
+  for (let i = 0; i < n; i += 1) {
+    const l = left.pre[i]
+    const r = right.pre[i]
+    if (l === undefined) return -1
+    if (r === undefined) return 1
+    const ln = Number.parseInt(l, 10)
+    const rn = Number.parseInt(r, 10)
+    const lNumeric = Number.isNaN(ln) === false && String(ln) === l
+    const rNumeric = Number.isNaN(rn) === false && String(rn) === r
+    if (lNumeric && rNumeric) {
+      if (ln !== rn) return ln - rn
+    } else if (lNumeric !== rNumeric) {
+      return lNumeric ? -1 : 1
+    } else if (l !== r) {
+      return l < r ? -1 : 1
+    }
+  }
+  return 0
+}
+
 function safeRealpath(path: string): string {
   try {
     return realpathSync(path)

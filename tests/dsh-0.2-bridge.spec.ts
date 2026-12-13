@@ -40,12 +40,6 @@ function makeHost() {
       rename: vi.fn(async () => ({ title: 't', seq: 1 })),
       fork: vi.fn(async () => ({ sessionId: 'session-2' })),
       selectModel: vi.fn(async () => ({ selected: {} })),
-      modelCatalog: vi.fn(async () => ({
-        default: { provider: 'p', model: 'm' },
-        routableProviders: ['p'],
-        groups: [],
-        failures: [],
-      })),
       projections: vi.fn(async () => ({ asOfSeq: 0, values: {} })),
       resolveAgent: vi.fn(async () => ({ sessionId: 'session-1' })),
       // 主机端取附件的正路（名字就是 attachment，不是客户端契约里的 readAttachment）。
@@ -81,6 +75,15 @@ function makeHost() {
       list: vi.fn(async () => []),
       remoteExportList: vi.fn(async () => ({ presets: [], authorable: false, hasDocument: false })),
       select: vi.fn(async () => 'standard'),
+    },
+    // 0.3.0-rc.1 起模型目录在这个可选服务上（issue #36）；缺了它模型视图会降级。
+    modelController: {
+      catalog: vi.fn(async () => ({
+        default: { provider: 'p', model: 'm' },
+        routableProviders: ['p'],
+        groups: [],
+        failures: [],
+      })),
     },
     llm: {
       listProviders: vi.fn(() => [] as { id: string }[]),
@@ -1101,7 +1104,7 @@ describe('dsh 0.2.x bridge: contract shapes', () => {
 
   it('folds the model catalog and the session projection into SessionModels', async () => {
     const { host } = makeHost()
-    host.sessionController.modelCatalog = vi.fn(async () => ({
+    host.modelController!.catalog = vi.fn(async () => ({
       default: { provider: 'fallback', model: 'd' },
       routableProviders: ['p1'],
       groups: [{ id: 'p1' }],

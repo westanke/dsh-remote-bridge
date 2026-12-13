@@ -193,15 +193,16 @@ describe('handoff image writing is asynchronous', () => {
           list: async () => ({ items: [{ sessionId: 'session-1', cwd: workspace }] }),
           prompt: async () => ({ accepted: true }),
           // 必填：`currentModelSelection()` 先读投影里的 `modelSelection`，
-          // 读不到就退回 `modelCatalog().default`；两者都没有 → 判定不出模型 →
+          // 读不到就退回 `modelController.catalog().default`；两者都没有 → 判定不出模型 →
           // 「不插手」→ 图片原样交给内核（这条用例就测不到落盘了）。
           projections: async () => ({
             asOfSeq: 1,
             values: { modelSelection: { next: { provider: 'stub', model: 'text-only' } } },
           }),
-          modelCatalog: async () => ({ default: { provider: 'stub', model: 'text-only' } }),
           resolveAgent: async () => undefined,
         },
+        // 0.3.0-rc.1 起目录在可选服务 `modelController` 上（issue #36）。
+        modelController: { catalog: async () => ({ default: { provider: 'stub', model: 'text-only' } }) },
         llm: { resolveModelInfo: async () => ({ inputModalities: ['text'] }) },
         on: () => () => undefined,
       } as unknown as Dsh02HostServices,
@@ -254,15 +255,16 @@ describe('handoff image writing is asynchronous', () => {
           list: async () => ({ items: [{ sessionId: 'session-1', cwd: workspace }] }),
           prompt: async () => ({ accepted: true }),
           // 必填：`currentModelSelection()` 先读投影里的 `modelSelection`，
-          // 读不到就退回 `modelCatalog().default`；两者都没有 → 判定不出模型 →
+          // 读不到就退回 `modelController.catalog().default`；两者都没有 → 判定不出模型 →
           // 「不插手」→ 图片原样交给内核（这条用例就测不到落盘了）。
           projections: async () => ({
             asOfSeq: 1,
             values: { modelSelection: { next: { provider: 'stub', model: 'text-only' } } },
           }),
-          modelCatalog: async () => ({ default: { provider: 'stub', model: 'text-only' } }),
           resolveAgent: async () => undefined,
         },
+        // 0.3.0-rc.1 起目录在可选服务 `modelController` 上（issue #36）。
+        modelController: { catalog: async () => ({ default: { provider: 'stub', model: 'text-only' } }) },
         llm: { resolveModelInfo: async () => ({ inputModalities: ['text'] }) },
         on: () => () => undefined,
       } as unknown as Dsh02HostServices,

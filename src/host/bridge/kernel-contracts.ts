@@ -220,18 +220,9 @@ export interface SessionControllerLike {
    */
   attachment(request: { sessionId: string; attachment: ImageAttachmentRefLike }): Promise<{ attachment: { mediaType: string }; data: string }>
   selectModel(request: { sessionId: string; provider: string; model: string; reasoningEffort?: string }): Promise<{ selected: unknown }>
-  /**
-   * Host model catalog. 0.2.x reports `default`, the routable route list, and
-   * per-route failures; the plugin's `SessionModelsView` instead wants a boolean
-   * `routable` plus a per-session `current`, so the bridge folds them (see the
-   * `models` method) rather than passing this through.
-   */
-  modelCatalog(): Promise<{
-    default?: unknown
-    routableProviders?: readonly string[]
-    groups?: readonly unknown[]
-    failures?: readonly { id?: unknown; name?: unknown; message?: unknown }[]
-  }>
+  // `modelCatalog()` 在 DSH 0.3.0-rc.1 从 SessionController 上**删掉了**，
+  // 目录搬到 `ctx.modelController.catalog()`（见 ModelControllerLike）。这里不再声明，
+  // 免得有人顺手直调 —— 那在 rc.1 上是 `undefined is not a function`。
   /**
    * Projection baseline for one session. Unlike the catalog this is per-session,
    * which is what makes it the source of the session's *current* model selection
@@ -316,6 +307,29 @@ export interface AgentPresetsLike {
  */
 export interface PermissionPresetsLike {
   catalog(): Promise<unknown>
+}
+
+/**
+ * 内核 `@deepseek-ai/dsh-api-settings-controller` 的模型目录（cordis 服务名 `modelController`）。
+ *
+ * DSH `0.3.0-rc.1` 把模型目录从 `SessionController.modelCatalog()` 挪到了这里，
+ * 端点名同时从 `session/modelCatalog` 变成 `models/catalog`（见 issue #36）。
+ * 返回形状没变：`{ default, routableProviders, groups, failures }` —— 所以消费侧
+ * （`readSessionModels` / `readLlmModels` / 图片交接的模型判定）只换取值入口，字段照旧。
+ *
+ * **可选服务**：rc.1 上 web profile 一定挂它，但「必须有」会让 inject 变成硬依赖，
+ * 一旦某个 profile 没挂就把整个插件打成 INACTIVE。所以由 `optionalService` 运行时读，
+ * 读不到时模型目录降级为空（客户端会看到「目录不可用」，而不是插件整个不工作）。
+ */
+export interface ModelCatalogLike {
+  default?: unknown
+  routableProviders?: readonly string[]
+  groups?: readonly unknown[]
+  failures?: readonly { id?: unknown; name?: unknown; message?: unknown }[]
+}
+
+export interface ModelControllerLike {
+  catalog(): Promise<ModelCatalogLike>
 }
 
 /**
@@ -446,6 +460,15 @@ export interface Dsh02HostServices {
    * 只能在这里声明成可选，由 `optionalService` 运行时读。
    */
   jobController?: JobControllerLike
+  /**
+   * 模型目录控制器（`ctx.modelController`，`@deepseek-ai/dsh-api-settings-controller`）——**可选**。
+   *
+   * DSH `0.3.0-rc.1` 起，模型目录不再挂在 `sessionController` 上（那里已删 `modelCatalog()`），
+   * 改由这个服务提供。不在 inject 里 —— 与 [jobController] 同一个理由：inject 是硬依赖，
+   * 缺一个整个插件不激活；而「内核版本不够」该由 `engines.dsh` 裁决并给出明确引导，
+   * 不该表现为「插件莫名其妙不工作」。
+   */
+  modelController?: ModelControllerLike
   llm: LlmLike
   /**
    * 内核附件存储（`ctx.attachments`）；会话历史里的图片要经它取字节。
