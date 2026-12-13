@@ -1110,8 +1110,10 @@ rejected（NO_PROVIDER，手机是唯一界面）→ 自拒起 10 分钟自愈�
 
 **现在怎么办**：
 
-1. 关闭/编辑：`PATCH /repos/{owner}/issues/{number}?access_token=…`，body
-   `{"repo":"<repo>","number":"<编号>","state":"closed"}`（JSON body 可用）。
+1. 关闭/编辑：`PATCH /repos/{owner}/issues/{number}`，body
+   `{"repo":"<repo>","number":"<编号>","state":"closed"}`（JSON body 可用，token 放
+   `Authorization: token <t>` 头或 query 都行）。**`title` 要回声当前标题**——Gitee 这条
+   PATCH 是全量覆盖语义，不带 title 会把标题清空（2026-12-13 关 dsh-Chat IL2FHP/IL2EUA 实测）。
 2. 评论走 `POST /repos/{owner}/{repo}/issues/{number}/comments`（读同款路径）；
    token 统一放 query 或 header，`-F` 与 `-d @file` 混用会静默失败（multipart 混 urlencoded）。
 3. **新建 issue 同理**（2026-11-21 又踩一次，开 dsh-Chat 对接单）：`POST /repos/{owner}/issues`
