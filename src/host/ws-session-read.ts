@@ -13,6 +13,16 @@
  * 存在**宿主内存 Map**（重启即丢）。桥**原样透传**内核形状，不重命名字段 ——
  * 第三套叫法只会让客户端在桥与内核文档之间来回对照。
  *
+ * ## 为什么每条记录都要过会话授权（这是本文件的第二个执法点）
+ *
+ * `follow` 的远程句柄是以 **owner** 身份建的（`ws-host-services.ts` 的
+ * `principal:{kind:'owner'}`），内核**不会**按设备过滤 —— 它把所有会话的读位一起推过来。
+ * 而本仓所有会话面都按 `principal.rootIds` 判可见性（`chat/access.ts:37` 的
+ * `isSessionAuthorized`，事件/任务/审批/文件面都在用）。这里漏判就是**越权读**：
+ * 只授权 root-A 的设备会看到 root-B 下会话的「读没读、失没失败」，还能改它们的读位。
+ *
+ * 所以在 baseline 上逐条过滤、changed 上单条丢弃、mark 上先判再调。
+ *
  * 与既有 `host/session-status`（`frame-hub.ts` 自己的 running 投影）是两件事：
  * 那条说「这个会话此刻在不在跑」，本处理器说「这一轮读没读、失没失败」。
  *
@@ -34,8 +44,20 @@ const SESSION_READ_TYPES = new Set<string>([
 /** 服务缺席时给客户端的码（客户端按它隐藏未读入口）。 */
 const UNAVAILABLE = 'session-read/unavailable'
 
+/** 上游调用失败时的码（区别于「服务不存在」）。 */
+const FAILED = 'session-read/failed'
+
+/** 服务缺席时的统一说明（真话：要升级 DSH，不是桥不支持）。 */
+const UNAVAILABLE_MESSAGE = 'This Host has no sessionStatus service (DSH 0.3.0-rc.1 or newer provides it); read state is unavailable.'
+
+/** 上游失败时的统一说明（**不透上游 message**：那里可能带宿主绝对路径）。 */
+const FAILED_MESSAGE = 'The kernel sessionStatus call failed.'
+
 /** 内核服务名（`service: 'sessionStatus'`，typert.host.js 的声明）。 */
 const SERVICE = 'sessionStatus'
+
+/** `sessionId` 上限，与 API.md 的 `≤2048` 一致（同 `ws-workspace-changes.ts` 的口径）。 */
+const SESSION_ID_MAX = 2048
 
 /** 读位标记的三种形态，与内核 `sessionStatus/mark` 的入参一一对应。 */
 interface ReadMark {
@@ -43,49 +65,65 @@ interface ReadMark {
   throughTurn?: number
 }
 
-/** 一条阅读记录（内核 `SessionReadState`，字段名逐字一致）。 */
-interface SessionReadState {
-  sessionId: string
-  completedTurn: number
-  failed: boolean
-  readTurn: number
-  manualUnread: boolean
-}
-
 /** 单条连接的跟随状态。 */
 interface FollowState {
   abort: AbortController
 }
 
-function failure(code: string, message: string): Error & { code: string } {
-  return Object.assign(new Error(message), { code })
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+/**
+ * 逐字段校验一条 `SessionReadState`；任一处不合规就回 undefined。
+ *
+ * 为什么要逐字段而不是只看「是个对象」：这些值直接进客户端的状态机
+ * （`completedTurn`/`readTurn` 比大小、`failed` 决定提醒），半截数据比没有更糟。
+ */
+function asReadState(value: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(value)) return undefined
+  if (typeof value.sessionId !== 'string' || value.sessionId === '') return undefined
+  if (typeof value.completedTurn !== 'number' || !Number.isInteger(value.completedTurn)) return undefined
+  if (typeof value.readTurn !== 'number' || !Number.isInteger(value.readTurn)) return undefined
+  if (typeof value.failed !== 'boolean') return undefined
+  if (typeof value.manualUnread !== 'boolean') return undefined
+  return {
+    sessionId: value.sessionId,
+    completedTurn: value.completedTurn,
+    failed: value.failed,
+    readTurn: value.readTurn,
+    manualUnread: value.manualUnread,
+  }
 }
 
 /** 内核返回的流元素形状校验；不合规就整体判为不可用，而不是把脏数据透给客户端。 */
 function asReadFrame(value: unknown): Record<string, unknown> | undefined {
-  if (typeof value !== 'object' || value === null) return undefined
-  const frame = value as { type?: unknown }
-  if (frame.type === 'baseline') {
-    const items = (value as { items?: unknown }).items
-    return Array.isArray(items) ? { type: 'baseline', items } : undefined
+  if (!isRecord(value)) return undefined
+  if (value.type === 'baseline') {
+    if (!Array.isArray(value.items)) return undefined
+    const items: Record<string, unknown>[] = []
+    for (const raw of value.items) {
+      const state = asReadState(raw)
+      if (state === undefined) return undefined
+      items.push(state)
+    }
+    return { type: 'baseline', items }
   }
-  if (frame.type === 'changed') {
-    const state = (value as { state?: unknown }).state
-    return typeof state === 'object' && state !== null ? { type: 'changed', state } : undefined
+  if (value.type === 'changed') {
+    const state = asReadState(value.state)
+    return state === undefined ? undefined : { type: 'changed', state }
   }
   return undefined
 }
 
 /** 校验并归一 mark 入参。白名单式解析 —— 多余字段不转发。 */
 function parseMark(value: unknown): ReadMark | undefined {
-  if (typeof value !== 'object' || value === null) return undefined
-  const mark = value as { type?: unknown; throughTurn?: unknown }
-  if (mark.type === 'unread') return { type: 'unread' }
-  if (mark.type === 'read' || mark.type === 'acknowledge') {
-    if (typeof mark.throughTurn !== 'number' || !Number.isFinite(mark.throughTurn) || mark.throughTurn < 0) {
-      return undefined
-    }
-    return { type: mark.type, throughTurn: mark.throughTurn }
+  if (!isRecord(value)) return undefined
+  if (value.type === 'unread') return { type: 'unread' }
+  if (value.type === 'read' || value.type === 'acknowledge') {
+    const turn = value.throughTurn
+    if (typeof turn !== 'number' || !Number.isInteger(turn) || turn < 0) return undefined
+    return { type: value.type, throughTurn: turn }
   }
   return undefined
 }
@@ -102,6 +140,7 @@ export class SessionReadHandler {
   constructor(
     private remote: HostRemoteHandle | undefined,
     private readonly sendFrameFor: (key: unknown) => SendFrame,
+    private readonly isSessionAuthorized: (principal: Principal, sessionId: string) => Promise<boolean>,
   ) {}
 
   /**
@@ -133,15 +172,17 @@ export class SessionReadHandler {
 
     if (frame.type === 'session-read-subscribe') {
       this.stopFollow(key)
-      const follow: FollowState = { abort: new AbortController() }
-      this.clients.set(key, follow)
       if (this.remote === undefined) {
-        // 服务缺席时**也**要把订阅确认发出去，然后补一条 end —— 客户端据此知道
-        // 「桥支持这面、但本机内核没有这个服务」，而不是干等一条永不出现的流。
-        send({ kind: 'session-read-end', data: { reason: 'unavailable', message: UNAVAILABLE_MESSAGE } })
+        // 服务缺席时**也**要把流结束发出去 —— 客户端据此知道「桥支持这面、但本机内核
+        // 没有这个服务」，而不是干等一条永不出现的流。不登记 follow 状态（没有流可管）。
+        safeSend(send, { kind: 'session-read-end', data: { reason: 'unavailable', message: UNAVAILABLE_MESSAGE } })
         return true
       }
-      void this.runFollow(key, follow, send)
+      const follow: FollowState = { abort: new AbortController() }
+      this.clients.set(key, follow)
+      // 拒绝处理器必须挂上：`runFollow` 内部的 send 可能因连接已死再抛，
+      // 不接住就是一个 unhandledRejection（见 PITFALLS「晚挂拒绝处理器」）。
+      void this.runFollow(key, principal, follow, send).catch(() => undefined)
       return true
     }
 
@@ -151,36 +192,50 @@ export class SessionReadHandler {
     }
 
     // session-read-mark
-    const sessionId = typeof frame.sessionId === 'string' ? frame.sessionId.trim() : ''
-    if (sessionId === '') {
-      send({ kind: 'error', data: { code: 'MISSING_PARAMS', message: 'session-read-mark needs sessionId.' } })
+    const rawId = typeof frame.sessionId === 'string' ? frame.sessionId.trim() : ''
+    if (rawId === '') {
+      safeSend(send, { kind: 'error', data: { code: 'MISSING_PARAMS', message: 'session-read-mark needs sessionId.' } })
+      return true
+    }
+    if (rawId.length > SESSION_ID_MAX) {
+      safeSend(send, {
+        kind: 'error',
+        data: { code: 'INVALID_PARAMS', message: `sessionId must be at most ${SESSION_ID_MAX} characters.` },
+      })
       return true
     }
     const mark = parseMark(frame.mark)
     if (mark === undefined) {
-      send({
+      safeSend(send, {
         kind: 'error',
         data: {
           code: 'INVALID_PARAMS',
-          message: 'session-read-mark needs mark of {type:"unread"} or {type:"read"|"acknowledge", throughTurn:<number>=0>}.',
+          message: 'session-read-mark needs mark of {type:"unread"} or {type:"read"|"acknowledge", throughTurn:<integer>=0>}.',
         },
       })
       return true
     }
     if (this.remote === undefined) {
-      send({ kind: 'error', data: { code: UNAVAILABLE, message: UNAVAILABLE_MESSAGE } })
+      safeSend(send, { kind: 'error', data: { code: UNAVAILABLE, message: UNAVAILABLE_MESSAGE } })
+      return true
+    }
+    if (!(await this.isSessionAuthorized(principal, rawId))) {
+      safeSend(send, {
+        kind: 'error',
+        data: { code: 'SESSION_FORBIDDEN', message: 'Session is outside authorized roots.' },
+      })
       return true
     }
     try {
-      await this.remote.invoke(SERVICE, 'mark', { sessionId, mark })
-      send({ kind: 'session-read-marked', data: { sessionId, mark } })
+      await this.remote.invoke(SERVICE, 'mark', { sessionId: rawId, mark })
+      safeSend(send, { kind: 'session-read-marked', data: { sessionId: rawId, mark } })
     } catch (error) {
-      send({ kind: 'error', data: this.errorBody(error, UNAVAILABLE_MESSAGE) })
+      safeSend(send, { kind: 'error', data: this.errorBody(error, FAILED_MESSAGE) })
     }
     return true
   }
 
-  private async runFollow(key: unknown, follow: FollowState, send: SendFrame): Promise<void> {
+  private async runFollow(key: unknown, principal: Principal, follow: FollowState, send: SendFrame): Promise<void> {
     try {
       const stream = await this.remote!.stream(SERVICE, 'follow', {}, follow.abort.signal)
       for await (const value of stream) {
@@ -188,21 +243,51 @@ export class SessionReadHandler {
         const readFrame = asReadFrame(value)
         if (readFrame === undefined) {
           // 形状不对：宁可断流让客户端重订阅，也不要把半截数据当成权威。
-          send({ kind: 'session-read-end', data: { reason: 'invalid-response' } })
+          // 显式 abort：不能只靠 for-await 的 `return()`（上游不实现就没有取消）。
+          follow.abort.abort()
+          safeSend(send, { kind: 'session-read-end', data: { reason: 'invalid-response' } })
           return
         }
-        send({ kind: 'session-read', data: readFrame })
+        // 会话授权是**逐条**判的：follow 走 owner 身份，内核不做设备过滤（见文件头）。
+        const visible = await this.filterFrame(principal, readFrame)
+        if (follow.abort.signal.aborted) break
+        if (visible === undefined) continue
+        safeSend(send, { kind: 'session-read', data: visible })
       }
       // 循环自然结束 = 上游把流关了（宿主重启 / 服务关闭）。告诉客户端该重订阅。
       if (!follow.abort.signal.aborted) {
-        send({ kind: 'session-read-end', data: { reason: 'closed' } })
+        safeSend(send, { kind: 'session-read-end', data: { reason: 'closed' } })
       }
-    } catch (error) {
+    } catch {
+      // **不透上游错误原文**（可能带宿主绝对路径），见 AGENTS.md §4。
       if (follow.abort.signal.aborted) return
-      send({ kind: 'session-read-end', data: { reason: 'failed', ...this.errorBody(error, UNAVAILABLE_MESSAGE) } })
+      safeSend(send, { kind: 'session-read-end', data: { reason: 'failed', code: FAILED, message: FAILED_MESSAGE } })
     } finally {
       if (this.clients.get(key) === follow) this.clients.delete(key)
     }
+  }
+
+  /**
+   * 按会话可见性过滤一帧。
+   *
+   * baseline：逐条判，全不可见就回 `{type:'baseline', items:[]}` —— **不能返回 undefined**
+   * （那会让客户端一直停在「还没收到基线」的状态）。
+   * changed：不可见就整个丢掉。
+   */
+  private async filterFrame(
+    principal: Principal,
+    readFrame: Record<string, unknown>,
+  ): Promise<Record<string, unknown> | undefined> {
+    if (readFrame.type === 'baseline') {
+      const items = readFrame.items as Record<string, unknown>[]
+      const kept: Record<string, unknown>[] = []
+      for (const item of items) {
+        if (await this.isSessionAuthorized(principal, item.sessionId as string)) kept.push(item)
+      }
+      return { type: 'baseline', items: kept }
+    }
+    const state = readFrame.state as Record<string, unknown>
+    return (await this.isSessionAuthorized(principal, state.sessionId as string)) ? readFrame : undefined
   }
 
   private stopFollow(key: unknown): void {
@@ -212,16 +297,24 @@ export class SessionReadHandler {
     this.clients.delete(key)
   }
 
+  /**
+   * 只透**桥自己的** ApiError code；其它异常一律归到 `session-read/failed`。
+   *
+   * 为什么不透任意 `error.code`：内核/Node 的上游异常带的是 `ENOENT`/`EACCES` 这类
+   * 实现细节，配合 message 就能拼出宿主文件结构。code 与 message 必须同源可信，
+   * 不能一个透一个不透（见 AGENTS.md §4「系统错误不回显绝对路径」）。
+   */
   private errorBody(error: unknown, fallbackMessage: string): { code: string; message: string } {
-    const code = typeof error === 'object' && error !== null && typeof (error as { code?: unknown }).code === 'string'
-      ? (error as { code: string }).code
-      : UNAVAILABLE
-    const message = typeof error === 'object' && error !== null && typeof (error as { message?: unknown }).message === 'string'
-      ? (error as { message: string }).message
-      : fallbackMessage
-    return { code, message }
+    if (error instanceof ApiError) return { code: error.code, message: fallbackMessage }
+    return { code: FAILED, message: fallbackMessage }
   }
 }
 
-/** 服务缺席时的统一说明（真话：要升级 DSH，不是桥不支持）。 */
-const UNAVAILABLE_MESSAGE = 'This Host has no sessionStatus service (DSH 0.3.0-rc.1 or newer provides it); read state is unavailable.'
+/** 连接可能已死：发送失败不打断处理流程（且不让异常冒到 runFollow 外面）。 */
+function safeSend(send: SendFrame, frame: Parameters<SendFrame>[0]): void {
+  try {
+    send(frame)
+  } catch {
+    // 连接已关闭 / 未认证：这条流会被 closeClient 收掉，这里无事可做。
+  }
+}

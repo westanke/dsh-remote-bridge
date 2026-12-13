@@ -549,6 +549,52 @@ if (pluginRow === undefined) {
   }
 }
 
+// ── Markdown 表格完整性：表格里不许出现「掉出表格」的行 ───────────────────
+//
+// 2026-12-13 实测：一次 patch 把 `device-tools-register` 那行的 `| \`…\` | … |` 前缀
+// 删掉了，参数成了以空格开头的裸行 —— 客户端帧表从中间断开，整行消失。
+// 而那时的 `docs:check` **全绿**：它只校验锚点行数与能力位名，从不看表格结构。
+// 「三段全绿」于是成了假绿，问题是一个只读审查的眼睛找出来的，不是门禁。
+//
+// 判据（对 docs/ 下全部 md）：上一行是表格行时，本行必须是空行、表格行，
+// 或注释/代码围栏的开合 —— 否则就是「表格被写断了」。
+// 这三类豁免都是实测撞出来的：锚点结束标记、紧跟代码块、表格后直接接围栏。
+const markdownPaths = [
+  ...(await readdir(path.join(root, 'docs'), { recursive: true }))
+    .map(entry => `docs/${String(entry).split(path.sep).join('/')}`)
+    .filter(relative => relative.endsWith('.md'))
+    .sort(),
+  'README.md',
+  'README.en.md',
+]
+const tableDocs = await Promise.all(
+  markdownPaths.map(async relative => ({ relative, text: await readFile(path.join(root, relative), 'utf8') })),
+)
+let tableRows = 0
+for (const { relative, text } of tableDocs) {
+  const lines = text.split('\n')
+  let previousWasRow = false
+  let inFence = false
+  for (const [offset, line] of lines.entries()) {
+    const trimmed = line.trimStart()
+    if (trimmed.startsWith('```')) {
+      inFence = !inFence
+      previousWasRow = false
+      continue
+    }
+    if (inFence) {
+      previousWasRow = false
+      continue
+    }
+    const isRow = trimmed.startsWith('|')
+    if (previousWasRow && line.trim() !== '' && !isRow && !trimmed.startsWith('<!--')) {
+      failures.push(`${relative}:${offset + 1} 掉出了表格（上一行是表格行）—— 表格行必须以 | 开头，否则整行从表里消失`)
+    }
+    if (isRow) tableRows += 1
+    previousWasRow = isRow
+  }
+}
+
 function parseYaml(name: string, source: string): Record<string, any> {
   const document = parseDocument(source)
   for (const error of document.errors) failures.push(`${name} YAML is invalid: ${error.message}`)
@@ -566,4 +612,5 @@ if (failures.length > 0) {
   // 「目录/接口这节到底跑没跑」从输出上看不出来，而它恰恰是最容易被写成假绿的一节。
   console.log(`docs:check: STRUCTURE.md ${structureCount.rows} anchors (src files all registered) / INTERFACES.md ${interfaceCount.rows} anchors, both directions consistent`)
   console.log(`docs:check: root README bilingual (${rootCheckCount} checks) and CHANGELOG are consistent`)
+  console.log(`docs:check: ${tableRows} markdown table rows all start with | (no table broken mid-way)`)
 }

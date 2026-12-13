@@ -486,6 +486,9 @@ export class MobileGatewayWsHandler {
     this.sessionRead = new SessionReadHandler(
       undefined,
       key => (frame) => this.sendFrame(key as WebSocket, frame),
+      // 会话级授权是本处理器的第二个执法点：follow 走 owner 身份，内核不做设备过滤，
+      // 所以读位必须按 principal.rootIds 逐条过滤（与事件面/任务面同一个判据）。
+      (principal, sessionId) => this.chat.isSessionAuthorized(principal, sessionId),
     )
     // 连接策略持的是 sockets 的**引用**：心跳要遍历同一张表，stop() 清空后它自然看到 0 条。
     this.connectionPolicy = new MobileConnectionPolicy(this.maxConnections, this.heartbeatIntervalMs, this.sockets)

@@ -336,7 +336,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   // 会话已读/未读（issue IL2FG6）：内核 0.3.0-rc.1 起提供 `sessionStatus` 可选服务。
   // 不进 inject（在 0.2.x 上它根本不存在，硬依赖会让整个插件不激活）；缺席时
   // `session-read-v1` 被剔除，subscribe 回 `session-read-end {reason:'unavailable'}`。
-  const sessionStatusAvailable = reflect?.get?.('sessionStatus', false) !== undefined
+  // 能力位**不在这里采快照**：apply 期注册表可能还没就绪，见 `setCapabilityResolver` 那段。
   // 设备工具 broker（issue IKZX7G）：设备侧连接器注册与工具调用的中转。
   //
   // 设备权限落库在 `device_tool_permissions` 表（7 模块布尔），经 DevicesTable 适配成
@@ -378,8 +378,6 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     phoneTools: phoneToolRegistry !== undefined,
     // 工作区变更面：随内核 workspaceChanges 可选服务缺席而剔除。
     workspaceChanges: workspaceChanges !== undefined,
-    // 会话已读/未读（issue IL2FG6）：随内核 sessionStatus 可选服务缺席而剔除。
-    sessionRead: sessionStatusAvailable,
   }
   if (phoneToolRegistry !== undefined) {
     deviceTools = createDeviceToolBroker({ registry: deviceToolRegistry })
@@ -586,7 +584,17 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     void rendezvous.publish().catch(() => {})
   })
 
-  remote.setCapabilityResolver(() => kernelCapabilityFlags(resolveKernelCatalog()))
+  // 每次 `connection.ready` 现算的能力位：构造期快照会把「apply 时还没注册的服务」
+  // 永久钉成缺失（真机实测，见上面 `resolveKernelCatalog` 的注释）。
+  //
+  // 会话已读（issue IL2FG6）为什么也放这里：它是**可选服务**，而且只有服务还不够 ——
+  // 帧要通过 `typertGateway` 的远程句柄落到内核，句柄缺席（`hostRemote.services`
+  // undefined）时位发了也每帧必 `unavailable`。两个条件都满足才算这面可用。
+  // `sessionStatus` 是可选服务，所以 `reflect.get` 必须带默认值（不抛）。
+  remote.setCapabilityResolver(() => ({
+    ...kernelCapabilityFlags(resolveKernelCatalog()),
+    sessionRead: reflect?.get?.('sessionStatus', false) !== undefined && hostRemote.services !== undefined,
+  }))
   router = new ApiRouter({
     database,
     auth,

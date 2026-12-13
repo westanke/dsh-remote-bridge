@@ -23,6 +23,11 @@ export const MOBILE_CHANNEL_HEADER = 'x-dsh-channel'
  *
  * 约定：只有这四种帧走 conversation 通道；其余帧（模型、命令、插件、
  * 文件、定时任务、设备工具……）都是控制面。
+ *
+ * `session-read-*` 三帧**刻意属于控制面**（不登记在这里）：它们描述的是
+ * 「会话目录里每条会话的读位」，跟随流会把**所有**可见会话一起推 ——
+ * 不是某一个会话里的内容流，放在 conversation 通道会把会话流的发送队列挤占。
+ * 客户端在 conversation 连接上发它们会收到 `wrong-channel`，这是预期行为。
  */
 export const CONVERSATION_REQUEST_TYPES: ReadonlySet<string> = new Set([
   'message',

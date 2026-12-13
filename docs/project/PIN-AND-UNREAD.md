@@ -218,7 +218,12 @@ UI 侧只把集合当布尔用：抽屉行尾圆点仅在「没有运行徽标�
 | `session-read-mark` | 客户端 → 桥 | `{sessionId, mark: {type:'unread'} \| {type:'read'\|'acknowledge', throughTurn}}` |
 | `session-read` | 桥 → 客户端 | `{type:'baseline', items[]}` 或 `{type:'changed', state}` |
 | `session-read-marked` | 桥 → 客户端 | `{sessionId, mark}` |
-| `session-read-end` | 桥 → 客户端 | `{reason: 'closed'\|'unavailable'\|'invalid-response'\|'failed'}` |
+
+**授权是逐条判的**：`follow` 的远程句柄以 owner 身份建立，内核不按设备过滤，
+所以桥在每条记录上都过 `isSessionAuthorized(principal, sessionId)` —— baseline 逐条过滤
+（全不可见回 `items:[]`，客户端不会卡在「等基线」），changed 不可见整帧丢弃，
+`session-read-mark` 越权直接回 `SESSION_FORBIDDEN`。漏了这层就是跨授权根读别人的读位。
+| `session-read-end` | 桥 → 客户端 | `{reason: 'closed'\|'unavailable'\|'invalid-response'\|'failed'}`；`unavailable`/`failed` 另带 `message`（不透宿主路径） |
 
 **记录形状完全由内核定义**，桥一个字段都不改：`SessionReadState =
 {sessionId, completedTurn, failed, readTurn, manualUnread}`。注意它记的是**轮次**（`readTurn`
