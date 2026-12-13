@@ -1,13 +1,13 @@
 ## 当前版本 / 当前基线
 
-- **当前版本**：`2.29.0`（**未发版**，待发）；上一版 `2.28.0`（2026-12-12）。本版适配 DSH `0.3.0-rc.1`（issue #36，
+- **当前版本**：`3.0.0`（2026-12-13 发布）；上一版 `2.28.0`（2026-12-12）。本版适配 DSH `0.3.0-rc.1`（issue #36，
   **破坏性**：`engines.dsh` 抬到 `>=0.3.0-rc.1 <0.4.0`，内核 `0.2.x` 请留在 `2.28.0`）
 - **DSH 内核基线**：`dsh-v0.3.0-rc.1`（commit `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`）
 - **测试集**：135 个测试文件 / **1637 个用例**（`pnpm check` 全绿）
 
 ## 版本流水（新在前）
 
-- **未发版（v2.29.0）· DSH 0.3.0-rc.1 适配（破坏性）**：三条端点随内核迁移
+- **v3.0.0 · DSH 0.3.0-rc.1 适配（破坏性）**：三条端点随内核迁移
   （`session/modelCatalog` → `models/catalog`、`session/initializeDefaultModel` → `models/initializeDefaultModel`、
   `session/canOpenWorkspacePath` → `desktopFiles/canOpen`），只认新端点、不做双端点回落；
   `modelController` 走可选服务不进 `inject`；新增 `src/host/runtime-version.ts` 做低版本引导日志

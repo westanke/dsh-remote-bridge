@@ -182,7 +182,7 @@ describe('local kernel transport (in-process)', () => {
  * 本机装有内核时用来对照的包目录。
  *
  * 允许用环境变量指定：本机同时存在 `0.2.2-rc.5`（全局）与 `0.3.0-rc.1`（tarball profile）
- * 两套内核，而桥自 2.29.0 起只支持后者。默认值仍指全局那份，但 `DSH_KERNEL_PACKAGES`
+ * 两套内核，而桥自 3.0.0 起只支持后者。默认值仍指全局那份，但 `DSH_KERNEL_PACKAGES`
  * 可以把这段漂移对照指到真正要支持的那一档。
  */
 const KERNEL_PACKAGES = process.env.DSH_KERNEL_PACKAGES

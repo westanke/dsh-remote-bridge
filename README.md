@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="./README.en.md">English</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-v2.29.0-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-v3.0.0-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-586069">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
@@ -71,7 +71,7 @@
 ### 环境要求
 
 - 已安装并能正常启动的 DeepSeek Harness WebUI
-- DSH 内核 **`>=0.3.0-rc.1 <0.4.0`**（`0.3.0-rc.1` 把模型目录从 `session` 命名空间搬到 `models`、从 `SessionController` 搬到 `modelController`，属破坏性变更；**内核仍低于 `0.3.0-rc.1` 的部署请继续用桥 `2.28.0`**，不要升级。历史适配记录见 [DSH 0.2.x 兼容性适配说明](./docs/project/DSH-0.2-COMPAT.md)）。
+- DSH 内核 **`>=0.3.0-rc.1 <0.4.0`**（`0.3.0-rc.1` 把模型目录从 `session` 命名空间搬到 `models`、从 `SessionController` 搬到 `modelController`，属破坏性变更；**内核仍低于 `0.3.0-rc.1` 的部署建议使用上一版本（桥 `2.28.0`）**，不要升级。历史适配记录见 [DSH 0.2.x 兼容性适配说明](./docs/project/DSH-0.2-COMPAT.md)）。
   `package.json` 的 `engines.dsh` 已声明同一范围 —— 内核按 semver 裁决，不满足时该插件被**禁用**（宿主进程不退出），用户可按内核提示授予精确版本豁免。
 - Node.js `^22.19.0` 或 `>=24.0.0`
 - 默认端口 `3090` 可用，或准备一个其他端口
@@ -594,7 +594,7 @@ v2.5.0 在 DSH **0.2.1-rc.2** 上完成真机验证：14/14 宿主服务全部�
 （tag `dsh-v0.3.0-rc.1`，commit `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`），兼容范围见上文 `engines.dsh`。
 CI 覆盖 Windows、Ubuntu 和 macOS，内核档位为 `0.3.0-rc.1`（issue #36 起由两档 `0.2.x` 收成一档）。
 
-**当前 HEAD（v2.29.0 + 未发版改动）的测试集**：135 个测试文件 / **1637 个用例**（`npx vitest run` 统计）。v2.29.0 把内核基线抬到 0.3.0-rc.1 并迁移三条端点（`models/catalog` / `models/initializeDefaultModel` / `desktopFiles/canOpen`），破坏性、只认新端点；v2.28.0 的语言联动与客户端申报（331 处双语文案、`message.locale`、`X-DSH-Client`、`[client-brief]` 注入）、v2.27.x 的翻译调用面与 REST 弃用登记、v2.20 的图片块投影与短 TTL 缓存都在这条线上（明细见 `docs/project/CHANGELOG-DEV.md`）。合并前的 `pnpm check` 是完整门禁。
+**当前 HEAD（v3.0.0 + 未发版改动）的测试集**：135 个测试文件 / **1637 个用例**（`npx vitest run` 统计）。v3.0.0 把内核基线抬到 0.3.0-rc.1 并迁移三条端点（`models/catalog` / `models/initializeDefaultModel` / `desktopFiles/canOpen`），破坏性、只认新端点；v2.28.0 的语言联动与客户端申报（331 处双语文案、`message.locale`、`X-DSH-Client`、`[client-brief]` 注入）、v2.27.x 的翻译调用面与 REST 弃用登记、v2.20 的图片块投影与短 TTL 缓存都在这条线上（明细见 `docs/project/CHANGELOG-DEV.md`）。合并前的 `pnpm check` 是完整门禁。
 
 **v2.16.0 的验证状态**：95 个测试文件 / **1073 个用例**全绿、`typecheck`/`docs:check`/构建通过。
 这一版把配置码升级成**有序候选列表**（`MOB-016`，issue IKX5K7）：一个 `DSH1:` 同时带隧道、LAN
@@ -706,8 +706,8 @@ DSH **0.2.1-rc.3** 隔离实例上**实跑验过**，不是静态推断：插件
 
 ## 项目信息
 
-- 当前版本：`v2.29.0`
-- **v2.29.0 是 DSH 0.3.0-rc.1 适配版（破坏性）**：内核基线抬到 `0.3.0-rc.1`，
+- 当前版本：`v3.0.0`
+- **v3.0.0 是 DSH 0.3.0-rc.1 适配版（破坏性）**：内核基线抬到 `0.3.0-rc.1`，
   `engines.dsh` = `>=0.3.0-rc.1 <0.4.0`；**内核仍在 `0.2.x` 的部署请继续用桥 `2.28.0`，不要升到本版**。
   原因是 `0.3.0-rc.1` 把模型目录从 `session` 命名空间搬到 `models`、从 `SessionController` 搬到
   `modelController`（`session/modelCatalog` → `models/catalog`、`session/initializeDefaultModel` →

@@ -3,7 +3,7 @@
 > **注：`dsh-companion` 已停止更新。** 本文不再把它作为目标客户端，也不再以它判定
 > 「未消费」；它仅在 §2 的历史脚注里留一句对照。
 
-> 生成时间：2026-12-12（2026-12-13 随 v2.29.0 校对）。桥版本 `2.29.0`（`package.json`）。
+> 生成时间：2026-12-12（2026-12-13 随 v3.0.0 校对）。桥版本 `3.0.0`（`package.json`）。
 > 客户端基线：`dsh-Chat` 1.0.62（Flutter，代码在 `app/lib`）。
 > 桥侧测试基线：134 个测试文件 / 1618 个用例。
 >
@@ -108,7 +108,7 @@
 | 55 | `image-binary-v1`（182） | WS `image-upload-open` → 二进制块 → `image-upload-finish`；`image-download-open` → `-read` | **已** | `app/lib/bridge/image_transfer.dart:177-189`、`:261`；发送链路 `app/lib/ui/chat_state.dart:761`、`:889`（失败回落内联）。 |
 | 56 | `turn-outline-v1`（191） | WS `turn-outline-updated` | **已** | 事件分派 `app/lib/bridge/gateway.dart:593-609`；模型 `app/lib/bridge/gateway_events.dart:196`；消费 `app/lib/ui/chat_state_events.dart:218`。 |
 | 57 | `translation-v1`（204） | 运行时：`KERNEL_ALLOWLIST` 含 `cotTranslation/limits` + `cotTranslation/translate` | **已** | `app/lib/bridge/cot_translation.dart:150`（位 + 两端点 + kernel-call 三重判定）；UI `app/lib/ui/translate_block.dart`。 |
-| 58 | `session-read-v1`（207） | WS `session-read-subscribe` / `-unsubscribe` / `-mark` → `session-read` / `-marked` / `-end`（内核 0.3.0 `sessionStatus`） | **未** | 桥侧新增、**尚未发版**（issue IL2FG6，随 2.29.0 出）。客户端未接：未读仍是内存 `Set<String>`（`app/lib/ui/sessions_drawer.dart`），无跨设备共享、重启即清。 |
+| 58 | `session-read-v1`（207） | WS `session-read-subscribe` / `-unsubscribe` / `-mark` → `session-read` / `-marked` / `-end`（内核 0.3.0 `sessionStatus`） | **未** | 桥侧新增、**尚未发版**（issue IL2FG6，随 3.0.0 出）。客户端未接：未读仍是内存 `Set<String>`（`app/lib/ui/sessions_drawer.dart`），无跨设备共享、重启即清。 |
 
 ## 2. 汇总计数
 
@@ -192,4 +192,4 @@ find tests -name '*.spec.ts' | wc -l
 ---
 
 **汇总：57 条 = 已消费 51（含部分消费 3）+ 未消费 4 + 不可消费 2。**
-桥 `2.29.0` / dsh-Chat 1.0.64 / 2026-12-13。
+桥 `3.0.0` / dsh-Chat 1.0.64 / 2026-12-13。

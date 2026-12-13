@@ -256,7 +256,7 @@ describe('single path principle', () => {
  * `kernel/endpoint-unknown`。
  */
 // 允许用环境变量指到别的内核安装：本机同时有 `0.2.2-rc.5`（全局）与 `0.3.0-rc.1`
-// （tarball profile）两套，而桥自 2.29.0 起只支持后者。
+// （tarball profile）两套，而桥自 3.0.0 起只支持后者。
 const KERNEL_PACKAGES = process.env.DSH_KERNEL_PACKAGES
   ?? '/home/wangke/.local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai'
 

@@ -1,13 +1,13 @@
 # 置顶（pin）与未读（unread）：现状与口径
 
-> 初稿写于 2026-11-28（桥 `2.18.1`），2026-12-13 按 `v2.29.0` 校对（未读部分仍为客户端本地语义，见 §0）。
+> 初稿写于 2026-11-28（桥 `2.18.1`），2026-12-13 按 `v3.0.0` 校对（未读部分仍为客户端本地语义，见 §0）。
 > 这份文档要解决的是两类误会：
 > 1. 以为「桥没做置顶」——其实内核有真值、桥有两条通道；
 > 2. 以为「未读是协议字段」——其实协议里**没有**任何已读位置，未读完全由客户端推导。
 >
 > **2026-12-13 补充**：未读这一格**已经有协议面了**（能力位 `session-read-v1`，issue IL2FG6，
-> 尚未发版，与 `2.29.0` 同批发布）—— 桥接上了内核 0.3.0 的 `sessionStatus` 服务，见本文 §2.3 与 §4。
-> 下面「协议里没有已读位置」说的是**到 2.29.0 为止**的实况，保留作背景。
+> 尚未发版，与 `3.0.0` 同批发布）—— 桥接上了内核 0.3.0 的 `sessionStatus` 服务，见本文 §2.3 与 §4。
+> 下面「协议里没有已读位置」说的是**到 3.0.0 为止**的实况，保留作背景。
 >
 > **状态**：置顶的帧化实现自 **v2.19.0 起已发布**（能力位 `session-pin-v1`），
 > dsh-Chat 已接线：先按能力位探测走 `session-pin` / `session-unpin` 帧，
@@ -21,8 +21,8 @@
 | 置顶的真值 | 内核 `WorkspaceRegistry.pinnedSessionIds`（注册表级、全局，非按设备） | 稳定 | 经桥读取 |
 | 置顶的写 | 旧：kernel-call `workspace/pinSession` / `workspace/unpinSession`；新：帧 `session-pin` / `session-unpin` | 旧通道可用；**新帧自 2.19.0 起已发布** | dsh-Chat 先按 `session-pin-v1` 走帧，老桥退回 kernel-call（`gateway_api.dart:80-110`） |
 | 置顶的读 | 帧 `workspaces` 的 `data.pinnedSessionIds`（顶层字段，恒为数组） | **已发布**（≥2.19.0；此前字段缺席） | 解析顶层字段，缺席时保留本地值（`gateway_api.dart:34-36`、`chat_state.dart:365-380`） |
-| 未读（2.29.0 及以前） | **没有协议字段**；客户端本地集合 | 协议层面不承诺 | 内存 `Set<String>`，重启即清（`chat_state.dart:155`、`:346-358`） |
-| 未读（2.29.0 起） | 内核 `sessionStatus` 的宿主内存记录（`{sessionId,completedTurn,failed,readTurn,manualUnread}`） | **未发版**（能力位 `session-read-v1`，随 2.29.0 出） | 已读位跨设备共享；宿主重启仍丢（内核不持久化） |
+| 未读（3.0.0 及以前） | **没有协议字段**；客户端本地集合 | 协议层面不承诺 | 内存 `Set<String>`，重启即清（`chat_state.dart:155`、`:346-358`） |
+| 未读（3.0.0 起） | 内核 `sessionStatus` 的宿主内存记录（`{sessionId,completedTurn,failed,readTurn,manualUnread}`） | **未发版**（能力位 `session-read-v1`，随 3.0.0 出） | 已读位跨设备共享；宿主重启仍丢（内核不持久化） |
 | 已读位置 | 不存在（没有 `lastReadSeq`，没有 `POST /read`） | 不实现 | 客户端自己按事件流记账 |
 
 ---
