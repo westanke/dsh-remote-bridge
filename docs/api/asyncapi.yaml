@@ -1052,6 +1052,11 @@ components:
             - job-list
             - job-output
             - job-kill
+            # 会话已读/未读（能力位 session-read-v1，issue IL2FG6，2026-12-13）：
+            # 接内核 0.3.0 可选服务 sessionStatus。
+            - session-read-subscribe
+            - session-read-unsubscribe
+            - session-read-mark
             # 通用内核调用面（issue #26 阶段 5，仅 dshrb-v1 子协议）
             - kernel-call
             - kernel-call-cancel
@@ -1283,6 +1288,12 @@ components:
             - job-list
             - job-output
             - job-kill
+            # 会话已读/未读（session-read-v1，issue IL2FG6）：
+            # session-read 是流式推送（baseline/changed 原样透传内核形状），
+            # session-read-marked 是 mark 的应答，session-read-end 表示该流结束。
+            - session-read
+            - session-read-marked
+            - session-read-end
             # 插件族应答（issue #26 阶段 7，同 kind 回包；data 为 {ok,value|error}）
             - plugin-catalog
             - plugin-detail

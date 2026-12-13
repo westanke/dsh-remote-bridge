@@ -202,6 +202,21 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // 依据用空数组（运行时探测面，与 kernel-call-v1 同一先例）：它描述的是「白名单里有
   // 这两个端点」，不新增任何 REST 路径或 WS 事件。
   'translation-v1', // 运行时：KERNEL_ALLOWLIST 含 cotTranslation/limits + cotTranslation/translate
+  // —— 会话已读/未读（issue IL2FG6，2026-12-13）——
+  // 接内核 0.3.0 `@deepseek-ai/dsh-client-ui-session-status`（cordis 服务名
+  // `sessionStatus`）的宿主侧阅读记录：`sessionStatus/follow`（流，先发 baseline
+  // 再推 changed）+ `sessionStatus/mark`。在此之前桥的未读完全由客户端内存推导
+  // （`PIN-AND-UNREAD.md` §0：没有 lastReadSeq、没有 POST /read、重启即清），
+  // 跨设备不共享、离线期间完成的会话补不上提醒、也看不见「宿主侧判定该轮失败」。
+  //
+  // 为什么位名不叫 `session-status-v1`：桥已经有一个同名的 `host/session-status`
+  // 帧（`frame-hub.ts` 自己的 running 投影），同名前缀会让后来者把两件不同的事
+  // 认成一件。`session-read` 说的是「读没读」，与 running 正交。
+  //
+  // 依据是 AsyncAPI 帧 session-read-subscribe / session-read-unsubscribe /
+  // session-read-mark → session-read / session-read-end；随内核可选服务
+  // `sessionStatus` 缺席而剔除（见 CAPABILITY_REQUIREMENTS）。
+  'session-read-v1', // WS: session-read-subscribe / session-read-unsubscribe / session-read-mark
 ]
 
 /**
@@ -273,6 +288,14 @@ export interface CapabilityFlags {
   translation?: boolean
   /** 内核可选服务 workspaceChanges（dsh-workspace-changes）在场时 workspace-changes-v1 才有效。 */
   workspaceChanges?: boolean
+  /**
+   * 内核可选服务 `sessionStatus`（dsh-client-ui-session-status，0.3.0-rc.1 起）在场时
+   * `session-read-v1` 才有效。
+   *
+   * 缺席时必须剔除：两个帧（subscribe / mark）都要经 `typertGateway` 打到这个服务上，
+   * 服务不在就只会回 `session-read/unavailable`。发位等于让客户端打开一个必然失败的入口。
+   */
+  sessionRead?: boolean
 }
 
 const CAPABILITY_REQUIREMENTS: Readonly<Partial<Record<string, keyof CapabilityFlags>>> = {
@@ -302,6 +325,8 @@ const CAPABILITY_REQUIREMENTS: Readonly<Partial<Record<string, keyof CapabilityF
   'workspace-changes-v1': 'workspaceChanges',
   // 设备工具：内核 tools registry 缺席时 phone_* 工具无法注册，位随之剔除。
   'device-tools-v1': 'phoneTools',
+  // 会话已读/未读：内核可选服务 sessionStatus 缺席时两个帧都只能回 unavailable。
+  'session-read-v1': 'sessionRead',
 }
 
 /**

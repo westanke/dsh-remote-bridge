@@ -54,6 +54,20 @@
 
 **验证**：`./node_modules/.bin/tsx scripts/check-project-docs.ts` 全绿。
 
+
+### 同批新增：会话已读/未读帧（`session-read-v1`）
+
+- feat(session-read): 新增会话已读/未读帧（能力位 `session-read-v1`，issue
+  [IL2FG6](https://gitee.com/westanke/dsh-remote-bridge/issues/IL2FG6)）。接内核 0.3.0 可选服务
+  `sessionStatus`（`@deepseek-ai/dsh-client-ui-session-status`）的 `follow` 流与 `mark`：
+  客户端帧 `session-read-subscribe` / `session-read-unsubscribe` / `session-read-mark`，
+  服务端帧 `session-read` / `session-read-marked` / `session-read-end`。
+  记录形状**原样透传**内核 `SessionReadState`（`{sessionId,completedTurn,failed,readTurn,manualUnread}`）。
+  在此之前桥的未读完全由客户端内存推导（无 `lastReadSeq`、无 `POST /read`、重启即清，
+  见 `PIN-AND-UNREAD.md` §0），跨设备不共享、离线期间完成的会话补不上提醒。
+  服务走**可选服务**路径不进 `inject`：0.2.x 上没有它，硬依赖会让整个插件不激活；
+  缺席时不发位、subscribe 回 `session-read-end {reason:'unavailable'}`。
+
 ## 2.28.0+文档对齐 · 2026-12-12 · 全仓文档按现状对齐，删掉三份过期/一次性文档
 
 **为什么**：v2.28.0 发版后发现文档里还留着 Compose 时代的客户端描述、`0.1.0-rc.5` 的内核基线、

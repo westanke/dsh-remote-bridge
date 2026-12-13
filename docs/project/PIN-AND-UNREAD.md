@@ -5,6 +5,10 @@
 > 1. 以为「桥没做置顶」——其实内核有真值、桥有两条通道；
 > 2. 以为「未读是协议字段」——其实协议里**没有**任何已读位置，未读完全由客户端推导。
 >
+> **2026-12-13 补充**：未读这一格**已经有协议面了**（能力位 `session-read-v1`，issue IL2FG6，
+> 尚未发版，与 `2.29.0` 同批发布）—— 桥接上了内核 0.3.0 的 `sessionStatus` 服务，见本文 §2.3 与 §4。
+> 下面「协议里没有已读位置」说的是**到 2.29.0 为止**的实况，保留作背景。
+>
 > **状态**：置顶的帧化实现自 **v2.19.0 起已发布**（能力位 `session-pin-v1`），
 > dsh-Chat 已接线：先按能力位探测走 `session-pin` / `session-unpin` 帧，
 > 老桥才退回 kernel-call（`app/lib/bridge/gateway_api.dart:80-110`）。
@@ -17,7 +21,8 @@
 | 置顶的真值 | 内核 `WorkspaceRegistry.pinnedSessionIds`（注册表级、全局，非按设备） | 稳定 | 经桥读取 |
 | 置顶的写 | 旧：kernel-call `workspace/pinSession` / `workspace/unpinSession`；新：帧 `session-pin` / `session-unpin` | 旧通道可用；**新帧自 2.19.0 起已发布** | dsh-Chat 先按 `session-pin-v1` 走帧，老桥退回 kernel-call（`gateway_api.dart:80-110`） |
 | 置顶的读 | 帧 `workspaces` 的 `data.pinnedSessionIds`（顶层字段，恒为数组） | **已发布**（≥2.19.0；此前字段缺席） | 解析顶层字段，缺席时保留本地值（`gateway_api.dart:34-36`、`chat_state.dart:365-380`） |
-| 未读 | **没有协议字段**；客户端本地集合 | 协议层面不承诺 | 内存 `Set<String>`，重启即清（`chat_state.dart:155`、`:346-358`） |
+| 未读（2.29.0 及以前） | **没有协议字段**；客户端本地集合 | 协议层面不承诺 | 内存 `Set<String>`，重启即清（`chat_state.dart:155`、`:346-358`） |
+| 未读（2.29.0 起） | 内核 `sessionStatus` 的宿主内存记录（`{sessionId,completedTurn,failed,readTurn,manualUnread}`） | **未发版**（能力位 `session-read-v1`，随 2.29.0 出） | 已读位跨设备共享；宿主重启仍丢（内核不持久化） |
 | 已读位置 | 不存在（没有 `lastReadSeq`，没有 `POST /read`） | 不实现 | 客户端自己按事件流记账 |
 
 ---
@@ -201,7 +206,24 @@ UI 侧只把集合当布尔用：抽屉行尾圆点仅在「没有运行徽标�
   （`chat_state.dart:935-947`）。
 
 如果将来要做跨设备已读，最小新增是：`session-read` 帧（写 `lastReadSeq`）+
-`session-read-v1` 位 + `sessions` 应答加字段。**目前一条都没有**，本文不预先承诺形状。
+`session-read-v1` 位 + `sessions` 应答加字段。
+
+**2026-12-13 实况更新**：内核 0.3.0 自己提供了宿主侧阅读记录
+（`@deepseek-ai/dsh-client-ui-session-status`，服务名 `sessionStatus`），桥**不再自造**一套，
+改为原样转发它的 `follow` 流与 `mark`（能力位 `session-read-v1`，issue IL2FG6）：
+
+| 帧 | 方向 | 载荷 |
+| --- | --- | --- |
+| `session-read-subscribe` / `-unsubscribe` | 客户端 → 桥 | 无参数；幂等 |
+| `session-read-mark` | 客户端 → 桥 | `{sessionId, mark: {type:'unread'} \| {type:'read'\|'acknowledge', throughTurn}}` |
+| `session-read` | 桥 → 客户端 | `{type:'baseline', items[]}` 或 `{type:'changed', state}` |
+| `session-read-marked` | 桥 → 客户端 | `{sessionId, mark}` |
+| `session-read-end` | 桥 → 客户端 | `{reason: 'closed'\|'unavailable'\|'invalid-response'\|'failed'}` |
+
+**记录形状完全由内核定义**，桥一个字段都不改：`SessionReadState =
+{sessionId, completedTurn, failed, readTurn, manualUnread}`。注意它记的是**轮次**（`readTurn`
+/ `completedTurn`），不是 `seq` —— 上面 §2.3 的「别把 seq 当已读」仍然成立。
+内核把记录放在**宿主内存 Map**，重启即丢；所以「跨设备共享」成立，「跨重启持久」仍不成立。
 
 ## 2.4 桥侧**暂不承诺**的字段（客户端别读）
 

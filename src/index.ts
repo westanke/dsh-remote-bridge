@@ -333,6 +333,10 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   // 不进 inject（随内核 dsh-workspace-changes 插件提供，缺失时帧回
   // workspace-changes-unavailable）。结构面只需 summary/diff 两个方法。
   const workspaceChanges = reflect?.get?.('workspaceChanges', false) as WorkspaceChangesService | undefined
+  // 会话已读/未读（issue IL2FG6）：内核 0.3.0-rc.1 起提供 `sessionStatus` 可选服务。
+  // 不进 inject（在 0.2.x 上它根本不存在，硬依赖会让整个插件不激活）；缺席时
+  // `session-read-v1` 被剔除，subscribe 回 `session-read-end {reason:'unavailable'}`。
+  const sessionStatusAvailable = reflect?.get?.('sessionStatus', false) !== undefined
   // 设备工具 broker（issue IKZX7G）：设备侧连接器注册与工具调用的中转。
   //
   // 设备权限落库在 `device_tool_permissions` 表（7 模块布尔），经 DevicesTable 适配成
@@ -374,6 +378,8 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     phoneTools: phoneToolRegistry !== undefined,
     // 工作区变更面：随内核 workspaceChanges 可选服务缺席而剔除。
     workspaceChanges: workspaceChanges !== undefined,
+    // 会话已读/未读（issue IL2FG6）：随内核 sessionStatus 可选服务缺席而剔除。
+    sessionRead: sessionStatusAvailable,
   }
   if (phoneToolRegistry !== undefined) {
     deviceTools = createDeviceToolBroker({ registry: deviceToolRegistry })

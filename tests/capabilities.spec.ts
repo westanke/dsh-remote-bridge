@@ -131,6 +131,10 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   'translation-v1': {},
   // 工作区变更投影（2026-12-03，issue IKZX7G）：纯帧能力，依据就是两个帧名。
   'workspace-changes-v1': { asyncapi: ['workspace-changes-summary', 'workspace-changes-diff'] },
+  // 会话已读/未读（issue IL2FG6，2026-12-13）：三个客户端帧 + 三个服务端帧。
+  'session-read-v1': {
+    asyncapi: ['session-read-subscribe', 'session-read-unsubscribe', 'session-read-mark', 'session-read', 'session-read-marked', 'session-read-end'],
+  },
   // 工具结果图片（2026-12-03，issue IKZX7G）：图片挂在 tool/result 等事件的
   // `images` 字段上，没有独立帧名 —— 依据是 AsyncAPI 里那三个事件 schema。
   'tool-result-images-v1': { asyncapi: ['tool/result', 'tool/ptc-dispatch', 'tool/code-dispatch'] },

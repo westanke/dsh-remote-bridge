@@ -72,6 +72,7 @@ import { KernelFrameHandler } from './ws-kernel-frames.ts'
 import { createKernelCallService } from './bridge/kernel-call.ts'
 import type { KernelEndpointCatalog } from './bridge/kernel-endpoints.ts'
 import { SpeechHandler } from './ws-speech.ts'
+import { SessionReadHandler } from './ws-session-read.ts'
 import { MobileBasicFrames, type MobileDeviceView } from './ws-basic.ts'
 import type { PhoneRequestSources } from './phone-request-sources.ts'
 import { MobileConnectionPolicy } from './ws-connection-policy.ts'
@@ -312,6 +313,12 @@ export class MobileGatewayWsHandler {
     | undefined
   /** 语音管理器：跨连接共享（全局转写并发计数需要进程级单一实例）。 */
   private speech: SpeechHandler
+  /**
+   * 会话已读/未读（session-read-v1）：跨连接共享句柄，跟随流按连接隔离。
+   * 与 `speech` 一样在构造期就存在 —— 内核没有 `sessionStatus` 时也要能回
+   * 结构化 `session-read-end {reason:'unavailable'}`，而不是让客户端干等。
+   */
+  private sessionRead: SessionReadHandler
   /** 文件分块下载/上传管理器：跨连接共享（每连接并发计数 + spool 落盘需要进程级状态）。 */
   private fileTransfer: FileTransferHandler | undefined
 
@@ -410,6 +417,8 @@ export class MobileGatewayWsHandler {
     } else {
       this.speech.setRemote(remote)
     }
+    // 会话已读同理：实例在构造期就建好，只更新远程句柄。
+    this.sessionRead.setRemote(remote)
   }
 
   /** 同时允许的连接数上限（鉴权后计数；server.ts 在 Upgrade 前据此回 429）。 */
@@ -472,6 +481,11 @@ export class MobileGatewayWsHandler {
       undefined,
       key => (frame) => this.sendFrame(key as WebSocket, frame),
       this.maxPayloadBytes,
+    )
+    // 会话已读/未读（issue IL2FG6）：同样构造期就存在，句柄在 attachHostServices 里补。
+    this.sessionRead = new SessionReadHandler(
+      undefined,
+      key => (frame) => this.sendFrame(key as WebSocket, frame),
     )
     // 连接策略持的是 sockets 的**引用**：心跳要遍历同一张表，stop() 清空后它自然看到 0 条。
     this.connectionPolicy = new MobileConnectionPolicy(this.maxConnections, this.heartbeatIntervalMs, this.sockets)
@@ -870,6 +884,8 @@ export class MobileGatewayWsHandler {
       this.eventBridge.detach(webSocket)
       // 语音连接级状态（跟随流/活动转写）随连接关闭全部中止。
       this.speech?.closeClient(webSocket)
+      // 会话已读跟随流同理：不中止会留下一条对着死连接推帧的内核订阅。
+      this.sessionRead?.closeClient(webSocket)
       // 文件传输归属该连接的全部下载/上传随连接关闭中止并清理 spool。
       void this.fileTransfer?.closeConnection(state.connectionKey)
       void this.imageTransfer?.closeConnection(state.connectionKey)
@@ -1184,6 +1200,9 @@ export class MobileGatewayWsHandler {
       await this.speech.handle(webSocket, state.principal, clientFrame)
       return
     }
+    // 会话已读/未读（session-read-v1）：三帧由处理器自己判 scope 并回结构化错误，
+    // 这里只负责把帧交给它（不命中会返回 false）。
+    if (await this.sessionRead.handle(webSocket, state.principal, clientFrame)) return
 
     // 协议里声明、但当前内核没有对应 RPC / 暂只走 REST 的帧：显式回 NOT_IMPLEMENTED +
     // REST 兜底指引，而不是笼统的 UNKNOWN_TYPE（客户端能区分「帧拼错」与「能力暂缺」）。

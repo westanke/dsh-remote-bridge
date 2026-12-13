@@ -108,15 +108,16 @@
 | 55 | `image-binary-v1`（182） | WS `image-upload-open` → 二进制块 → `image-upload-finish`；`image-download-open` → `-read` | **已** | `app/lib/bridge/image_transfer.dart:177-189`、`:261`；发送链路 `app/lib/ui/chat_state.dart:761`、`:889`（失败回落内联）。 |
 | 56 | `turn-outline-v1`（191） | WS `turn-outline-updated` | **已** | 事件分派 `app/lib/bridge/gateway.dart:593-609`；模型 `app/lib/bridge/gateway_events.dart:196`；消费 `app/lib/ui/chat_state_events.dart:218`。 |
 | 57 | `translation-v1`（204） | 运行时：`KERNEL_ALLOWLIST` 含 `cotTranslation/limits` + `cotTranslation/translate` | **已** | `app/lib/bridge/cot_translation.dart:150`（位 + 两端点 + kernel-call 三重判定）；UI `app/lib/ui/translate_block.dart`。 |
+| 58 | `session-read-v1`（207） | WS `session-read-subscribe` / `-unsubscribe` / `-mark` → `session-read` / `-marked` / `-end`（内核 0.3.0 `sessionStatus`） | **未** | 桥侧新增、**尚未发版**（issue IL2FG6，随 2.29.0 出）。客户端未接：未读仍是内存 `Set<String>`（`app/lib/ui/sessions_drawer.dart`），无跨设备共享、重启即清。 |
 
 ## 2. 汇总计数
 
 | 分类 | 数量 | 位 |
 | --- | ---: | --- |
 | **已消费** | **51** | 1–18（其中 3、18 为部分）、20–22、24–26、28–30、32–46、48–52、54–57 |
-| **未消费** | **4** | 19 `provider-settings-v1`、23 `settings-namespaces-v1`、47 `tool-result-images-v1`、53 `split-channels-v1` |
+| **未消费** | **5** | 19 `provider-settings-v1`、23 `settings-namespaces-v1`、47 `tool-result-images-v1`、53 `split-channels-v1`、58 `session-read-v1` |
 | **不可消费** | **2** | 27 `history-byte-budget-v1`、31 `interaction-replay-v1` |
-| 合计 | **57** | 与 `src/host/capabilities.ts:54-205` 逐条对齐 |
+| 合计 | **58** | 与 `src/host/capabilities.ts` 的 `BRIDGE_CAPABILITIES` 逐条对齐 |
 
 拆细一点：
 

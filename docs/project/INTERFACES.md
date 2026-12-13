@@ -782,6 +782,7 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export interface PushTarget` | `src/host/ws-pushes.ts` | interface（一条推送连接的稳定句柄） |
 | `export class ScheduleHandler` | `src/host/ws-schedule.ts` | class |
 | `export class SpeechHandler` | `src/host/ws-speech.ts` | class |
+| `export class SessionReadHandler` | `src/host/ws-session-read.ts` | class |
 | `export function createHostRemoteServices` | `src/host/ws-host-services.ts` | function |
 | `export interface HostRemoteHandle` | `src/host/ws-host-services.ts` | interface |
 | `sessionProjections` | `src/host/chat/sessions.ts` | method（读会话投影基线，agent-team/subagents 用） |

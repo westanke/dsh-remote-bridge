@@ -294,6 +294,12 @@ export type ClientFrameType =
   | 'job-list'
   | 'job-output'
   | 'job-kill'
+  // —— 会话已读/未读（能力位 session-read-v1，issue IL2FG6，2026-12-13）——
+  // 接内核 0.3.0 `sessionStatus` 可选服务。subscribe 幂等；mark 改一条记录的读位。
+  // 与 `host/session-status`（frame-hub 的 running 投影）是两件事，不要混。
+  | 'session-read-subscribe'
+  | 'session-read-unsubscribe'
+  | 'session-read-mark'
 
 /** 服务端 → 客户端的 `kind` 取值。 */
 /**
@@ -342,6 +348,7 @@ export const CLIENT_FRAME_TYPES: readonly ClientFrameType[] = [
   'device-tool-result', 'device-tool-cancelled',
   'job-list', 'job-output',
   'job-kill',
+  'session-read-subscribe', 'session-read-unsubscribe', 'session-read-mark',
 ]
 
 /**
@@ -430,6 +437,13 @@ export type ServerFrameKind =
   | 'job-list'
   | 'job-output'
   | 'job-kill'
+  // 会话已读/未读（session-read-v1，issue IL2FG6）：
+  // - `session-read`：流式推送，baseline / changed 两种载荷原样透传内核形状；
+  // - `session-read-marked`：mark 的应答（带被改的那条记录，客户端据此替换本地值）；
+  // - `session-read-end`：流被上游结束（宿主重启 / 服务关闭 / 访问权变化），提示重订阅。
+  | 'session-read'
+  | 'session-read-marked'
+  | 'session-read-end'
   // issue #26 阶段 7：插件帧的应答也同名 —— 请求与应答共用词表，客户端按 kind 找回调。
   | 'plugin-catalog'
   | 'plugin-detail'
@@ -1125,6 +1139,11 @@ const REQUEST_ID_ECHO_EXCLUDED: readonly ServerFrameKind[] = [
   'goal-updated',
   // 轮次大纲快照：主动推送，不回答任何一次请求（与队列/目标同理）。
   'turn-outline-updated',
+  // 会话已读流（session-read-v1）：`session-read` 与 `session-read-end` 都是流式推送，
+  // 同一条流可能同时服务多条订阅连接，不能把发起 subscribe 的那条请求的 requestId
+  // 回显到推送帧上（客户端会误当成未决请求的结果）。
+  'session-read',
+  'session-read-end',
 ]
 
 /**
