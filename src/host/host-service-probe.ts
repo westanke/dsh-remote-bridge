@@ -98,6 +98,17 @@ export const OPTIONAL_SERVICE_NAMES = [
    * 缺失时模型视图与图片交接的模型判定都降级（见 issue #36）。
    */
   'modelController',
+  /**
+   * `@deepseek-ai/dsh-client-ui-session-status` 的会话阅读记录（DSH `0.3.0-rc.1` 起）。
+   *
+   * 为什么必须进这份名单：`session-read-v1` 能力位的判据就是这个服务在不在，
+   * 而它**不一定装进每个 profile** —— 老 profile 的 bundle 清单是 0.2.x 时代定下的，
+   * 升级 rc.1 并不会自动把它加进去。2026-12-13 实测就撞上：内核 0.3.0-rc.1、
+   * 桥 2.29.0、代码与单测全绿，但主 profile 里根本没有这个插件，
+   * 于是能力位不发、客户端也就没有未读 —— 而探针当时**看不见**它，
+   * 因为这份名单里没有它（缺席与「没探」在输出上长得一样）。
+   */
+  'sessionStatus',
 ] as const
 
 export type OptionalServiceName = (typeof OPTIONAL_SERVICE_NAMES)[number]
