@@ -41,7 +41,7 @@
 | PLUGIN-001 | done | - | 新增 `GET /api/v1/settings/plugins`，远程设备可见 profile 已装/已加载插件、实际版本与异常状态；含纯逻辑与 HTTP 层测试 |
 | FS-003 | done | DSH-02-COMPAT | 新增 `GET /api/v1/roots/resolve`，把服务器绝对路径解析成「授权根 + 相对路径」，供客户端打开会话事件里提到的文件；**不泄露根的绝对路径** |
 | CFG-001 | done | - | 新增 `POST /manage/config/text` 与 WebUI「生成配置文本」入口，让用户不必开终端跑脚本即可产出可粘贴配置（2.17.0 起改为短码 `地址列表#10位配对码`，`DSH1:` 长文本已删） |
-| REL-005 | done | PLUGIN-001,CFG-001,FS-003,REL-004 | 下游 DSH 0.2.x 适配版合并并发布 `v2.0.0`（已于 2026-10 完成；当前线见 STATUS 顶部 v2.28.0） |
+| REL-005 | done | PLUGIN-001,CFG-001,FS-003,REL-004 | 下游 DSH 0.2.x 适配版合并并发布 `v2.0.0`（已于 2026-10 完成；当前线见 STATUS 顶部 v2.29.0） |
 | IMAGE-001 | done | CHAT-005,UI-002 | 设置页「识图」分区、图片交接目录可改、Turn 尾图集并入；后续演进为 `media-blocks-v1`（2026-12-09，ADR-0012） |
 | REL-006 | in-progress | REL-005 | npm 可信发布者（trusted publishing / OIDC）自动发布：`.github/workflows/publish.yml` 在 tag `v*` 触发后用一次性 OIDC 身份发 npm，**仓库里不存任何 npm 凭据**；前置是账号配一把可交互 2FA 设备（security key / TOTP 认证器 App，邮箱码不算）并在 npm 网页登记「可信的发布者」；验收标准是手工打一个测试 tag 后 registry 出现该版本 |
 | MOB-001 | done | - | **地基（issue #26 阶段 0）**：两档内核 CI 矩阵（0.2.2-rc.1 / rc.4）与 `engines.dsh` 一致、隧道专用数据端口、超预算文件台账 —— 2026-11-19 起全部落地 |

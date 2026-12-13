@@ -10,7 +10,7 @@
 | macOS | GitHub 当前 macOS runner | `macos-latest` |
 | Linux | Ubuntu 当前 LTS runner | `ubuntu-latest` |
 | Android | Android 7.0（API 24，Flutter `minSdk`）及以上；compile/target SDK 36 | 真机装机（vivo / 华为）、签到与聊天端到端；CI `flutter analyze` + `flutter test` |
-| dsh-Chat | Flutter `app/`：**1.0.62+63 已发版**（Android；iOS 由 GitHub Actions 出未签名 IPA；HarmonyOS 走 Flutter-OH 同一套 Dart 代码） | 与 bridge **2.28.0** 联调通过：局域网 / 公网隧道 / iroh 三路、App 三档语言、`X-DSH-Client` 简报；鸿蒙与 Android 均真机验证 |
+| dsh-Chat | Flutter `app/`：**1.0.64+65 已发版**（Android；iOS 由 GitHub Actions 出未签名 IPA；HarmonyOS 走 Flutter-OH 同一套 Dart 代码） | 与 bridge **2.28.0** 联调通过：局域网 / 公网隧道 / iroh 三路、App 三档语言、`X-DSH-Client` 简报；鸿蒙与 Android 均真机验证。桥 `2.29.0`（内核 0.3.0-rc.1）侧的联调见下方「内核版本门槛」 |
 | dsh-Go | 原生插件协议 `v: 1`；开发基线 App `1.2.0+1`（清单未写 `minApp`，桥接按自身能力裁决） | 清单与中英视图过 App 侧 `node sdk/plugin-kit/bin/check.mjs`；**真机联调待实测** |
 
 dsh-Chat 的协议基线为 bridge ≥ 2.10.0（协议 v3，子协议 `dsh-mobile-v1`），Android 产物名 `dsh-Chat-v<VER>.apk`；下载页见 [GitHub Releases](https://github.com/westanke/dsh-Chat/releases) · [Gitee Releases](https://gitee.com/westanke/dsh-Chat/releases)。收录本身不新增协议能力，也不代表上表之外已完成实测。

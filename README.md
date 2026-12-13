@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="./README.en.md">English</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-v2.28.0-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-v2.29.0-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-586069">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
@@ -594,7 +594,7 @@ v2.5.0 在 DSH **0.2.1-rc.2** 上完成真机验证：14/14 宿主服务全部�
 （tag `dsh-v0.3.0-rc.1`，commit `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`），兼容范围见上文 `engines.dsh`。
 CI 覆盖 Windows、Ubuntu 和 macOS，内核档位为 `0.3.0-rc.1`（issue #36 起由两档 `0.2.x` 收成一档）。
 
-**当前 HEAD（v2.28.0）的测试集**：134 个测试文件 / **1618 个用例**（`npx vitest run` 统计）。v2.28.0 补齐面板与 331 处宿主侧中文/英文双语文案、`message` 帧带 `locale`、`X-DSH-Client` 申报与一行 `[client-brief]` 注入；v2.27.x 的翻译内核调用面与 REST 弃用登记、v2.20 的图片块投影与短 TTL 缓存都在这条线上（明细见 `docs/project/CHANGELOG-DEV.md`）。合并前的 `pnpm check` 是完整门禁。
+**当前 HEAD（v2.29.0）的测试集**：134 个测试文件 / **1618 个用例**（`npx vitest run` 统计）。v2.29.0 把内核基线抬到 0.3.0-rc.1 并迁移三条端点（`models/catalog` / `models/initializeDefaultModel` / `desktopFiles/canOpen`），破坏性、只认新端点；v2.28.0 的语言联动与客户端申报（331 处双语文案、`message.locale`、`X-DSH-Client`、`[client-brief]` 注入）、v2.27.x 的翻译调用面与 REST 弃用登记、v2.20 的图片块投影与短 TTL 缓存都在这条线上（明细见 `docs/project/CHANGELOG-DEV.md`）。合并前的 `pnpm check` 是完整门禁。
 
 **v2.16.0 的验证状态**：95 个测试文件 / **1073 个用例**全绿、`typecheck`/`docs:check`/构建通过。
 这一版把配置码升级成**有序候选列表**（`MOB-016`，issue IKX5K7）：一个 `DSH1:` 同时带隧道、LAN
@@ -706,12 +706,16 @@ DSH **0.2.1-rc.3** 隔离实例上**实跑验过**，不是静态推断：插件
 
 ## 项目信息
 
-- 当前版本：`v2.28.0`
-- **v2.28.0 是语言与客户端环境版**：桥自己生成的面文案（配对/设备/隧道/命令/图片交接，约 181 处中文）统一走
-  `src/host/i18n.ts` 的 `localeOf(headers)` —— REST 读 `Accept-Language`，WebSocket 改读 `message` 帧里的
-  `locale`（那个通道没有请求头，这也是这次把帧字段补上的原因）；`attachments.ts` 与 `chat.ts` 原来各判一次语言，
-  现在合成一处。同时新增 `X-DSH-Client` 申报头（`src/host/client-brief.ts`）与会话级 `client-brief` 注入（只在驱动客户端变化时重写）。
-  测试 1627 条全绿、CI 14 个 job 通过；`zh-TW` 按中文处理、未知语言按英文处理且不会 500。
+- 当前版本：`v2.29.0`
+- **v2.29.0 是 DSH 0.3.0-rc.1 适配版（破坏性）**：内核基线抬到 `0.3.0-rc.1`，
+  `engines.dsh` = `>=0.3.0-rc.1 <0.4.0`；**内核仍在 `0.2.x` 的部署请继续用桥 `2.28.0`，不要升到本版**。
+  原因是 `0.3.0-rc.1` 把模型目录从 `session` 命名空间搬到 `models`、从 `SessionController` 搬到
+  `modelController`（`session/modelCatalog` → `models/catalog`、`session/initializeDefaultModel` →
+  `models/initializeDefaultModel`、`session/canOpenWorkspacePath` → `desktopFiles/canOpen`），
+  本版**只认新端点、不做双端点回落** —— 回落只会把「版本不对」伪装成「模型目录为空」。
+  `modelController` 不进 `inject`（inject 是硬依赖，缺席会让整个插件不激活），改走可选服务，
+  缺席时模型视图与图片交接按保守分支降级。新增 `src/host/runtime-version.ts`：内核版本低于基线时
+  **只打一条引导日志**，不参与功能判定（功能仍只由能力位决定）。
 - **v2.9.0 是团队成员（子会话）可读版**：手机端的团队面板此前只能看到成员与子会话的名字，点开读不到
   任何内容 —— 因为 `sessions.list` 会把 `origin === 'subagent'` 的行整批滤掉（桥自己的
   `dsh-0.2-bridge.ts:2327`，注释写明「暴露出来只会得到点开就崩的行」），子会话 id 打 `/messages`
