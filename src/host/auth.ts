@@ -88,12 +88,11 @@ export interface LocalAdminOptions {
  *
  * @param req - 待判定的请求。
  * @param options.tunnelActive - 是否有我们自管的隧道在运行；缺省视为没有。
- * @param options.allowTunnelMode - 仅用于「隧道状态」与「停止隧道」端点：让它们豁免判据 0
- *   （否则隧道一开，面板连「隧道开着」都读不到，也无法体面地把隧道停掉），判据 1/2/3
- *   仍然全部生效。其中 `cloudflare/stop` 是**唯一**豁免的写操作 —— 它的唯一效果就是把
- *   管理面重新锁上（重新拉回判据 0），且判据 1 仍挡住任何经隧道/代理的调用，所以对真实
- *   隧道来源（必带 cf-* 头）不可利用；放行它不构成任何提权。**其他任何 `/manage` 端点
- *   （尤其 config/text）都不许传这个选项。**
+ * @param options.allowTunnelMode - 仅用于隧道状态/停止端点与会合服务卡片的路径：
+ *   让它们豁免判据 0（否则隧道一开，面板连「隧道开着」都读不到，也无法体面地把隧道
+ *   停掉，会合卡片也无法操作），判据 1/2/3 仍然全部生效。真实隧道/反代来源（必带
+ *   cf-* 头或转发头）照样被拒，放行本机面板不构成提权。**其他任何 `/manage` 端点
+ *   （尤其 config/text，它吐设备令牌）都不许传这个选项。**
  */
 export function adminRefusal(
   req: IncomingMessage,

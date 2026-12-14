@@ -38,3 +38,6 @@ docs/project/.release-body-*.md
 
 # 对比勘察报告：保存在仓库内供查阅，但不进 git 提交范围
 reports/
+
+# 调查报告：用户要求所有桥相关调查都放这里，不纳入 git
+调查报告/

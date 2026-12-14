@@ -587,8 +587,9 @@ Node 的 `fetch`（undici）对这类连接**不响应 `AbortController.abort()`
 - 下载用**原生 `node:https`**（`downloadHttps`），`req.destroy()` 从 socket 层硬掐断被墙连接，
   必然在超时内返回（回归用例 `downloadHttps aborts within the timeout` 盯着）。
   超时语义只到「响应头到达」，否则 20MB 的 deb 会被「下载慢」误判成超时。
-- 取源顺序（`ensureCloudflared`）：显式 `CLOUDFLARED_MIRROR`（若设）→ 官方 GitHub →
-  官方 deb 兜底 `pkg.cloudflare.com`。三者都失败时聚合原因给前端（502
+- 取源顺序（`ensureCloudflared`）：显式 `CLOUDFLARED_MIRROR`（若设）→ AtomGit 国内镜像
+  （`https://api.atomgit.com/api/v5/repos/westanke163/cloudflared-mirror/releases/mirror/attach_files/cloudflared-<arch>/download`，
+  固定 tag `mirror`）→ 官方 GitHub → 官方 deb 兜底 `pkg.cloudflare.com`。全部失败时聚合原因给前端（502
   `TUNNEL_DOWNLOAD_FAILED`），而不是泛型 500。**2.5.2 / SEC-H7 起原因必须脱敏**：
   聚合点与 router 出口都过 `sanitizeDownloadError`（完整 URL → 仅保留 host、绝对路径 → 仅保留 basename），
   502 响应的 `message` 是固定英文兜底句，具体原因放 `details.reason`（已脱敏），
@@ -602,7 +603,8 @@ Node 的 `fetch`（undici）对这类连接**不响应 `AbortController.abort()`
      → 下载后用 `dpkg-deb -x` 解包提取 `usr/bin/cloudflared`（不污染包数据库）。
      `pkg.cloudflare.com` 是 Cloudflare 官方 deb 仓库，在 GitHub 直连被墙的真机上**实测可达可用**
      （2026-10-17 验证：下载解包并成功拉起 Quick Tunnel、抓到 `.trycloudflare.com` 地址）。
-  2. **裸二进制镜像基址**：拼上架构后缀，如 `CLOUDFLARED_MIRROR=https://host/cloudflared-`。
+  2. **裸二进制镜像基址**：拼上架构后缀再加 `/download`，如
+     `CLOUDFLARED_MIRROR=https://host/cloudflared-` → `https://host/cloudflared-linux-amd64/download`。
 - 并按 `getconf LONG_BIT` / `uname -m` 选 amd64 归档，别拿错 arm64。解压到用户目录
   （`~/.local/share/dsh-cloudflared/`），不碰 `/usr` 权限。
 

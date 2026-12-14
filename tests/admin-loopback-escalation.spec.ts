@@ -571,6 +571,60 @@ describe('【真 bug｜高危｜远程提权】隧道拓扑下的管理面越权
     }
   })
 
+  it('lets the LOCAL panel operate the whole rendezvous card while a tunnel is active', async () => {
+    // 用户口径（2026-12-14）：开启任意隧道后，会合服务卡片下的内容必须可操作。
+    // 判据 0 对整张卡片豁免，但 config/text 这种能签发令牌的写操作绝不能搭车；
+    // 判据 1（边缘头）仍覆盖所有豁免路径，公网来源不能借豁免改隧道/会合配置。
+    const harness = await startTunnelTopology({ tunnelActive: true })
+    try {
+      const cases = [
+        ['/manage/rendezvous/status', 'GET', undefined],
+        ['/manage/rendezvous/oauth-app', 'POST', '{}'],
+        ['/manage/rendezvous/login', 'POST', '{}'],
+        ['/manage/rendezvous/token', 'POST', '{}'],
+        ['/manage/rendezvous/logout', 'POST', undefined],
+        ['/manage/rendezvous/enable', 'POST', '{"enabled":false}'],
+        ['/manage/rendezvous/publish', 'POST', undefined],
+        ['/manage/rendezvous/code', 'POST', undefined],
+        ['/manage/rendezvous/oauth/start', 'GET', undefined],
+        ['/manage/rendezvous/oauth/callback', 'GET', undefined],
+      ] as const
+      for (const [pathname, method, body] of cases) {
+        const response = await asDesktopBrowser(harness, pathname, {
+          method,
+          ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body }),
+        })
+        // 测试拓扑没注入会合服务，路由进处理器后返回 404 —— 关键是已经越过判据 0。
+        expect(errorCode(response.body), pathname).not.toBe('TUNNEL_MODE_ADMIN_DISABLED')
+        expect(response.status, pathname).not.toBe(403)
+      }
+
+      for (const pathname of [
+        '/manage/rendezvous/status',
+        '/manage/rendezvous/login',
+        '/manage/rendezvous/enable',
+        '/manage/rendezvous/publish',
+      ]) {
+        const edge = await viaTunnel(harness, pathname, {
+          method: pathname === '/manage/rendezvous/status' ? 'GET' : 'POST',
+          headers: { host: `127.0.0.1:${harness.port}`, 'cf-connecting-ip': '203.0.113.9' },
+        })
+        expect(edge.status, pathname).toBe(403)
+        expect(errorCode(edge.body), pathname).toBe('ADMIN_PROXY_FORWARDED')
+      }
+
+      const config = await asDesktopBrowser(harness, '/manage/config/text', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      })
+      expect(config.status).toBe(403)
+      expect(errorCode(config.body)).toBe('TUNNEL_MODE_ADMIN_DISABLED')
+    } finally {
+      await harness.close()
+    }
+  })
+
   it('refuses a forwarded header on an otherwise-local management request', async () => {
     const harness = await startTunnelTopology()
     try {

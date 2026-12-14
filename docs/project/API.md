@@ -196,11 +196,12 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 
 **v2.5.1 起隧道运行时会禁用整个管理面**（`403 TUNNEL_MODE_ADMIN_DISABLED`）——
 因为隧道把公网流量转成 127.0.0.1 出站，回环判据会被它洗白。
-豁免项有三个：`status`、`activity`（只读）与 `stop`。`stop` 是 v2.5.2 加入的**唯一豁免判据 0
-的写操作**：否则隧道一开，本机面板连「体面停机」的出口都没有（只能杀进程），而 status 又 403、
-根列表刷空，主按钮随之永久禁用。放行它不构成提权——它的唯一效果是把管理面重新锁回判据 0，
-且判据 1 仍挡住任何经边缘的调用（真实 cloudflared 必带 `cf-*` 头）。`create` 与
-`config/text` **绝不豁免**（`create` 只在隧道起来之前可调用，`config/text` 能签发令牌）。
+豁免判据 0 的端点：`status`、`activity`（只读）、`stop`（v2.5.2 加入的停机出口），
+以及**会合服务卡片下的全部管理端点**（`/manage/rendezvous/` 下的 status、oauth-app、login、
+token、logout、enable、code、publish、oauth/start、oauth/callback；2026-12-14 起整卡可操作）。
+放行 `stop` 与会合卡片不构成提权——`stop` 只会把管理面重新锁回判据 0，会合卡片的配置与发布
+只影响本机对会合点的上报，且判据 1 仍挡住任何经边缘的调用（真实 cloudflared 必带 `cf-*` 头）。
+`create` 与 `config/text` **绝不豁免**（`create` 只在隧道起来之前可调用，`config/text` 能签发令牌）。
 豁免只针对判据 0：隧道来源打豁免端点照样 403。见 `SECURITY.md` §管理面的信任边界与「残余风险」。
 
 | 方法 | 路径 | 说明 |
@@ -251,6 +252,7 @@ dial sidecar，见 `dsh-Chat` 的「连接 → iroh」开关）。
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | `GET` | `/manage/rendezvous/status` | `{ available, passwordLogin, oauthLogin, enabled, scope, login, repo, privateRepo, roomKey, seq, lastPublishedAt, lastError, filePath, rawUrl, code, codeExpiresAt, codeExpired }`。`oauthLogin:false` 表示本机没配 Gitee OAuth 应用（`gitee.clientId` / `gitee.clientSecret`，或环境变量 `DSH_GITEE_CLIENT_ID` / `DSH_GITEE_CLIENT_SECRET`），「登录 Gitee」不可用、只能走私人令牌；`passwordLogin` 与之同义，为兼容保留。`code` 是 `DSH1:` 配置码（仓库坐标 + 房间密钥 + 过期时间 + 账号），`null` 表示还没登录 |
+| `POST` | `/manage/rendezvous/oauth-app` | 请求体 `{ clientId, clientSecret, redirectUri }`，配置本机 Gitee OAuth 应用；缺项 `400 BODY_INVALID`，非法 `400 OAUTH_APP_INVALID` |
 | `GET` | `/manage/rendezvous/oauth/start` | 302 跳 Gitee 授权页。可选查询参数 `repo`（仓库名）、`private=1`（建私有仓）。一次性 `state` 10 分钟有效；回调固定为 `http://127.0.0.1:<当前端口>/manage/rendezvous/oauth/callback`，**必须在 Gitee OAuth 应用里登记一致** |
 | `GET` | `/manage/rendezvous/oauth/callback` | Gitee 回调：校验 `state` → `authorization_code` 换令牌 → 自动建仓/生成配置码，返回一个可关闭的 HTML 页。失败返回 400 HTML，`OAUTH_STATE_INVALID` 等 code 在页面文案里（不落令牌） |
 | `POST` | `/manage/rendezvous/login` | 请求体 `{ "username", "password", "repoName"?, "privateRepo"? }`；用 OAuth2 密码模式换令牌（**密码不落盘**，只存 access/refresh token），自动建仓。失败 `401 RENDEZVOUS_LOGIN_FAILED` |
@@ -271,11 +273,18 @@ Cloudflare 未勾选时，即使进程里还残留上一拍的 `url` 也不上�
 所以启用 iroh 不需要额外的取票接口（`AGENTS.md` §1.1：REST 只减不增）。
 ticket 是异步就绪的：`serve` 起来后桥会补发一次，面板/客户端晚几秒才看到属正常。
 
+**双隧道与地址顺序**（2026-12-14）：`addresses` 按固定顺序输出——
+局域网 → IPv6 内网 → 虚拟网 → IPv6 外网 → 其他 IPv4 → iroh 隧道 → Cloudflare 隧道；
+同一档内保持稳定顺序。载荷与 `state.json` 同时带结构化的 `endpoints` 数组：
+`{ kind: "lan"|"ipv6-internal"|"virtual-net"|"ipv6-external"|"other"|"cloudflare", url }` 与
+`{ kind: "iroh", ticket, relayMode, relayUrl? }`，顺序与 `addresses` 一致，
+让客户端不必靠域名/地址猜类型。老客户端仍读 `addresses`（已排序，兼容）。
+
 公开文件的形状：`{ v: 1, seq: <单调递增>, blob: { v, alg: "A256GCM", iv, ct }, sig }`；`sig` 是桥 Ed25519 身份对 `dsh-rdv-sig-v1|<seq>|<iv>|<ct>` 的签名，客户端首配时把配置码里的 `pub` 固定下来，之后每次地址更新都验签——密钥只保密，签名才保证「换地址的确实是那台桥」。文件按桥固定为 `devices/<deviceId 哈希前 12 位>.json`，同一 Gitee 账号下的多台桥各写各的，互不覆盖。
 `seq` 的 AAD 绑定在信封里，App 只接受更大的 `seq`（防回滚/重放）。
 
 **私有仓库的同账号捷径**：`privateRepo=true` 时，桥在同一个仓库根额外写 `state.json`
-（明文 `{ v, seq, deviceId, deviceName, addresses, bridge, updatedAt, iroh? }`）—— 仓库是私有的，
+（明文 `{ v, seq, deviceId, deviceName, addresses, endpoints, bridge, updatedAt, iroh? }`）—— 仓库是私有的，
 Gitee 权限本身就是访问控制，同账号客户端（手机登录同一个 Gitee 账号）直接读 `contents/state.json`
 就能拿到地址，不需要配置码/二维码/房间密钥。公开仓库**不写**这份，避免把局域网与 IPv6 地址暴露给所有人。
 
@@ -284,8 +293,9 @@ Gitee 权限本身就是访问控制，同账号客户端（手机登录同一�
 `state.json` 只是「最近发布的一台」，会被后发布的覆盖，仅用于兼容老客户端。发现多台时
 由客户端列出让用户选一台配对（dsh-Chat 的 `discoverRendezvousHosts`）。
 
-`create` 会先下载缺省的 `cloudflared`（官方 GitHub Release，版本 `CLOUDFLARED_VERSION`；
-可用环境变量 `CLOUDFLARED_MIRROR` 指定下载镜像），随后
+`create` 会先下载缺省的 `cloudflared`（版本 `CLOUDFLARED_VERSION` = `2026.12.0`；
+默认国内 AtomGit 镜像 `https://api.atomgit.com/api/v5/repos/westanke163/cloudflared-mirror/releases/mirror/attach_files/cloudflared-`，
+失败依次回退官方 GitHub Release 与 Linux 官方 deb；可用环境变量 `CLOUDFLARED_MIRROR` 强制指定源），随后
 `spawn cloudflared tunnel --url http://127.0.0.1:<隧道专用端口>`，
 并从 stdout 里用正则抓取 `https://<host>.trycloudflare.com` 形式的对外地址。
 
@@ -317,8 +327,8 @@ REST 调用全部失败。管理面则靠**端口分离**做拓扑级隔离 —�
 
 `CLOUDFLARED_MIRROR` 支持两种形态：
 
-- **裸二进制镜像基址**（默认解释）：在被下载地址后拼上架构后缀，如
-  `CLOUDFLARED_MIRROR=https://host/cloudflared-` → `https://host/cloudflared-linux-amd64`。
+- **裸二进制镜像基址**（默认解释）：在被下载地址后拼上架构后缀，再拼 `/download`，如
+  `CLOUDFLARED_MIRROR=https://host/cloudflared-` → `https://host/cloudflared-linux-amd64/download`。
 - **`deb+` 前缀的 .deb 完整地址**：`deb+https://…/cloudflared_<ver>_amd64.deb`，
   会下载该 .deb 并用 `dpkg-deb -x` 解包提取 `usr/bin/cloudflared`（**不**污染系统包数据库）。
 

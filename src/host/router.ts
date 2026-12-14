@@ -148,11 +148,16 @@ export interface RouterOptions {
 // 判据 1/2/3（转发头 / Host / Origin）对它们全部照旧——所以真实 cloudflared 流量
 // 带着 cf-* 边缘头照样 403。
 //
-// status / activity：只读信号（面板得知道「隧道开着」）。
-// stop：**唯一**豁免的写操作。理由是安全模型自身的可用性闭环——隧道一开其余管理面全关，
-// 若连「停隧道」也关，本机面板就没有任何体面的收场手段（只能杀进程）；而且 stop 的
-// 唯一效果正是「重新锁上管理面」，让外部能调它也没有收益（DoS 自己的隧道，隧道本来
-// 就可以被本机任何人停掉）。config/text 绝不进这个集合（它吐设备令牌）。
+// cloudflare/iroh 的 status / activity：只读信号（面板得知道「隧道开着」）。
+// stop：安全模型自身的可用性闭环——隧道一开其余管理面全关，若连「停隧道」也关，
+// 本机面板就没有任何体面的收场手段（只能杀进程）；而且 stop 的唯一效果正是「重新
+// 锁上管理面」，让外部能调它也没有收益（DoS 自己的隧道，隧道本来就可以被本机任何人
+// 停掉）。
+// 会合服务：**整张卡**在任一隧道开启时都可操作（用户 2026-12-14 要求）——隧道运行
+// 正是「地址变成公网地址」的时候，卡片上的保存 OAuth 应用、密码登录、令牌登录、退出、
+// 开关、立即发布、重新生成码都必须能从本机面板执行。这里豁免的仍只是判据 0；
+// 判据 1/2/3 对全部路径照旧，真实隧道/反代流量仍 403。config/text 绝不进这个集合
+// （它吐设备令牌），会合卡也不暴露设备令牌（令牌登录写的是会合服务凭证）。
 export const TUNNEL_MODE_EXEMPT_PATHS = new Set([
   '/manage/cloudflare/status',
   '/manage/cloudflare/activity',
@@ -165,6 +170,9 @@ export const TUNNEL_MODE_EXEMPT_PATHS = new Set([
   // 面板驱动，否则用户永远报不上去。登录本身不豁免（要读凭据/写令牌）；退出必须豁免：
   // 现在登录默认拉起隧道，不豁免的话「退出 Gitee」永远被判据 0 挡在门外。
   '/manage/rendezvous/status',
+  '/manage/rendezvous/oauth-app',
+  '/manage/rendezvous/login',
+  '/manage/rendezvous/token',
   '/manage/rendezvous/enable',
   '/manage/rendezvous/code',
   '/manage/rendezvous/publish',
@@ -325,10 +333,11 @@ export class ApiRouter {
     // 「哪些路径算管理面」应当是精确的，否则以后有人用「管理面前缀」做别的判断
     // （例如审计归类、限流分桶）时会连带错。
     if (pathname === '/manage' || pathname.startsWith('/manage/')) {
-      // 隧道状态类端点是**唯一**的例外：隧道一开，判据 0 会让整个管理面关门，
-      // 而「隧道开着」正是面板必须读到的信号 —— 否则它只能显示一个含糊的未知错误，
-      // 连「去把隧道停了」这句人话都给不出。这条例外只豁免判据 0，
-      // 判据 1/2/3（转发头 / Host / Origin）照旧全部生效，且这两个端点只读、无副作用。
+      // 隧道状态类端点与会合服务卡片的路径是例外：隧道一开，判据 0 会让整个管理面
+      // 关门，而「隧道开着」正是面板必须读到的信号，会合服务卡片也必须还能驱动本机
+      // 上报/登录 —— 否则它只能显示一个含糊的未知错误，连「去把隧道停了」这句人话
+      // 都给不出。这条例外只豁免判据 0，判据 1/2/3（转发头 / Host / Origin）照旧
+      // 全部生效，真实隧道/反代流量仍被拒。
       // 见 `TUNNEL_MODE_EXEMPT_PATHS` 与 `auth.ts` 的 `adminRefusal`。
       this.options.auth.requireAdmin(req, {
         ...(TUNNEL_MODE_EXEMPT_PATHS.has(pathname) ? { allowTunnelMode: true } : {}),

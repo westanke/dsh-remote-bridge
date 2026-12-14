@@ -1,6 +1,20 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 2026-12-14 · 隧道开启后整张会合卡片可操作；双隧道地址有序上报；cloudflared 默认国内镜像
+
+- **会合服务卡片豁免判据 0**：`TUNNEL_MODE_EXEMPT_PATHS` 补齐 `/manage/rendezvous/oauth-app`、
+  `/manage/rendezvous/login`、`/manage/rendezvous/token`，加上原有 status/enable/code/publish/logout/
+  oauth/start/oauth/callback，隧道运行中本机面板可操作整张卡片。判据 1/2/3 不变，边缘来源仍 403；
+  `config/text`、`cloudflare/create` 不豁免。回归见 `tests/admin-loopback-escalation.spec.ts`。
+- **双隧道地址传到会合服务且有序**：`addresses` 按 局域网 → IPv6 内网 → 虚拟网 → IPv6 外网 →
+  其他 IPv4 → iroh 隧道 → Cloudflare 隧道 排序；新增结构化 `endpoints`（含 iroh endpoint）随
+  密文载荷与私有仓库 `state.json` 发布，老客户端仍可读排序后的 `addresses`。
+  `ensureIroh` 钩子让会合登录/开启时按需拉起 iroh，桥启动恢复也遵守同一开启条件。
+- **cloudflared 适配国内 AtomGit 镜像**：`CLOUDFLARED_VERSION` 升到 `2026.12.0`，默认下载改为
+  `https://atomgit.com/westanke163/cloudflared-mirror` 的固定 `mirror` tag 附件（带 `/download`），
+  失败回退官方 GitHub 与 Linux deb；`CLOUDFLARED_MIRROR` 仍可强制指定单源。
+
 ## 3.0.0 · 适配 DSH 0.3.0-rc.1（**破坏性**：内核基线抬到 0.3.0-rc.1）
 
 **DSH 最低版本：`0.3.0-rc.1`（`engines.dsh` = `>=0.3.0-rc.1 <0.4.0`）。

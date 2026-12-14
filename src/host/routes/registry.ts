@@ -45,5 +45,5 @@ export const MANAGE_ROUTE_BLOCKS: readonly ManageRouteBlock[] = [
   { name: 'manageFiles', routes: ['/manage/image'], handler: manageFiles },
   { name: 'manageCloudflare', routes: ['/manage/cloudflare/status', '/manage/cloudflare/activity', '/manage/cloudflare/create', '/manage/cloudflare/stop'], handler: manageCloudflare },
   { name: 'manageIroh', routes: ['/manage/iroh/status', '/manage/iroh/settings', '/manage/iroh/start', '/manage/iroh/stop'], handler: manageIroh },
-  { name: 'manageRendezvous', routes: ['/manage/rendezvous/status', '/manage/rendezvous/oauth-app', '/manage/rendezvous/login', '/manage/rendezvous/logout', '/manage/rendezvous/enable', '/manage/rendezvous/publish', '/manage/rendezvous/token'], handler: manageRendezvous },
+  { name: 'manageRendezvous', routes: ['/manage/rendezvous/status', '/manage/rendezvous/oauth-app', '/manage/rendezvous/oauth/start', '/manage/rendezvous/oauth/callback', '/manage/rendezvous/login', '/manage/rendezvous/logout', '/manage/rendezvous/enable', '/manage/rendezvous/publish', '/manage/rendezvous/code', '/manage/rendezvous/token'], handler: manageRendezvous },
 ]

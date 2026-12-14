@@ -75,19 +75,21 @@ describe('archSuffix', () => {
 
   it('throws only when there is no official asset for that platform/arch', () => {
     expect(() => archSuffix('aix')).toThrow(/不支持/)
-    // 2024.11.1 的 Windows 资产只有 amd64/386，没有 arm64 exe。
+    // 官方 Windows 资产只有 amd64/386，没有 arm64 exe。
     expect(() => archSuffix('win32', 'arm64')).toThrow(/不支持/)
     expect(() => archSuffix('linux', 'ia32')).toThrow(/不支持/)
   })
 })
 
 describe('downloadUrlFor', () => {
-  it('falls back to the official GitHub release by default', () => {
+  it('defaults to the domestic AtomGit mirror', () => {
     delete process.env.CLOUDFLARED_MIRROR
     // 显式指定 linux/x64：这个函数回答的是「linux 的 cloudflared 从哪下」，
     // 不该跟着**跑测试的机器**变（macOS runner 上旧实现会直接抛「不支持 darwin」）。
     const url = downloadUrlFor('linux', 'x64')
-    expect(url).toMatch(new RegExp(`^https://github.com/cloudflare/cloudflared/releases/download/[^/]+/cloudflared-linux-`))
+    expect(url).toBe(
+      'https://api.atomgit.com/api/v5/repos/westanke163/cloudflared-mirror/releases/mirror/attach_files/cloudflared-linux-amd64/download',
+    )
   })
 
   it('uses the injected mirror base when present (no fabricated addresses baked in)', () => {
@@ -115,8 +117,8 @@ describe('downloadUrlFor', () => {
 
   it('builds Windows and macOS URLs from the same pinned version', () => {
     delete process.env.CLOUDFLARED_MIRROR
-    expect(downloadUrlFor('win32', 'x64')).toMatch(/\/cloudflared-windows-amd64\.exe$/)
-    expect(downloadUrlFor('darwin', 'arm64')).toMatch(/\/cloudflared-darwin-arm64\.tgz$/)
+    expect(downloadUrlFor('win32', 'x64')).toMatch(/\/cloudflared-windows-amd64\.exe(\/download)?$/)
+    expect(downloadUrlFor('darwin', 'arm64')).toMatch(/\/cloudflared-darwin-arm64\.tgz(\/download)?$/)
   })
 
   it('does not treat a plain mirror base as a deb source', () => {

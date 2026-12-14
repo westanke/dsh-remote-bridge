@@ -515,6 +515,15 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     const status = remote.status()
     await tunnels.startQuick(exe, status.tunnelPort ?? 0)
   }
+  // 两个隧道都开时，会合必须把 iroh 也上报：iroh 的 ticket 异步就绪，光靠启动期的
+  // onStatus 补发不够 —— 用户可能在隧道停掉/启动失败后重新打开会合，或会合先于
+  // iroh 拉起。这里只确保「用户已勾选启用」的 iroh 真的跑起来，没勾选绝不偷偷开。
+  const ensureRendezvousIroh = async (): Promise<void> => {
+    if (!iroh.publicState.enabled || iroh.publicState.running) return
+    const port = remote.status().tunnelPort ?? 0
+    if (port <= 0) throw new Error('隧道专用端口尚未监听')
+    await iroh.start(port)
+  }
   /** 桥重启后恢复「用户勾选开启」的通道；失败只记日志，不动落盘偏好。 */
   const restoreEnabledTunnels = async (): Promise<void> => {
     const port = remote.status().tunnelPort ?? 0
@@ -530,7 +539,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
         ctx.logger.warn(new Error(`dsh-remote-bridge: 恢复 Cloudflare 隧道失败（偏好保持开启）：${String(error)}`))
       }
     }
-    if (iroh.publicState.enabled && !iroh.publicState.running) {
+    if (!cloudflareHandledByRendezvous && iroh.publicState.enabled && !iroh.publicState.running) {
       try {
         if (port <= 0) throw new Error('隧道专用端口尚未监听')
         await iroh.start(port)
@@ -544,6 +553,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     deviceId: rendezvousDeviceId,
     deviceName: defaultDisplayName(),
     ensureTunnel: ensureRendezvousTunnel,
+    ensureIroh: ensureRendezvousIroh,
     ensureRemoteAccess: ensureRendezvousRemoteAccess,
     // iroh 也是「一条能到桥的路」：开好并拿到 ticket 就随地址一起上报，
     // 客户端一次拉取就能同时拿到地址与隧道。没开/没 ticket 时返回 null。

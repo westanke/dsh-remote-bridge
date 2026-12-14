@@ -94,6 +94,57 @@ describe('会合点载荷', () => {
     expect(JSON.parse(JSON.stringify(payload)).iroh).toBeUndefined()
   })
 
+  it('endpoints 把 iroh 与 cloudflare 排进同一有序表：iroh 在 Cloudflare 之前', () => {
+    const withBoth = buildPayload({
+      deviceId: 'dev-1',
+      deviceName: '书房电脑',
+      addresses: [
+        'https://a.trycloudflare.com',
+        'http://[2409:8a74::2]:3090',
+        'http://100.64.1.2:3090',
+        'http://[fd00::1]:3090',
+        'http://192.168.1.5:3090',
+        'http://1.2.3.4:3090',
+      ],
+      bridge: '2.22.0',
+      updatedAt: '2026-12-14T00:10:00.000Z',
+      iroh: { ticket: 'endpointabc', relayMode: 'ap' },
+    })
+    expect(withBoth.addresses).toEqual([
+      'http://192.168.1.5:3090',
+      'http://[fd00::1]:3090',
+      'http://100.64.1.2:3090',
+      'http://[2409:8a74::2]:3090',
+      'http://1.2.3.4:3090',
+      'https://a.trycloudflare.com',
+    ])
+    expect(withBoth.endpoints?.map((endpoint) => endpoint.kind)).toEqual([
+      'lan',
+      'ipv6-internal',
+      'virtual-net',
+      'ipv6-external',
+      'other',
+      'iroh',
+      'cloudflare',
+    ])
+    expect(withBoth.endpoints?.[5]).toEqual({
+      kind: 'iroh',
+      ticket: 'endpointabc',
+      relayMode: 'ap',
+    })
+    const parsed = parsePayload(JSON.stringify(withBoth))
+    expect(parsed.endpoints).toEqual(withBoth.endpoints)
+  })
+
+  it('老载荷（没有 endpoints）仍能解析，坏 endpoints 被拒', () => {
+    const legacy = JSON.parse(JSON.stringify(payload)) as Record<string, unknown>
+    delete legacy.endpoints
+    expect(parsePayload(JSON.stringify(legacy)).addresses).toEqual(['https://a.trycloudflare.com'])
+    expect(() => parsePayload(JSON.stringify({ ...payload, endpoints: 'x' }))).toThrow()
+    expect(() => parsePayload(JSON.stringify({ ...payload, endpoints: [{ kind: 'iroh', ticket: '' }] }))).toThrow()
+    expect(() => parsePayload(JSON.stringify({ ...payload, endpoints: [{ kind: 'nope', url: 'http://a' }] }))).toThrow()
+  })
+
   it('非法地址、空地址、坏配对码都被拒', () => {
     expect(() => parsePayload(JSON.stringify({ ...payload, addresses: [] }))).toThrow()
     expect(() => parsePayload(JSON.stringify({ ...payload, addresses: ['ftp://x'] }))).toThrow()
@@ -331,6 +382,60 @@ describe('会合服务', () => {
     expect(state.iroh).toEqual({ ticket: 'endpointiroh', relayMode: 'ap' })
   })
 
+  it('两个隧道都开时：地址按会合口径排序，iroh 与 cloudflare 都上报且顺序固定', async () => {
+    const files: Array<{ path: string; content: string }> = []
+    const client = fakeClient()
+    ;(client as unknown as { writeFile: unknown }).writeFile = async (_t: unknown, _r: unknown, path: string, content: string) => {
+      files.push({ path, content })
+      return { sha: '' }
+    }
+    const service = new RendezvousService({
+      database: memoryDatabase(),
+      deviceId: 'dev-1',
+      deviceName: '书房电脑',
+      resolveAddresses: () => [
+        'https://a.trycloudflare.com',
+        'http://[2409:8a74::2]:3090',
+        'http://192.168.1.5:3090',
+        'http://100.64.1.2:3090',
+        'http://[fd00::1]:3090',
+      ],
+      readIroh: () => ({ ticket: 'endpointiroh', relayMode: 'ap' }),
+      client,
+    })
+    const logged = await service.login('me@example.com', 'pw', { privateRepo: true })
+    await service.publish()
+    const sealed = files
+      .map((f) => JSON.parse(f.content) as { seq?: number; blob?: { v: 1; alg: 'A256GCM'; iv: string; ct: string } })
+      .find((file) => file.blob !== undefined)
+    if (sealed?.blob === undefined || sealed.seq === undefined) throw new Error('sealed file missing')
+    const opened = openFile(logged.roomKey as string, { v: 1, seq: sealed.seq, blob: sealed.blob })
+    expect(opened.addresses.at(-1)).toBe('https://a.trycloudflare.com')
+    expect(opened.endpoints?.map((endpoint) => endpoint.kind)).toEqual([
+      'lan',
+      'ipv6-internal',
+      'virtual-net',
+      'ipv6-external',
+      'iroh',
+      'cloudflare',
+    ])
+    const state = JSON.parse(files.find((f) => f.path === 'state.json')?.content ?? '{}') as {
+      endpoints?: Array<{ kind: string }>
+      addresses?: string[]
+      iroh?: unknown
+    }
+    expect(state.endpoints?.map((endpoint) => endpoint.kind)).toEqual([
+      'lan',
+      'ipv6-internal',
+      'virtual-net',
+      'ipv6-external',
+      'iroh',
+      'cloudflare',
+    ])
+    expect(state.addresses?.at(-1)).toBe('https://a.trycloudflare.com')
+    expect(state.iroh).toEqual({ ticket: 'endpointiroh', relayMode: 'ap' })
+  })
+
   it('iroh 没开（readIroh 返回 null）时载荷里没有 iroh 字段', async () => {
     const files: Array<{ path: string; content: string }> = []
     const client = fakeClient()
@@ -385,7 +490,7 @@ describe('会合服务', () => {
       addresses: string[]
       deviceName: string
     }
-    expect(state.addresses).toEqual(['https://a.trycloudflare.com', 'http://192.168.1.5:3090'])
+    expect(state.addresses).toEqual(['http://192.168.1.5:3090', 'https://a.trycloudflare.com'])
     expect(state.deviceName).toBe('书房电脑')
     expect(typeof (state as unknown as { autoPairKey?: string }).autoPairKey).toBe('string')
     expect(service.verifyAutoPairKey((state as unknown as { autoPairKey: string }).autoPairKey)).toBe(true)
@@ -484,10 +589,11 @@ describe('会合服务', () => {
       resolveAddresses: () => ['https://a.trycloudflare.com'],
       ensureRemoteAccess: async () => { calls.push('remote') },
       ensureTunnel: async () => { calls.push('tunnel') },
+      ensureIroh: async () => { calls.push('iroh') },
       client: fakeClient(),
     })
     const status = await service.login('me@example.com', 'pw')
-    expect(calls).toEqual(['remote', 'tunnel'])
+    expect(calls).toEqual(['remote', 'tunnel', 'iroh'])
     expect(status.enabled).toBe(true)
   })
 
@@ -533,7 +639,7 @@ describe('会合服务', () => {
     const file = written.map((text) => JSON.parse(text) as { seq: number; blob?: unknown })
       .filter((entry) => entry.blob !== undefined).at(-1)
     if (file === undefined) throw new Error('sealed file missing')
-    expect(openFile(key, file as never).addresses).toEqual(['https://a.trycloudflare.com', 'http://192.168.1.5:3090'])
+    expect(openFile(key, file as never).addresses).toEqual(['http://192.168.1.5:3090', 'https://a.trycloudflare.com'])
     expect(await service.publish()).toBe(3)
     expect(service.status().lastError).toBeNull()
     expect(database.getSetting('rendezvous.tokens')).toContain('at')

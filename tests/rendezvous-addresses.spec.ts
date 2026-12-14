@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { rendezvousAddresses } from '../src/host/rendezvous/addresses.ts'
+import { classifyRendezvousAddress, orderRendezvousAddresses } from '../src/host/rendezvous/payload.ts'
 
 /**
  * 「按开启情况提交」的回归钉子：会合载荷只能出现用户勾选开启的通道。
@@ -22,13 +23,14 @@ describe('会合服务地址口径', () => {
     expect(addresses).not.toContain(url)
   })
 
-  it('Cloudflare 开启：隧道地址排在候选第一位', () => {
+  it('Cloudflare 开启：隧道地址排在候选最后一位', () => {
     const addresses = rendezvousAddresses({
       remote: remoteOn,
       cloudflare: { enabled: true, url },
       scope: 'all',
     })
-    expect(addresses[0]).toBe(url)
+    expect(addresses.at(-1)).toBe(url)
+    expect(addresses.length).toBeGreaterThan(0)
   })
 
   it('远程访问关闭且 Cloudflare 未开启：返回空表（调用方据此报 NO_ADDRESS）', () => {
@@ -45,5 +47,33 @@ describe('会合服务地址口径', () => {
       cloudflare: { enabled: true, url },
       scope: 'all',
     })).toEqual([url])
+  })
+})
+
+describe('会合地址排序（区域网 → IPv6内网 → 虚拟网 → IPv6外网 → 其他 → Cloudflare）', () => {
+  const lan = 'http://192.168.1.5:3090'
+  const ula = 'http://[fd00::1]:3090'
+  const virtual = 'http://100.64.1.2:3090'
+  const global6 = 'http://[2409:8a74::2]:3090'
+  const public4 = 'http://1.2.3.4:3090'
+  const tunnel = 'https://a.trycloudflare.com'
+
+  it('分档规则与主机类型一致', () => {
+    expect(classifyRendezvousAddress(lan)).toBe('lan')
+    expect(classifyRendezvousAddress(ula)).toBe('ipv6-internal')
+    expect(classifyRendezvousAddress(virtual)).toBe('virtual-net')
+    expect(classifyRendezvousAddress(global6)).toBe('ipv6-external')
+    expect(classifyRendezvousAddress(public4)).toBe('other')
+    expect(classifyRendezvousAddress(tunnel)).toBe('cloudflare')
+  })
+
+  it('乱序输入按规定顺序输出，且不丢地址', () => {
+    const ordered = orderRendezvousAddresses([tunnel, public4, global6, virtual, ula, lan])
+    expect(ordered).toEqual([lan, ula, virtual, global6, public4, tunnel])
+  })
+
+  it('同档保持输入顺序（稳定排序）', () => {
+    const lan2 = 'http://10.0.0.8:3090'
+    expect(orderRendezvousAddresses([lan2, lan])).toEqual([lan2, lan])
   })
 })

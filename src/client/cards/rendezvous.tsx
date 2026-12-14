@@ -3,8 +3,9 @@
  *
  * 放在隧道卡里而不是单开一张卡：它的用户故事就是「隧道换了域名不想再发短码」，
  * 与隧道共用同一个心智位置。它也刻意**不**受 `managementLocked` 限制 ——
- * 隧道运行正是要上报公网地址的时刻，服务端已把 status/enable/publish 三条豁免
- * 判据 0（登录与退出不豁免，凭据面不在这条通道里开）。
+ * 隧道运行正是要上报公网地址的时刻，服务端已把整张卡片用到的路径（状态、保存 OAuth
+ * 应用、登录、令牌登录、退出、开关、发布、重新生成码、OAuth start/callback）全部豁免
+ * 判据 0；判据 1/2/3 照旧，真实隧道/反代流量仍被拒。
  */
 import { useEffect, useState } from 'react'
 import type { RendezvousStatus } from '../api.ts'

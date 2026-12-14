@@ -8,10 +8,12 @@
  * 规则：
  * - 远程访问没开 ⇒ 主 listener 只绑回环，局域网/IPv6 地址发出去也连不上，
  *   只报隧道地址；隧道未开启/未就绪则返回空数组（调用方会报 NO_ADDRESS）。
- * - 远程访问开着 ⇒ 走 `candidateUrlsFor` 的多路候选，隧道只作为第一候选，
- *   且同样只在 `cloudflare.enabled` 时才带上。
+ * - 远程访问开着 ⇒ 走 `candidateUrlsFor` 的多路候选，按会合口径重排：
+ *   区域网 → IPv6 内网 → 虚拟网 → IPv6 外网 → 其他 → Cloudflare 隧道（最后），
+ *   且隧道只在 `cloudflare.enabled` 时才带上。
  */
 import { candidateUrlsFor, type CandidateScope } from '../config-text.ts'
+import { orderRendezvousAddresses } from './payload.ts'
 
 export interface RendezvousAddressInput {
   /** 主 listener 的实时状态。`remoteEnabled=false` 时只有隧道可用。 */
@@ -26,10 +28,12 @@ export function rendezvousAddresses(input: RendezvousAddressInput): string[] {
   if (!input.remote.remoteEnabled) {
     return tunnelUrl === null ? [] : [tunnelUrl]
   }
-  return candidateUrlsFor({
-    port: input.remote.port,
-    listenerHost: input.remote.host,
-    tunnelUrl,
-    scope: input.scope,
-  })
+  return orderRendezvousAddresses(
+    candidateUrlsFor({
+      port: input.remote.port,
+      listenerHost: input.remote.host,
+      tunnelUrl,
+      scope: input.scope,
+    }),
+  )
 }

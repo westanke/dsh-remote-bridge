@@ -84,6 +84,8 @@ export interface RendezvousServiceOptions {
   resolveAddresses(scope: CandidateScope): string[]
   /** 会合模式默认拉起隧道；由组合根注入，起不来只记 lastError，不阻塞登录 */
   ensureTunnel?: () => Promise<void>
+  /** 会合模式默认拉起 iroh 隧道（用户已勾选启用时）；起不来只记 lastError */
+  ensureIroh?: () => Promise<void>
   /** 会合模式默认开远程访问：只绑回环时局域网/IPv6 地址不可达，隧道也不是必须 */
   ensureRemoteAccess?: () => Promise<void>
   /**
@@ -111,6 +113,7 @@ export class RendezvousService {
   private readonly deviceName: string
   private readonly resolveAddresses: (scope: CandidateScope) => string[]
   private readonly ensureTunnel: (() => Promise<void>) | undefined
+  private readonly ensureIroh: (() => Promise<void>) | undefined
   private readonly ensureRemoteAccess: (() => Promise<void>) | undefined
   private readonly readIroh: (() => RendezvousIroh | null) | undefined
   private readonly client: GiteeClient
@@ -131,6 +134,7 @@ export class RendezvousService {
     this.deviceName = options.deviceName
     this.resolveAddresses = options.resolveAddresses
     this.ensureTunnel = options.ensureTunnel
+    this.ensureIroh = options.ensureIroh
     this.ensureRemoteAccess = options.ensureRemoteAccess
     this.readIroh = options.readIroh
     this.injectedClient = options.client
@@ -260,6 +264,13 @@ export class RendezvousService {
         config.lastError = safeMessage(error)
       }
     }
+    if (this.ensureIroh !== undefined) {
+      try {
+        await this.ensureIroh()
+      } catch (error) {
+        config.lastError = safeMessage(error)
+      }
+    }
     this.saveConfig(config)
     try {
       await this.publish()
@@ -303,6 +314,14 @@ export class RendezvousService {
         this.saveConfig(config)
       }
     }
+    if (this.ensureIroh !== undefined) {
+      try {
+        await this.ensureIroh()
+      } catch (error) {
+        config.lastError = safeMessage(error)
+        this.saveConfig(config)
+      }
+    }
     try {
       await this.publish()
     } catch (error) {
@@ -336,6 +355,7 @@ export class RendezvousService {
     if (enabled) {
       if (this.ensureRemoteAccess !== undefined) await this.ensureRemoteAccess().catch(() => {})
       if (this.ensureTunnel !== undefined) await this.ensureTunnel().catch(() => {})
+      if (this.ensureIroh !== undefined) await this.ensureIroh().catch(() => {})
       await this.publish().catch(() => {})
     }
     return this.status()
@@ -424,10 +444,11 @@ export class RendezvousService {
           seq,
           deviceId: this.deviceId,
           deviceName: this.deviceName,
-          addresses,
+          addresses: payload.addresses,
           autoPairKey: config.autoPairKey,
           bridge: PLUGIN_VERSION,
           updatedAt: payload.updatedAt,
+          ...(payload.endpoints === undefined ? {} : { endpoints: payload.endpoints }),
           ...(iroh === null ? {} : { iroh }),
         }
         const text = `${JSON.stringify(state, null, 2)}\n`

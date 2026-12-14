@@ -183,7 +183,7 @@ export function archSuffix(
     }
   }
   if (platform === 'win32') {
-    // 2024.11.1 官方资产只有 `cloudflared-windows-amd64.exe` 与 `-386.exe`，
+    // 官方资产只有 `cloudflared-windows-amd64.exe` 与 `-386.exe`，
     // **没有** arm64 的 exe；不要凭空拼一个会 404 的名字。
     switch (arch) {
       case 'x64':
@@ -233,9 +233,39 @@ function debArch(arch: string = process.arch): string {
  * 而 deb 兜底 URL 里写死了另一个版本 `2026.10.1` —— 同一个函数对「装哪个版本」
  * 给出两个不同答案，等于**没有钉住**。现在 deb URL 也从这里派生。
  */
-export const CLOUDFLARED_VERSION = '2024.11.1'
+export const CLOUDFLARED_VERSION = '2026.12.0'
 const OFFICIAL_BASE =
   `https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-`
+
+/**
+ * 国内镜像（AtomGit Release，固定 tag `mirror`，全部官方附件同名同步）。
+ *
+ * 用户的镜像仓库：https://atomgit.com/westanke163/cloudflared-mirror
+ * 直链格式：
+ * `https://api.atomgit.com/api/v5/repos/westanke163/cloudflared-mirror/releases/mirror/attach_files/<文件名>/download`
+ *
+ * 文件名与官方完全一致（`cloudflared-<archSuffix>`），版本更新后直链不变，
+ * 所以这里**不带版本号**；`CLOUDFLARED_VERSION` 只约束官方 GitHub / deb 兜底。
+ * 2026-12-14 实测国内 CDN ~11.6 MB/s，GitHub 直连 ~0.03 MB/s。
+ */
+export const ATOMGIT_MIRROR_BASE =
+  'https://api.atomgit.com/api/v5/repos/westanke163/cloudflared-mirror/releases/mirror/attach_files/cloudflared-'
+
+/** 国内镜像上的 cloudflared 下载地址（填官方同名附件）。 */
+export function cloudflaredMirrorUrl(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string {
+  return `${ATOMGIT_MIRROR_BASE}${archSuffix(platform, arch)}/download`
+}
+
+/** 官方 GitHub 下载地址（镜像失败时的第二源）。 */
+export function cloudflaredOfficialUrl(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string {
+  return `${OFFICIAL_BASE}${archSuffix(platform, arch)}`
+}
 
 /**
  * 官方 deb 兜底仓库（GitHub 被墙时回退）。
@@ -454,9 +484,9 @@ export function isDebSource(): boolean {
   return mirrorBase().startsWith('deb+')
 }
 
-/** 返回要下载的源 URL：deb 源返回完整 .deb 地址；裸镜像基址拼架构后缀；否则官方 GitHub。 */
 /**
- * cloudflared 官方归档的下载地址。
+ * 返回要下载的主源 URL：deb 源返回完整 .deb 地址；裸镜像基址拼架构后缀；
+ * 未设置 `CLOUDFLARED_MIRROR` 时默认用国内 AtomGit 镜像（失败再回退官方 GitHub）。
  *
  * **platform/arch 都能显式传入**（2026-10-20 CI 实锤后加）：旧实现里
  * `downloadUrlFor()` 走 `archSuffix()` 的默认参数 —— 也就是**本机** platform/arch。
@@ -473,7 +503,7 @@ export function downloadUrlFor(
 ): string {
   const suffix = archSuffix(platform, arch)
   const mirror = mirrorBase()
-  if (mirror === '') return `${OFFICIAL_BASE}${suffix}`
+  if (mirror === '') return `${ATOMGIT_MIRROR_BASE}${suffix}/download`
   if (mirror.startsWith('deb+')) return mirror.slice(4)
   return `${mirror}${suffix}`
 }
@@ -508,16 +538,19 @@ export async function ensureCloudflared(
   await mkdir(dataDir, { recursive: true })
   const destination = path.join(dataDir, cloudflaredBinaryName())
 
-  // 取源顺序：显式 `CLOUDFLARED_MIRROR`（若设）→ 官方 GitHub → 官方 deb 兜底（仅 Linux：
-  // deb 靠 `dpkg-deb` 解包，Windows/macOS 没有这个工具，也没有对应 deb 资产）。
+  // 取源顺序：显式 `CLOUDFLARED_MIRROR`（若设）→ 国内 AtomGit 镜像 → 官方 GitHub →
+  // 官方 deb 兜底（仅 Linux：deb 靠 `dpkg-deb` 解包，Windows/macOS 没有这个工具，
+  // 也没有对应 deb 资产）。镜像与 deb 兜底都只在上一源失败后才尝试。
   // 逐个尝试，命中即落盘；全部失败则抛出带具体原因的错误（面板可见）。
   const explicit = mirrorBase()
   const candidates: Array<{ url: string; deb: boolean }> =
     explicit !== ''
       ? [{ url: downloadUrlFor(), deb: isDebSource() }]
-      : process.platform === 'linux'
-        ? [{ url: downloadUrlFor(), deb: false }, { url: debFallbackUrl(debArch()), deb: true }]
-        : [{ url: downloadUrlFor(), deb: false }]
+      : [
+          { url: cloudflaredMirrorUrl(), deb: false },
+          { url: cloudflaredOfficialUrl(), deb: false },
+          ...(process.platform === 'linux' ? [{ url: debFallbackUrl(debArch()), deb: true }] : []),
+        ]
 
   // 期望校验和：声明了就**强校验**（不匹配即拒绝落盘），没声明就放行但把
   // 「未校验」显式上报。理由见文件头 H5 那一段与 `verifySha256` 的注释。

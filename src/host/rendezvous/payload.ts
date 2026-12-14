@@ -1,4 +1,6 @@
 import { open, seal, type SealedBlob } from './crypto.ts'
+import { isIP } from 'node:net'
+import { classifyHost } from '../config-text.ts'
 
 /**
  * 会合文件（公开可见）与密文载荷（只有桥与 App 能解）的形状。
@@ -37,33 +39,119 @@ export interface RendezvousIroh {
   relayUrl?: string
 }
 
+/**
+ * 会合上报的地址分档（2026-12-14 用户口径）：
+ * 区域网 → IPv6 内网（ULA）→ 虚拟网（100.64/10）→ IPv6 外网 → 其他 → Cloudflare 隧道。
+ */
+export type RendezvousAddressKind =
+  | 'lan'
+  | 'ipv6-internal'
+  | 'virtual-net'
+  | 'ipv6-external'
+  | 'other'
+  | 'cloudflare'
+
+/**
+ * 「传到会合服务的完整连接顺序」：地址 + iroh + Cloudflare。
+ *
+ * `addresses` 与 `iroh` 两个字段保留兼容老客户端，但字段之间没有先后语义；
+ * `endpoints` 把两条隧道与所有直连地址放进**同一个有序数组**，顺序即：
+ * 区域网 → IPv6 内网 → 虚拟网 → IPv6 外网 → 其他 → iroh 隧道 → Cloudflare 隧道。
+ * 新客户端按此顺序尝试；老客户端忽略本字段，行为不变。
+ */
+export type RendezvousEndpoint =
+  | { kind: RendezvousAddressKind; url: string }
+  | { kind: 'iroh'; ticket: string; relayMode: string; relayUrl?: string }
+
 export interface RendezvousPayload {
   v: 1
   deviceId: string
   deviceName: string
-  /** 形如 `https://xxx.trycloudflare.com`，已去掉尾部斜杠；按优先级排列 */
+  /**
+   * 形如 `https://xxx.trycloudflare.com`，已去掉尾部斜杠；按优先级排列：
+   * 区域网 → IPv6 内网 → 虚拟网 → IPv6 外网 → 其他 → Cloudflare 隧道（最后）。
+   */
   addresses: string[]
   bridge: string
   updatedAt: string
   pairing?: RendezvousPairing
   /** 隧道没开/没拿到 ticket 时缺省；App 据此判断能不能走 iroh */
   iroh?: RendezvousIroh
+  /** 完整连接顺序（含 iroh 与 Cloudflare 的相对位置）；老载荷可缺省 */
+  endpoints?: RendezvousEndpoint[]
 }
 
 const MAX_ADDRESSES = 16
+const MAX_ENDPOINTS = 24
+
+const ADDRESS_RANK: Record<RendezvousAddressKind, number> = {
+  lan: 0,
+  'ipv6-internal': 1,
+  'virtual-net': 2,
+  'ipv6-external': 3,
+  other: 4,
+  cloudflare: 5,
+}
+
+/** 按 URL 的主机名分档；隧道是域名（trycloudflare.com），其余探测地址都是 IP。 */
+export function classifyRendezvousAddress(url: string): RendezvousAddressKind {
+  let host = ''
+  try {
+    host = new URL(url).hostname.toLowerCase()
+  } catch {
+    return 'other'
+  }
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1)
+  const family = isIP(host)
+  if (family === 0) return 'cloudflare'
+  const kind = classifyHost(host)
+  if (kind === 'LAN') return family === 6 ? 'ipv6-internal' : 'lan'
+  if (kind === 'VIRTUAL_NET') return 'virtual-net'
+  if (kind === 'WAN') return family === 6 ? 'ipv6-external' : 'other'
+  return 'other'
+}
+
+/**
+ * 按「区域网 → IPv6内网 → 虚拟网 → IPv6外网 → 其他 → Cloudflare」稳定排序。
+ * 同档保持原顺序（网卡枚举顺序），不丢地址、不去重以外的东西。
+ */
+export function orderRendezvousAddresses(addresses: string[]): string[] {
+  return addresses
+    .map((url, index) => ({ url, index, rank: ADDRESS_RANK[classifyRendezvousAddress(url)] }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map((entry) => entry.url)
+}
+
+function buildEndpoints(addresses: string[], iroh?: RendezvousIroh): RendezvousEndpoint[] {
+  const endpoints: RendezvousEndpoint[] = []
+  let irohInserted = false
+  for (const url of addresses) {
+    const kind = classifyRendezvousAddress(url)
+    if (iroh !== undefined && kind === 'cloudflare' && !irohInserted) {
+      endpoints.push({ kind: 'iroh', ...iroh })
+      irohInserted = true
+    }
+    endpoints.push({ kind, url })
+  }
+  if (iroh !== undefined && !irohInserted) endpoints.push({ kind: 'iroh', ...iroh })
+  return endpoints
+}
 
 export function aadFor(seq: number): string {
   return `dsh-rendezvous-v1|${seq}`
 }
 
 export function buildPayload(input: Omit<RendezvousPayload, 'v'>): RendezvousPayload {
+  const addresses = orderRendezvousAddresses(input.addresses)
+  const endpoints = buildEndpoints(addresses, input.iroh)
   return {
     v: 1,
     deviceId: input.deviceId,
     deviceName: input.deviceName,
-    addresses: input.addresses,
+    addresses,
     bridge: input.bridge,
     updatedAt: input.updatedAt,
+    endpoints,
     ...(input.pairing === undefined ? {} : { pairing: input.pairing }),
     ...(input.iroh === undefined ? {} : { iroh: input.iroh }),
   }
@@ -101,6 +189,29 @@ export function parsePayload(text: string): RendezvousPayload {
     const pairing = payload.pairing as Partial<RendezvousPairing>
     if (typeof pairing.code !== 'string' || !/^[0-9a-f]{10}$/.test(pairing.code)) throw new Error('会合载荷配对码格式不对')
     if (typeof pairing.expiresAt !== 'string' || Number.isNaN(Date.parse(pairing.expiresAt))) throw new Error('会合载荷配对码过期时间不对')
+  }
+  if (payload.endpoints !== undefined) {
+    if (!Array.isArray(payload.endpoints)) throw new Error('会合载荷连接顺序不对')
+    if (payload.endpoints.length > MAX_ENDPOINTS) throw new Error(`会合载荷连接顺序超过 ${MAX_ENDPOINTS} 条`)
+    for (const endpoint of payload.endpoints as Array<Partial<RendezvousEndpoint>>) {
+      if (typeof endpoint !== 'object' || endpoint === null) throw new Error('会合载荷连接顺序项不对')
+      if (endpoint.kind === 'iroh') {
+        if (typeof (endpoint as { ticket?: unknown }).ticket !== 'string' || (endpoint as { ticket: string }).ticket === '') {
+          throw new Error('会合载荷 iroh 连接缺 ticket')
+        }
+        if (typeof (endpoint as { relayMode?: unknown }).relayMode !== 'string') {
+          throw new Error('会合载荷 iroh 连接缺 relayMode')
+        }
+        continue
+      }
+      const addressEndpoint = endpoint as { kind?: unknown; url?: unknown }
+      if (typeof addressEndpoint.kind !== 'string' || !(addressEndpoint.kind in ADDRESS_RANK)) {
+        throw new Error('会合载荷连接类型不认识')
+      }
+      if (typeof addressEndpoint.url !== 'string' || !/^https?:\/\/[^\s]+$/i.test(addressEndpoint.url)) {
+        throw new Error('会合载荷连接含非法地址')
+      }
+    }
   }
   return payload as RendezvousPayload
 }
