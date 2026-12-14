@@ -1060,6 +1060,7 @@ components:
             # DS Bot 只读访问面（能力位 ds-bot-v1，issue IL2S3S，2026-12-14）：
             # 经内核 dsBot/call 与 dsBot/feed，按 chat.read + 会话可见性裁剪。
             - ds-bot-call
+            - ds-bot-write
             - ds-bot-feed-subscribe
             - ds-bot-feed-unsubscribe
             # 通用内核调用面（issue #26 阶段 5，仅 dshrb-v1 子协议）
@@ -1303,6 +1304,7 @@ components:
             # ds-bot-result 为调用成功应答；unavailable/forbidden 为专用错误应答；
             # ds-bot-feed / ds-bot-feed-end 是主动推送（不进 requestId 回显集合）。
             - ds-bot-result
+            - ds-bot-write-result
             - ds-bot-unavailable
             - ds-bot-forbidden
             - ds-bot-feed

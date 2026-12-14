@@ -21,6 +21,7 @@ import type { Principal } from '../shared/contracts.ts'
 import { ApiError } from './errors.ts'
 import type { HostRemoteHandle } from './ws-host-services.ts'
 import type { ClientFrame, SendFrame } from './ws-protocol.ts'
+import type { KernelIdempotencyStore } from './bridge/kernel-call.ts'
 import {
   filterDsBotFeedEvent,
   filterDsBotLive,
@@ -29,12 +30,14 @@ import {
   isRecord,
   normalizeDsBotCall,
   sanitizeDsBotValue,
-  stringsOf,
   type DsBotVisibility,
 } from './ds-bot-filter.ts'
+import { authorizeDsBotWrite, buildDsBotVisibility } from './ds-bot-access.ts'
+import { DS_BOT_WRITE_ALL_ROOTS_ENDPOINTS, normalizeDsBotWrite } from './ds-bot-write.ts'
 
 const DS_BOT_TYPES = new Set<string>([
   'ds-bot-call',
+  'ds-bot-write',
   'ds-bot-feed-subscribe',
   'ds-bot-feed-unsubscribe',
 ])
@@ -47,27 +50,32 @@ const NOT_FOUND = 'ds-bot/not-found'
 const UNAVAILABLE_MESSAGE = 'This Host has no usable ds-bot Remote (ds-bot 0.4.x provides dsBot/call).'
 const FAILED_MESSAGE = 'The DS Bot call failed.'
 const NOT_FOUND_MESSAGE = 'DS Bot entity was not found.'
-const MAX_SESSION_ID_LENGTH = 2048
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 const CALL_TIMEOUT_MS = 30_000
 const PROBE_TIMEOUT_MS = 5_000
+/** DS Bot 写操作幂等回放窗口：24 小时（与 REST / kernel-call 一致）。 */
+const WRITE_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000
+const MAX_CALL_ID_LENGTH = 256
 
+type WriteBody = Record<string, unknown>
 interface FeedState {
   abort: AbortController
 }
 
-function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length > 0 ? value : undefined
-}
-
 function errorFromUpstream(error: unknown): ApiError {
   if (isRecord(error) && typeof error.code === 'string') {
-    if (error.code === 'bot/not-found') return new ApiError(404, NOT_FOUND, NOT_FOUND_MESSAGE)
+    if (error.code === 'bot/not-found' || error.code === 'room/not-found') return new ApiError(404, NOT_FOUND, NOT_FOUND_MESSAGE)
+    if (error.code === 'bot/stale') return new ApiError(409, 'ds-bot/conflict', 'DS Bot state changed; refresh and try again.')
+    if (error.code === 'bot/unavailable') return new ApiError(503, UNAVAILABLE, 'DS Bot is temporarily unavailable.')
     if (error.code === 'bot/refused' || error.code === 'bot/read-only' || error.code === 'bot/invalid') {
       return new ApiError(403, 'ds-bot/refused', 'DS Bot refused the request.')
     }
   }
   return new ApiError(502, FAILED, FAILED_MESSAGE)
+}
+
+function hasAllRoots(principal: Principal): boolean {
+  return principal.kind === 'admin' || principal.allowAllPaths
 }
 
 /**
@@ -77,11 +85,13 @@ function errorFromUpstream(error: unknown): ApiError {
  */
 export class DsBotHandler {
   private readonly clients = new Map<unknown, FeedState>()
+  private readonly inflightWrites = new Map<string, Promise<WriteBody>>()
 
   constructor(
     private remote: HostRemoteHandle | undefined,
     private readonly sendFrameFor: (key: unknown) => SendFrame,
     private readonly isSessionAuthorized: (principal: Principal, sessionId: string) => Promise<boolean>,
+    private readonly idempotency?: KernelIdempotencyStore,
   ) {}
 
   setRemote(remote: HostRemoteHandle | undefined): void {
@@ -96,16 +106,21 @@ export class DsBotHandler {
   async handle(key: unknown, principal: Principal, frame: ClientFrame): Promise<boolean> {
     if (!DS_BOT_TYPES.has(frame.type)) return false
     const send = this.sendFrameFor(key)
-    if (!principal.scopes.has('chat.read')) {
-      if (frame.type === 'ds-bot-call') {
-        safeSend(send, { kind: 'ds-bot-forbidden', data: { code: 'FORBIDDEN_SCOPE', message: 'DS Bot access needs chat.read scope.' } })
+    const isWrite = frame.type === 'ds-bot-write'
+    if (!principal.scopes.has(isWrite ? 'chat.write' : 'chat.read')) {
+      const message = isWrite
+        ? 'DS Bot write access needs chat.write scope.'
+        : 'DS Bot access needs chat.read scope.'
+      if (frame.type === 'ds-bot-call' || isWrite) {
+        safeSend(send, { kind: 'ds-bot-forbidden', data: { code: 'FORBIDDEN_SCOPE', message } })
       } else {
-        safeSend(send, { kind: 'ds-bot-feed-end', data: { reason: 'forbidden', code: 'FORBIDDEN_SCOPE', message: 'DS Bot access needs chat.read scope.' } })
+        safeSend(send, { kind: 'ds-bot-feed-end', data: { reason: 'forbidden', code: 'FORBIDDEN_SCOPE', message } })
       }
       return true
     }
 
     if (frame.type === 'ds-bot-call') return await this.handleCall(send, principal, frame)
+    if (isWrite) return await this.handleWrite(send, principal, frame)
     if (frame.type === 'ds-bot-feed-subscribe') {
       this.startFeed(key, principal, send)
       return true
@@ -138,12 +153,12 @@ export class DsBotHandler {
       } else if (endpoint === 'state') {
         const raw = await this.callRemote(principal, 'state', payload)
         if (!isRecord(raw)) throw new ApiError(502, INVALID_RESPONSE, 'DS Bot returned an invalid state.')
-        const visibility = await this.buildVisibility(principal, raw)
+        const visibility = await this.visibilityFor(principal, raw)
         value = filterDsBotState(raw, visibility)
       } else {
         const rawState = await this.callRemote(principal, 'state', { avatars: 'ref' })
         if (!isRecord(rawState)) throw new ApiError(502, INVALID_RESPONSE, 'DS Bot returned an invalid state.')
-        const visibility = await this.buildVisibility(principal, rawState)
+        const visibility = await this.visibilityFor(principal, rawState)
         if (endpoint === 'chat') {
           const botId = payload.botId
           if (typeof botId !== 'string' || botId === '') throw new ApiError(400, 'INVALID_PARAMS', 'chat needs botId.')
@@ -160,6 +175,14 @@ export class DsBotHandler {
           }
           if (typeof botId === 'string' && !visibility.botIds.has(botId)) throw new ApiError(404, NOT_FOUND, NOT_FOUND_MESSAGE)
           if (typeof roomId === 'string' && !visibility.roomIds.has(roomId)) throw new ApiError(404, NOT_FOUND, NOT_FOUND_MESSAGE)
+        } else if (endpoint === 'room-progress' || endpoint === 'group-rows' || endpoint === 'group-search') {
+          const roomId = payload.roomId
+          if (typeof roomId !== 'string' || roomId === '') throw new ApiError(400, 'INVALID_PARAMS', `${endpoint} needs roomId.`)
+          if (!visibility.roomIds.has(roomId)) throw new ApiError(404, NOT_FOUND, NOT_FOUND_MESSAGE)
+        } else if (endpoint === 'group-relay-replies') {
+          const sessionId = payload.sessionId
+          if (typeof sessionId !== 'string' || sessionId === '') throw new ApiError(400, 'INVALID_PARAMS', 'group-relay-replies needs sessionId.')
+          if (!visibility.sessionIds.has(sessionId)) throw new ApiError(404, NOT_FOUND, NOT_FOUND_MESSAGE)
         }
         const answer = await this.callRemote(principal, endpoint, payload)
         value = endpoint === 'notices'
@@ -175,6 +198,92 @@ export class DsBotHandler {
       this.sendCallError(send, error)
     }
     return true
+  }
+
+  private async handleWrite(send: SendFrame, principal: Principal, frame: ClientFrame): Promise<true> {
+    const endpoint = typeof frame.endpoint === 'string' ? frame.endpoint.trim() : ''
+    if (endpoint === '') {
+      safeSend(send, { kind: 'error', data: { code: 'INVALID_PARAMS', message: 'ds-bot-write needs an endpoint.' } })
+      return true
+    }
+    const callId = typeof frame.callId === 'string' ? frame.callId.trim() : ''
+    if (callId === '' || callId.length > MAX_CALL_ID_LENGTH) {
+      safeSend(send, { kind: 'error', data: { code: 'INVALID_PARAMS', message: 'ds-bot-write needs callId (1-256 chars).' } })
+      return true
+    }
+    const normalized = normalizeDsBotWrite(endpoint, frame.payload)
+    if (!normalized.ok) {
+      safeSend(send, { kind: 'error', data: { code: normalized.code, message: normalized.error } })
+      return true
+    }
+    try {
+      if (this.remote === undefined) throw new ApiError(503, UNAVAILABLE, UNAVAILABLE_MESSAGE)
+      if (DS_BOT_WRITE_ALL_ROOTS_ENDPOINTS.has(endpoint) && !hasAllRoots(principal)) {
+        throw new ApiError(403, 'FORBIDDEN_SCOPE', 'This DS Bot write needs access to all authorized paths.')
+      }
+      const rawState = await this.fetchState(principal, AbortSignal.timeout(CALL_TIMEOUT_MS))
+      const visibility = await this.visibilityFor(principal, rawState)
+      authorizeDsBotWrite(endpoint, normalized.payload, rawState, visibility)
+      const key = `ds-bot-write:${principal.id}:${endpoint}:${callId}`
+      const stored = this.idempotency?.read(principal.id, key)
+      if (stored !== undefined && Date.now() - stored.createdAt <= WRITE_IDEMPOTENCY_TTL_MS && stored.status === 200) {
+        const cached = isRecord(stored.body) ? stored.body : {}
+        const cachedValue = isDsBotStateLike(cached.value)
+          ? filterDsBotState(cached.value, visibility)
+          : sanitizeDsBotValue(cached.value, visibility)
+        this.sendWriteResult(send, { ...cached, value: cachedValue })
+        return true
+      }
+      let inflight = this.inflightWrites.get(key)
+      if (inflight === undefined) {
+        inflight = this.performWrite(principal, endpoint, callId, normalized.payload, key, visibility)
+        this.inflightWrites.set(key, inflight)
+        void inflight.finally(() => {
+          if (this.inflightWrites.get(key) === inflight) this.inflightWrites.delete(key)
+        }).catch(() => undefined)
+      }
+      const body = await inflight
+      this.sendWriteResult(send, body)
+    } catch (error) {
+      this.sendCallError(send, error)
+    }
+    return true
+  }
+
+  private async performWrite(
+    principal: Principal,
+    endpoint: string,
+    callId: string,
+    payload: Record<string, unknown>,
+    key: string,
+    priorVisibility: DsBotVisibility,
+  ): Promise<WriteBody> {
+    const upstreamPayload = endpoint === 'send' ? { ...payload, requestId: callId } : payload
+    const value = await this.invokeRemote(endpoint, upstreamPayload, undefined, true)
+    let visibility = priorVisibility
+    try {
+      const fresh = await this.fetchState(principal, AbortSignal.timeout(CALL_TIMEOUT_MS))
+      visibility = await this.visibilityFor(principal, fresh)
+    } catch {
+      // 写已成功；刷新失败时退回写前可见性，避免让调用方误以为失败而重试。
+    }
+    const filtered = isDsBotStateLike(value)
+      ? filterDsBotState(value, visibility)
+      : sanitizeDsBotValue(value, visibility)
+    const body: WriteBody = { ok: true, endpoint, callId, value: filtered }
+    if (Buffer.byteLength(JSON.stringify(body), 'utf8') > MAX_RESPONSE_BYTES) {
+      throw new ApiError(413, 'ds-bot/too-large', 'DS Bot response is too large.')
+    }
+    try {
+      this.idempotency?.save(principal.id, key, 200, body)
+    } catch {
+      // 幂等表写失败不影响已经成功的上游写；调用方可用同一 callId 重试查询。
+    }
+    return body
+  }
+
+  private sendWriteResult(send: SendFrame, body: unknown): void {
+    safeSend(send, { kind: 'ds-bot-write-result', data: body })
   }
 
   private sendCallError(send: SendFrame, error: unknown): void {
@@ -194,7 +303,16 @@ export class DsBotHandler {
   }
 
   private async callRemote(principal: Principal, endpoint: string, payload: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
-    if (!principal.scopes.has('chat.read')) throw new ApiError(403, 'FORBIDDEN_SCOPE', 'DS Bot access needs chat.read scope.')
+    void principal
+    return await this.invokeRemote(endpoint, payload, signal, false)
+  }
+
+  private async invokeRemote(
+    endpoint: string,
+    payload: Record<string, unknown>,
+    signal: AbortSignal | undefined,
+    write: boolean,
+  ): Promise<unknown> {
     if (this.remote === undefined) throw new ApiError(503, UNAVAILABLE, UNAVAILABLE_MESSAGE)
     let result: unknown
     const timeout = AbortSignal.timeout(CALL_TIMEOUT_MS)
@@ -202,6 +320,7 @@ export class DsBotHandler {
     try {
       result = await this.remote.invoke(SERVICE, 'call', { endpoint, payload }, effective)
     } catch {
+      if (write) throw new ApiError(504, 'ds-bot/outcome-unknown', 'DS Bot write outcome is unknown; do not retry automatically.')
       throw new ApiError(502, FAILED, FAILED_MESSAGE)
     }
     if (!isRecord(result)) throw new ApiError(502, INVALID_RESPONSE, 'DS Bot returned an invalid response.')
@@ -210,90 +329,8 @@ export class DsBotHandler {
     throw new ApiError(502, INVALID_RESPONSE, 'DS Bot returned an invalid response.')
   }
 
-  private async authorized(principal: Principal, sessionId: string, cache: Map<string, boolean>): Promise<boolean> {
-    const id = sessionId.trim()
-    if (id === '' || id.length > MAX_SESSION_ID_LENGTH) return false
-    const cached = cache.get(id)
-    if (cached !== undefined) return cached
-    const ok = await this.isSessionAuthorized(principal, id)
-    cache.set(id, ok)
-    return ok
-  }
-
-  /** 按 state 里的实体归属与设备授权构造可见性快照。 */
-  private async buildVisibility(principal: Principal, raw: Record<string, unknown>): Promise<DsBotVisibility> {
-    const bots = Array.isArray(raw.bots) ? raw.bots.filter(isRecord) : []
-    const rooms = Array.isArray(raw.rooms) ? raw.rooms.filter(isRecord) : []
-    const agents = Array.isArray(raw.agents) ? raw.agents.filter(isRecord) : []
-    const candidates = new Set<string>()
-    const add = (value: unknown): void => { if (typeof value === 'string' && value.trim() !== '') candidates.add(value.trim()) }
-    for (const bot of bots) {
-      add(bot.sessionId)
-      for (const id of stringsOf(bot.parts)) add(id)
-      for (const id of stringsOf(bot.cleanParts)) add(id)
-    }
-    for (const room of rooms) {
-      add(room.sessionId)
-      for (const key of ['parts', 'ownParts', 'cleanParts']) for (const id of stringsOf(room[key])) add(id)
-      if (isRecord(room.memberSessions)) for (const id of Object.values(room.memberSessions)) add(id)
-    }
-    for (const agent of agents) add(agent.sessionId)
-    for (const key of ['questions', 'views', 'resolvedViews', 'closedCards', 'exchangeTurns']) {
-      if (isRecord(raw[key])) for (const id of Object.keys(raw[key] as Record<string, unknown>)) add(id)
-    }
-    if (isRecord(raw.work)) {
-      for (const key of ['agents', 'turns', 'steered']) {
-        const map = (raw.work as Record<string, unknown>)[key]
-        if (isRecord(map)) for (const id of Object.keys(map)) add(id)
-      }
-      const approvals = (raw.work as Record<string, unknown>).approvals
-      if (Array.isArray(approvals)) {
-        for (const approval of approvals) {
-          if (!isRecord(approval)) continue
-          add(approval.sessionId)
-          add(approval.botId)
-          add(approval.roomId)
-        }
-      }
-    }
-    if (candidates.size > 4096) throw new ApiError(502, INVALID_RESPONSE, 'DS Bot returned too many sessions.')
-    const cache = new Map<string, boolean>()
-    for (const id of candidates) await this.authorized(principal, id, cache)
-    const allowed = (id: string): boolean => cache.get(id.trim()) === true
-    const allAllowed = (ids: string[]): boolean => ids.every(allowed)
-    const visibility: DsBotVisibility = { botIds: new Set(), roomIds: new Set(), sessionIds: new Set() }
-    for (const bot of bots) {
-      const id = nonEmptyString(bot.id)
-      const sessionId = nonEmptyString(bot.sessionId)
-      if (id === undefined || sessionId === undefined || !allowed(sessionId)) continue
-      const sessions = [sessionId, ...stringsOf(bot.parts), ...stringsOf(bot.cleanParts)]
-      if (!allAllowed(sessions)) continue
-      visibility.botIds.add(id)
-      for (const session of sessions) visibility.sessionIds.add(session)
-    }
-    for (const room of rooms) {
-      const id = nonEmptyString(room.id)
-      const sessionId = nonEmptyString(room.sessionId)
-      if (id === undefined || sessionId === undefined || !allowed(sessionId)) continue
-      const memberSessions = isRecord(room.memberSessions) ? Object.values(room.memberSessions) : []
-      if (!memberSessions.every(value => typeof value === 'string')) continue
-      const sessions = [
-        sessionId,
-        ...stringsOf(room.parts),
-        ...stringsOf(room.ownParts),
-        ...stringsOf(room.cleanParts),
-        ...memberSessions.map(value => String(value)),
-      ]
-      if (!allAllowed(sessions)) continue
-      visibility.roomIds.add(id)
-      for (const session of sessions) visibility.sessionIds.add(session)
-    }
-    for (const agent of agents) {
-      const sessionId = nonEmptyString(agent.sessionId)
-      if (sessionId !== undefined && allowed(sessionId)) visibility.sessionIds.add(sessionId)
-    }
-    for (const id of candidates) if (allowed(id)) visibility.sessionIds.add(id)
-    return visibility
+  private async visibilityFor(principal: Principal, raw: Record<string, unknown>): Promise<DsBotVisibility> {
+    return await buildDsBotVisibility(principal, raw, this.isSessionAuthorized)
   }
 
   private startFeed(key: unknown, principal: Principal, send: SendFrame): void {
@@ -331,7 +368,7 @@ export class DsBotHandler {
   private async runFeed(key: unknown, principal: Principal, follow: FeedState, send: SendFrame): Promise<void> {
     try {
       let state = await this.fetchState(principal, follow.abort.signal)
-      let visibility = await this.buildVisibility(principal, state)
+      let visibility = await this.visibilityFor(principal, state)
       let lastRevision = state.revision
       if (!this.stillCurrent(key, follow)) return
       const stream = await this.remote!.stream(SERVICE, 'feed', {}, follow.abort.signal)
@@ -346,18 +383,18 @@ export class DsBotHandler {
         const data = value.data
         if (event === 'live') {
           state = await this.fetchState(principal, follow.abort.signal)
-          visibility = await this.buildVisibility(principal, state)
+          visibility = await this.visibilityFor(principal, state)
           lastRevision = state.revision
           this.sendFeed(send, 'live', filterDsBotLive(state, visibility))
           continue
         }
         if (event === 'revision') {
           state = await this.fetchState(principal, follow.abort.signal)
-          visibility = await this.buildVisibility(principal, state)
+          visibility = await this.visibilityFor(principal, state)
           lastRevision = state.revision
         } else if (event === 'hello' && isRecord(data) && data.revision !== undefined && data.revision !== lastRevision) {
           state = await this.fetchState(principal, follow.abort.signal)
-          visibility = await this.buildVisibility(principal, state)
+          visibility = await this.visibilityFor(principal, state)
           lastRevision = state.revision
         }
         const filtered = filterDsBotFeedEvent(event, data, visibility)
@@ -380,6 +417,10 @@ export class DsBotHandler {
       if (this.clients.get(key) === follow) this.clients.delete(key)
     }
   }
+}
+
+function isDsBotStateLike(value: unknown): value is Record<string, unknown> {
+  return isRecord(value) && Array.isArray(value.bots) && Array.isArray(value.rooms)
 }
 
 /** 连接可能已死：发送失败不打断处理流程（且不让异常冒到 runFeed 外面）。 */

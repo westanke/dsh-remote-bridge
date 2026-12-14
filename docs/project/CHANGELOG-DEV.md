@@ -1,6 +1,22 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+
+## 2026-12-15 · DS Bot 团队协作写面 + 只读面补全（能力位 `ds-bot-write-v1`，issue IL2S3S）
+
+- **新增移动端写帧**：客户端 `ds-bot-write`（`callId` + `endpoint` + `payload?`），服务端 `ds-bot-write-result`；
+  能力位 `ds-bot-write-v1`（随 `dsBot` Remote 探测发位）。
+- **写白名单与校验**：`src/host/ds-bot-write.ts` 开放团队协作写端点（send/answer-question/approval-answer/
+  room/bot/goal/task 等，完整清单见 `API.md`），严格字段白名单、64KB 载荷上限；任意未知端点/字段拒绝；
+  管理端点（create-bot/duplicate-bot/delete-bot/set-main）要求 `allowAllPaths`。
+- **归属与幂等**：新增 `src/host/ds-bot-access.ts`，写前按当前 `state` 构造可见性并逐实体校验，隐藏目标统一
+  `ds-bot/not-found`；`callId` 兼作幂等键（同设备/端点/callId 24h 回放，回放按当前可见性重裁，并发去重），
+  `send` 上游 `requestId = callId`；写超时/断连映射 `ds-bot/outcome-unknown`，不自动重试。
+- **只读面补全**：`ds-bot-call` 读端点增加 `room-progress` / `group-rows` / `group-search` /
+  `group-relay-replies` / `models`，并校验 room/session 归属；可见性构造改为 `ds-bot-access.ts` 共用。
+- **同步**：`docs/api/asyncapi.yaml`（两个 enum）、`API.md` 能力位/帧表/错误码分组、`STRUCTURE.md`、
+  `INTERFACES.md`、`SECURITY.md`、`CAPABILITY-CLIENT-MATRIX.md`、`tests/capabilities.spec.ts` EVIDENCE 表。
+
 ## 2026-12-14 · DS Bot 只读访问面（能力位 `ds-bot-v1`，issue IL2S3S）
 
 - **新增移动端帧**：客户端 `ds-bot-call`（`endpoint` + 可选 `payload`）、`ds-bot-feed-subscribe`、

@@ -42,6 +42,9 @@ const ERROR_FRAME_TABLE: Record<string, { group: ErrorFrameGroup; retryable: boo
   // NOT_IMPLEMENTED 是能力缺失：换客户端也没用，原样重试更没用。
   NOT_IMPLEMENTED: { group: 'usage', retryable: false },
   PATH_OUTSIDE_ROOTS: { group: 'usage', retryable: false },
+  'ds-bot/unsupported': { group: 'usage', retryable: false },
+  'ds-bot/invalid-params': { group: 'usage', retryable: false },
+  'ds-bot/payload-too-large': { group: 'usage', retryable: false },
 
   // auth：凭据/授权缺失 —— 重试无意义，要走重新配对或授权。
   AUTH_REQUIRED: { group: 'auth', retryable: false },
@@ -59,6 +62,11 @@ const ERROR_FRAME_TABLE: Record<string, { group: ErrorFrameGroup; retryable: boo
   // `file-write` 帧的 `expectedSha256` 与磁盘内容不一致（2026-11-28）：这是前提条件
   // 失败，不是暂时性故障 —— 客户端得重读内容再决定，原样重发永远是同一个答案。
   SHA256_MISMATCH: { group: 'state', retryable: false },
+  'ds-bot/not-found': { group: 'state', retryable: false },
+  'ds-bot/refused': { group: 'state', retryable: false },
+  'ds-bot/conflict': { group: 'state', retryable: false },
+  'ds-bot/too-large': { group: 'state', retryable: false },
+  'ds-bot/outcome-unknown': { group: 'state', retryable: false },
 
   // transport：单帧超过连接上限 —— 压缩/拆分后重连重发可能成功。
   FRAME_TOO_LARGE: { group: 'transport', retryable: true },
@@ -68,6 +76,9 @@ const ERROR_FRAME_TABLE: Record<string, { group: ErrorFrameGroup; retryable: boo
   SCHEDULE_FAILED: { group: 'upstream', retryable: true },
   TIMEOUT: { group: 'upstream', retryable: true },
   RATE_LIMITED: { group: 'upstream', retryable: true },
+  'ds-bot/failed': { group: 'upstream', retryable: true },
+  'ds-bot/unavailable': { group: 'upstream', retryable: true },
+  'ds-bot/invalid-response': { group: 'upstream', retryable: true },
 
   // internal：桥自身错误 —— 重试可能成功也可能复发，但「别再试」是更糟的建议。
   INTERNAL_ERROR: { group: 'internal', retryable: true },

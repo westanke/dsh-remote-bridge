@@ -7,7 +7,7 @@
 > 客户端基线：`dsh-Chat` 1.0.62（Flutter，代码在 `app/lib`）。
 > 桥侧测试基线：134 个测试文件 / 1618 个用例。
 >
-> 能力位全集是 `src/host/capabilities.ts` 的 `BRIDGE_CAPABILITIES`，共 **57** 条，
+> 能力位全集是 `src/host/capabilities.ts` 的 `BRIDGE_CAPABILITIES`，共 **60** 条，
 > 顺序即文件顺序。`tests/capabilities.spec.ts` 会拿每条位旁的注释去
 > `docs/api/openapi.yaml` / `docs/api/asyncapi.yaml` 逐条核对。
 >
@@ -20,7 +20,7 @@
 
 ## 0. 口径（先看这一节，否则数字对不上）
 
-**能力位全集**：`src/host/capabilities.ts:54-205` 的 `BRIDGE_CAPABILITIES`，共 **57** 条，
+**能力位全集**：`src/host/capabilities.ts:54-231` 的 `BRIDGE_CAPABILITIES`，共 **60** 条，
 顺序即文件顺序。每条位旁的注释就是桥自报的契约依据（OpenAPI 路径或 AsyncAPI 帧）；
 没有字面量路径的运行时探测位（如 `kernel-call-v1`、`translation-v1`）依据为空数组，
 这是 `tests/capabilities.spec.ts` 既有的先例。
@@ -37,7 +37,7 @@
 
 - **功能是否走这条通道**：客户端有没有实现这个功能。
 - **是否按位门控**：客户端有没有 `hasCapability('x-v1')` / `CapabilityGate.enabled()` 这类分支。
-  dsh-Chat 现在**不再只有两处门控**：`app/lib/bridge/capabilities.dart` 是 57 位的客户端镜像，
+  dsh-Chat 现在**不再只有两处门控**：`app/lib/bridge/capabilities.dart` 是旧版 57 位的客户端镜像（桥已新增 3 位），
   `app/lib/bridge/capability_gate.dart` 对缺口清单里的 22 条做「位 + 帧」双检；此外
   `workspace_changes.dart:373`、`cot_translation.dart:150`、`device_tools_controller.dart:72`、
   `plugin_frames.dart:63`、`image_transfer.dart:167`、`files_frames.dart:176`、
@@ -109,15 +109,17 @@
 | 56 | `turn-outline-v1`（191） | WS `turn-outline-updated` | **已** | 事件分派 `app/lib/bridge/gateway.dart:593-609`；模型 `app/lib/bridge/gateway_events.dart:196`；消费 `app/lib/ui/chat_state_events.dart:218`。 |
 | 57 | `translation-v1`（204） | 运行时：`KERNEL_ALLOWLIST` 含 `cotTranslation/limits` + `cotTranslation/translate` | **已** | `app/lib/bridge/cot_translation.dart:150`（位 + 两端点 + kernel-call 三重判定）；UI `app/lib/ui/translate_block.dart`。 |
 | 58 | `session-read-v1`（207） | WS `session-read-subscribe` / `-unsubscribe` / `-mark` → `session-read` / `-marked` / `-end`（内核 0.3.0 `sessionStatus`） | **未** | 桥侧新增、**尚未发版**（issue IL2FG6，随 3.0.0 出）。客户端未接：未读仍是内存 `Set<String>`（`app/lib/ui/sessions_drawer.dart`），无跨设备共享、重启即清。 |
+| 59 | `ds-bot-v1`（226） | WS `ds-bot-call` / `ds-bot-feed-subscribe` / `ds-bot-feed-unsubscribe` → `ds-bot-result` / `ds-bot-feed` / `ds-bot-feed-end`（内核 `dsBot` Remote，ds-bot 0.4.x） | **未** | 桥侧新增、尚未发版（issue IL2S3S）。客户端未接：Bot 模式界面在 `dsh-Chat` 侧尚无对应帧消费。 |
+| 60 | `ds-bot-write-v1`（229） | WS `ds-bot-write` → `ds-bot-write-result`（团队协作写面，需 `chat.write`） | **未** | 桥侧新增、尚未发版（issue IL2S3S）。客户端未接：待客户端接入 Bot 模式后按此位门控。 |
 
 ## 2. 汇总计数
 
 | 分类 | 数量 | 位 |
 | --- | ---: | --- |
 | **已消费** | **51** | 1–18（其中 3、18 为部分）、20–22、24–26、28–30、32–46、48–52、54–57 |
-| **未消费** | **5** | 19 `provider-settings-v1`、23 `settings-namespaces-v1`、47 `tool-result-images-v1`、53 `split-channels-v1`、58 `session-read-v1` |
+| **未消费** | **7** | 19 `provider-settings-v1`、23 `settings-namespaces-v1`、47 `tool-result-images-v1`、53 `split-channels-v1`、58 `session-read-v1`、59 `ds-bot-v1`、60 `ds-bot-write-v1` |
 | **不可消费** | **2** | 27 `history-byte-budget-v1`、31 `interaction-replay-v1` |
-| 合计 | **58** | 与 `src/host/capabilities.ts` 的 `BRIDGE_CAPABILITIES` 逐条对齐 |
+| 合计 | **60** | 与 `src/host/capabilities.ts` 的 `BRIDGE_CAPABILITIES` 逐条对齐 |
 
 拆细一点：
 

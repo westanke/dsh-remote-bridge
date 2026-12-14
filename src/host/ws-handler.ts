@@ -500,6 +500,10 @@ export class MobileGatewayWsHandler {
       undefined,
       key => (frame) => this.sendFrame(key as WebSocket, frame),
       (principal, sessionId) => this.chat.isSessionAuthorized(principal, sessionId),
+      {
+        read: (deviceId, key) => this.database.readIdempotent(deviceId, key),
+        save: (deviceId, key, status, body) => this.database.saveIdempotent(deviceId, key, status, body),
+      },
     )
     // 连接策略持的是 sockets 的**引用**：心跳要遍历同一张表，stop() 清空后它自然看到 0 条。
     this.connectionPolicy = new MobileConnectionPolicy(this.maxConnections, this.heartbeatIntervalMs, this.sockets)

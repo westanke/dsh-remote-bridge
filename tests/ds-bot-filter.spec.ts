@@ -32,7 +32,7 @@ function visible(overrides: {
 describe('normalizeDsBotCall', () => {
   it('accepts every read-only endpoint and exposes only read endpoints', () => {
     expect([...DS_BOT_READ_ENDPOINTS].sort()).toEqual(
-      ['avatar', 'chat', 'hello', 'notices', 'room-chat', 'state'].sort(),
+      ['avatar', 'chat', 'group-relay-replies', 'group-rows', 'group-search', 'hello', 'models', 'notices', 'room-chat', 'room-progress', 'state'].sort(),
     )
     for (const endpoint of DS_BOT_READ_ENDPOINTS) {
       expect(normalizeDsBotCall(endpoint, {}), endpoint).toMatchObject({ ok: true })
@@ -58,7 +58,7 @@ describe('normalizeDsBotCall', () => {
     })
     expect(normalizeDsBotCall('hello', { anything: 1 })).toEqual({ ok: true, payload: {} })
     expect(Object.keys(DS_BOT_PAYLOAD_FIELDS).sort()).toEqual(
-      ['avatar', 'chat', 'hello', 'notices', 'room-chat', 'state'].sort(),
+      ['avatar', 'chat', 'group-relay-replies', 'group-rows', 'group-search', 'hello', 'models', 'notices', 'room-chat', 'room-progress', 'state'].sort(),
     )
   })
 

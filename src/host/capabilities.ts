@@ -224,6 +224,9 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // 依据是 AsyncAPI 帧 ds-bot-call / ds-bot-feed-subscribe / ds-bot-feed-unsubscribe
   // → ds-bot-result / ds-bot-feed / ds-bot-feed-end。
   'ds-bot-v1', // WS: ds-bot-call / ds-bot-feed-subscribe / ds-bot-feed-unsubscribe
+  // DS Bot 写访问面（ds-bot-write-v1，issue IL2S3S）：独立 ds-bot-write 帧，
+  // 需要 chat.write；写端点白名单与参数校验见 ds-bot-write.ts，只开放团队协作写面。
+  'ds-bot-write-v1', // WS: ds-bot-write → ds-bot-write-result
 ]
 
 /**
@@ -343,6 +346,7 @@ const CAPABILITY_REQUIREMENTS: Readonly<Partial<Record<string, keyof CapabilityF
   'session-read-v1': 'sessionRead',
   // DS Bot 只读面：dsBot Remote 缺席时帧回 ds-bot/unavailable，不发位。
   'ds-bot-v1': 'dsBot',
+  'ds-bot-write-v1': 'dsBot',
 }
 
 /**

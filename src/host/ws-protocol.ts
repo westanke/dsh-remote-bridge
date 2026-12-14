@@ -302,8 +302,10 @@ export type ClientFrameType =
   | 'session-read-mark'
   // —— DS Bot 只读访问面（能力位 ds-bot-v1，issue IL2S3S，2026-12-14）——
   // call 是请求/应答（ds-bot-result 等）；feed-subscribe 后服务端推 ds-bot-feed，
-  // 流结束或退订时推 ds-bot-feed-end。写操作不在这层。
+  // 流结束或退订时推 ds-bot-feed-end。写操作走独立帧 ds-bot-write（能力位 ds-bot-write-v1），
+  // 与只读调用分开，避免把写端点混入读白名单。
   | 'ds-bot-call'
+  | 'ds-bot-write'
   | 'ds-bot-feed-subscribe'
   | 'ds-bot-feed-unsubscribe'
 
@@ -355,7 +357,7 @@ export const CLIENT_FRAME_TYPES: readonly ClientFrameType[] = [
   'job-list', 'job-output',
   'job-kill',
   'session-read-subscribe', 'session-read-unsubscribe', 'session-read-mark',
-  'ds-bot-call', 'ds-bot-feed-subscribe', 'ds-bot-feed-unsubscribe',
+  'ds-bot-call', 'ds-bot-write', 'ds-bot-feed-subscribe', 'ds-bot-feed-unsubscribe',
 ]
 
 /**
@@ -456,6 +458,7 @@ export type ServerFrameKind =
   // - `ds-bot-unavailable` / `ds-bot-forbidden`：结构化失败（能力缺席 / 越权）；
   // - `ds-bot-feed`：流式事件 `{event, data}`；`ds-bot-feed-end`：流结束原因。
   | 'ds-bot-result'
+  | 'ds-bot-write-result'
   | 'ds-bot-unavailable'
   | 'ds-bot-forbidden'
   | 'ds-bot-feed'

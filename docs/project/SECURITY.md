@@ -40,6 +40,17 @@
   `env`/`headers`/`args`/`url`/`content`/`items`，`work.paused` 必须 `to` 与 `from`（非空时）都在可见集合内，
   `notices` 无归属条目整条丢弃且只输出 `boot`/`seq`/`reset`/`notices`。
   回归钉子：`tests/ds-bot-*.spec.ts`（与本能力位同批新增）。
+- **DS Bot 写访问面的授权与幂等边界（2026-12-15 起，`ds-bot-write-v1`，issue IL2S3S）**：
+  `/ws/mobile` 的 `ds-bot-write` 要 `chat.write`（缺了回 `ds-bot-forbidden`，`code:'FORBIDDEN_SCOPE'`），
+  只接受 `src/host/ds-bot-write.ts` 的团队协作写端点白名单，任意未知端点/字段直接拒绝，且必须先过
+  `buildDsBotVisibility` + `authorizeDsBotWrite` 才调用内核；`create-bot` / `duplicate-bot` / `delete-bot` /
+  `set-main` 另需 `allowAllPaths`（不可靠只读 scope 越权管理）。**可证伪断言**：① 缺 `chat.write` 时调用不增加内核次数；
+  ② 隐藏 bot/room/session/卡片/审批/暂停工作的写请求回 `ds-bot/not-found`（与不存在相同），内核未被调用；
+  ③ `callId` 缺失/非法回 `ds-bot/invalid-params`，同一设备同端点同 callId 成功结果 24h 幂等回放（且回放仍按**当前**
+  可见性重裁，绑定他人 id 不可重放泄漏）；④ 冲突的并发同 callId 只发一次上游（`inflightWrites`）；
+  ⑤ 写后 state-like 响应按写后可见性重裁；上游 `bot/stale` 映射 `ds-bot/conflict`，超时/断开映射
+  `ds-bot/outcome-unknown`（不可自动换 callId 重试）；⑥ `send` 只接受纯文本字段，上游 `requestId` 强制等于 `callId`（复用去重）。
+  回归钉子：`tests/ws-ds-bot-write.spec.ts`（与本能力位同批新增）。
 - **定时任务帧的授权边界（2026-11-28 起）**：`/ws/mobile` 的十种 `schedule-*` 帧按读写分档 ——
   `schedule-catalog`/`schedule-list`/`schedule-history`/`schedule-view` 要 `chat.read`，
   `schedule-create`/`schedule-edit`/`schedule-update`/`schedule-delete`/`schedule-run`/`schedule-delete-inactive`

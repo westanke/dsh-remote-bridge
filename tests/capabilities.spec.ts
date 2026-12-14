@@ -219,6 +219,10 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
       'ds-bot-feed-end',
     ],
   },
+  // DS Bot 写访问面（issue IL2S3S）：独立写帧与应答。
+  'ds-bot-write-v1': {
+    asyncapi: ['ds-bot-write', 'ds-bot-write-result'],
+  },
 }
 
 describe('bridge capability declaration', () => {

@@ -420,8 +420,10 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/ws-sessions.ts` | file | 移动端网关 WS 会话生命周期域（session-create/cancel/archive/rename/pin/unpin、fork、session-wait、workspace-create/update/delete，/ws/mobile） |
 | `src/host/ws-speech.ts` | file | 移动端网关 WS 官方语音域（speech-*，纯代理内核 speech Remote，4MiB/4并发/180s，缺失回 unavailable） |
 | `src/host/ws-session-read.ts` | file | 移动端网关 WS 会话已读/未读域（session-read-*，代理内核 0.3.0 可选服务 sessionStatus 的 follow/mark，缺失回 session-read-end unavailable） |
-| `src/host/ds-bot-filter.ts` | file | DS Bot 只读桥接白名单与裁剪（issue IL2S3S，能力位 ds-bot-v1）：读端点/参数白名单、16KB 载荷上限、按会话归属裁剪 state/live/notices/feed 事件（去敏感键、不可见实体丢弃） |
-| `src/host/ws-ds-bot.ts` | file | 移动端网关 WS DS Bot 只读访问面（ds-bot-v1，issue IL2S3S）：ds-bot-call/feed-subscribe/feed-unsubscribe 帧经内核 dsBot/call 与 dsBot/feed 转发，按 chat.read + 会话授权裁剪；DsBotProbe 每 15s 探 hello 决定能力位 |
+| `src/host/ds-bot-filter.ts` | file | DS Bot 桥接只读白名单与裁剪（issue IL2S3S，能力位 ds-bot-v1）：读端点/参数白名单（含群聊协作视图 room-progress/group-rows/group-search/group-relay-replies/models）、16KB 载荷上限、按会话归属裁剪 state/live/notices/feed 事件（去敏感键、不可见实体丢弃） |
+| `src/host/ds-bot-access.ts` | file | DS Bot 可见性构造与写前归属校验（issue IL2S3S）：按 state 的 bots/rooms/agents 会话归属调用 chat.isSessionAuthorized 构造 DsBotVisibility；authorizeDsBotWrite 逐端点校验目标实体（群聊/Bot/卡片/审批/暂停工作/agent/目标），隐藏目标统一 not-found |
+| `src/host/ds-bot-write.ts` | file | DS Bot 写端点白名单与参数校验（issue IL2S3S，能力位 ds-bot-write-v1）：严格字段白名单（未知字段拒绝）、64KB 载荷上限、send/answer-question/approval-answer/room/bot/目标/任务等团队协作写端点；全路径管理端点集合 |
+| `src/host/ws-ds-bot.ts` | file | 移动端网关 WS DS Bot 读写访问面（ds-bot-v1 / ds-bot-write-v1，issue IL2S3S）：ds-bot-call/feed-subscribe/feed-unsubscribe 与 ds-bot-write 帧经内核 dsBot/call 与 dsBot/feed 转发，按 chat.read/chat.write + 会话授权裁剪；写操作按 callId 24h 幂等（并发去重、写后刷新 state），DsBotProbe 每 15s 探 hello 决定能力位 |
 | `src/host/ws-settings.ts` | file | 移动端网关 WS 全局设置域（default-model 全局目录/providers/permission-options，/ws/mobile） |
 | `src/host/ws-team.ts` | file | 移动端网关 WS 智能体团队/子会话域（agent-team/subagents 只读投影 + subagent-history 子会话历史，/ws/mobile） |
 | `src/host/remote-command.ts` | file | IM `/remote` 命令 + `open_remote_access` 工具（issue #4）：不开 WebUI 也能开/关远程访问并签发配对码，附客户端下载入口；`lan`/`wan` 不启隧道 |

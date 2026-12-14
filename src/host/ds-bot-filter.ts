@@ -15,9 +15,11 @@ export interface DsBotVisibility {
 
 export const DS_BOT_READ_ENDPOINTS = new Set([
   'hello', 'state', 'chat', 'room-chat', 'notices', 'avatar',
+  'room-progress', 'group-rows', 'group-search', 'group-relay-replies', 'models',
 ])
 
 /** 只读端点只接受这几个参数名；多余字段一律丢弃（不透传任意 body 给 DS Bot）。 */
+// 群聊的 room-progress / group-rows / group-search / group-relay-replies 用于多 Bot 协作视图。
 export const DS_BOT_PAYLOAD_FIELDS: Readonly<Record<string, readonly string[]>> = {
   hello: [],
   state: [],
@@ -25,6 +27,11 @@ export const DS_BOT_PAYLOAD_FIELDS: Readonly<Record<string, readonly string[]>> 
   'room-chat': ['roomId', 'cursor', 'after', 'steps'],
   notices: ['boot', 'since'],
   avatar: ['botId', 'roomId'],
+  'room-progress': ['roomId'],
+  'group-rows': ['roomId', 'from', 'to', 'anchor'],
+  'group-search': ['roomId', 'query', 'before', 'offset'],
+  'group-relay-replies': ['sessionId', 'preview'],
+  models: [],
 }
 
 const MAX_PAYLOAD_BYTES = 16 * 1024
@@ -74,8 +81,13 @@ export function normalizeDsBotCall(endpoint: string, rawPayload: unknown): DsBot
       payload[field] = value
       continue
     }
-    if (field === 'since') {
-      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return invalid('since must be a non-negative integer')
+    if (field === 'since' || field === 'from' || field === 'to' || field === 'before' || field === 'offset') {
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return invalid(`${field} must be a non-negative integer`)
+      payload[field] = value
+      continue
+    }
+    if (field === 'preview') {
+      if (typeof value !== 'boolean') return invalid('preview must be a boolean')
       payload[field] = value
       continue
     }
@@ -574,7 +586,7 @@ export function filterDsBotFeedEvent(event: string, data: unknown, visibility: D
       : undefined
   }
   if (event === 'message' || event === 'stream' || event === 'send-confirmed') {
-    if (!isRecord(data) || !isOwnedRecord(data, visibility)) return undefined
+    if (!isRecord(data) || !hasOwnershipRefs(data) || !isOwnedRecord(data, visibility)) return undefined
     return cleanValue(data, visibility)
   }
   return undefined

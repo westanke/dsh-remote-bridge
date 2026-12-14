@@ -802,6 +802,12 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export function filterDsBotLive` | `src/host/ds-bot-filter.ts` | function |
 | `export function filterDsBotNotices` | `src/host/ds-bot-filter.ts` | function |
 | `export function filterDsBotFeedEvent` | `src/host/ds-bot-filter.ts` | function |
+| `export async function buildDsBotVisibility` | `src/host/ds-bot-access.ts` | function |
+| `export function authorizeDsBotWrite` | `src/host/ds-bot-access.ts` | function |
+| `export const DS_BOT_WRITE_ENDPOINTS` | `src/host/ds-bot-write.ts` | const |
+| `export const DS_BOT_WRITE_ALL_ROOTS_ENDPOINTS` | `src/host/ds-bot-write.ts` | const |
+| `export type DsBotWriteNormalization` | `src/host/ds-bot-write.ts` | type |
+| `export function normalizeDsBotWrite` | `src/host/ds-bot-write.ts` | function |
 | `export function createHostRemoteServices` | `src/host/ws-host-services.ts` | function |
 | `export interface HostRemoteHandle` | `src/host/ws-host-services.ts` | interface |
 | `sessionProjections` | `src/host/chat/sessions.ts` | method（读会话投影基线，agent-team/subagents 用） |
