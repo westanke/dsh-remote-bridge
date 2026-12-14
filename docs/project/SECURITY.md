@@ -51,6 +51,13 @@
   ⑤ 写后 state-like 响应按写后可见性重裁；上游 `bot/stale` 映射 `ds-bot/conflict`，超时/断开映射
   `ds-bot/outcome-unknown`（不可自动换 callId 重试）；⑥ `send` 只接受纯文本字段，上游 `requestId` 强制等于 `callId`（复用去重）。
   回归钉子：`tests/ws-ds-bot-write.spec.ts`（与本能力位同批新增）。
+- **DS Bot 内部会话不进入普通会话面（2026-12-15 起，issue IL2S3S）**：
+  `src/host/ds-bot-sessions.ts` 从 DS Bot raw `state` 聚合 Bot / 群聊 / 成员的 sessionId，且只在桥自己
+  调用 `dsBot/call state` 时更新；`DshChatAdapter` 的 `listSessions`、`isSessionAuthorized` 与事件授权共用
+  同一隐藏集合，因此内部会话不会出现在普通 `sessions` 列表、不会触发普通 `chat.*` 推送，也不会补推为普通
+  HITL 卡片（DS Bot 自己的 `state.work` / 写端点才暴露它们）。**可证伪断言**：① 隐藏集合内的
+  `listSessions` 结果不包含该会话；② 同一会话 `isSessionAuthorized` 返回 false；③ DS Bot 探测失败/
+  卸载时索引清空，普通会话恢复可见。回归钉子：`tests/ds-bot-sessions.spec.ts`。
 - **定时任务帧的授权边界（2026-11-28 起）**：`/ws/mobile` 的十种 `schedule-*` 帧按读写分档 ——
   `schedule-catalog`/`schedule-list`/`schedule-history`/`schedule-view` 要 `chat.read`，
   `schedule-create`/`schedule-edit`/`schedule-update`/`schedule-delete`/`schedule-run`/`schedule-delete-inactive`

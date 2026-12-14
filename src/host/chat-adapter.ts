@@ -77,6 +77,11 @@ export class DshChatAdapter {
      * 测试实例则完全可以缺席 —— 缺席就退回「读字节」那条老路，语义不变。
      */
     readonly handoffImagePath?: HandoffImagePath,
+    /**
+     * DS Bot 内部会话 id 集合（`index.ts` 注入）。普通会话面、事件授权与 HITL
+     * 补推都用它排除 DS Bot 自己的 Bot / 群聊 / 成员会话；缺席时等价于空集合。
+     */
+    readonly hiddenSessionIds?: () => Promise<ReadonlySet<string>>,
   ) {}
 }
 

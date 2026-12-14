@@ -109,8 +109,10 @@ export const sessionsMethods = {
       for (const workspace of workspaces) workspaceIndex.set(`${workspace.rootId}\u0000${workspace.path}`, workspace)
       const archivedSessionIds = new Set(workspaceValue.archivedSessionIds)
       const roots = this.authorizedRoots(principal)
+      const hidden = (await this.hiddenSessionIds?.()) ?? new Set<string>()
       const visible: ChatSessionView[] = []
       for (const session of value.items) {
+        if (hidden.has(session.sessionId)) continue
         // 默认只列未归档；`archived: true` 时**反过来**只列归档的那批。
         if (archivedSessionIds.has(session.sessionId) !== (options.archived === true)) continue
         // 先把绝对 cwd 收进局部变量：下面那句 `continue` 并不能让 TS 窄化 `session.cwd`，

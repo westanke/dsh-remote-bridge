@@ -20,6 +20,7 @@
 import type { Principal } from '../shared/contracts.ts'
 import { ApiError } from './errors.ts'
 import type { HostRemoteHandle } from './ws-host-services.ts'
+import type { DsBotSessionIndex } from './ds-bot-sessions.ts'
 import type { ClientFrame, SendFrame } from './ws-protocol.ts'
 import type { KernelIdempotencyStore } from './bridge/kernel-call.ts'
 import {
@@ -92,6 +93,7 @@ export class DsBotHandler {
     private readonly sendFrameFor: (key: unknown) => SendFrame,
     private readonly isSessionAuthorized: (principal: Principal, sessionId: string) => Promise<boolean>,
     private readonly idempotency?: KernelIdempotencyStore,
+    private readonly sessions?: DsBotSessionIndex,
   ) {}
 
   setRemote(remote: HostRemoteHandle | undefined): void {
@@ -153,11 +155,13 @@ export class DsBotHandler {
       } else if (endpoint === 'state') {
         const raw = await this.callRemote(principal, 'state', payload)
         if (!isRecord(raw)) throw new ApiError(502, INVALID_RESPONSE, 'DS Bot returned an invalid state.')
+        this.sessions?.record(raw)
         const visibility = await this.visibilityFor(principal, raw)
         value = filterDsBotState(raw, visibility)
       } else {
         const rawState = await this.callRemote(principal, 'state', { avatars: 'ref' })
         if (!isRecord(rawState)) throw new ApiError(502, INVALID_RESPONSE, 'DS Bot returned an invalid state.')
+        this.sessions?.record(rawState)
         const visibility = await this.visibilityFor(principal, rawState)
         if (endpoint === 'chat') {
           const botId = payload.botId
@@ -358,6 +362,7 @@ export class DsBotHandler {
   private async fetchState(principal: Principal, signal: AbortSignal): Promise<Record<string, unknown>> {
     const raw = await this.callRemote(principal, 'state', { avatars: 'ref' }, signal)
     if (!isRecord(raw)) throw new ApiError(502, INVALID_RESPONSE, 'DS Bot returned an invalid state.')
+    this.sessions?.record(raw)
     return raw
   }
 
@@ -447,6 +452,7 @@ export class DsBotProbe {
   constructor(
     private readonly getRemote: () => HostRemoteHandle | undefined,
     private readonly intervalMs = 15_000,
+    private readonly onAvailability?: (available: boolean) => void,
   ) {}
 
   get available(): boolean {
@@ -470,8 +476,18 @@ export class DsBotProbe {
           && result.ok === true
           && isRecord(result.value)
           && (result.value.api === 1 || result.value.apiMin === 1)
+        try {
+          this.onAvailability?.(this.availableValue)
+        } catch {
+          // 回调失败不改变探测结论。
+        }
       } catch {
         this.availableValue = false
+        try {
+          this.onAvailability?.(false)
+        } catch {
+          // 同上。
+        }
       } finally {
         clearTimeout(timer)
         if (this.inflight?.abort === abort) this.inflight = undefined

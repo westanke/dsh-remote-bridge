@@ -603,4 +603,5 @@ export interface ChatAdapterInternals
   readonly sessionRootLookups: Map<string, Promise<string | undefined>>
   readonly pendingApprovals: Map<string, PendingApprovalRecord>
   readonly handoffImagePath?: HandoffImagePath
+  readonly hiddenSessionIds?: () => Promise<ReadonlySet<string>>
 }

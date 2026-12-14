@@ -789,6 +789,7 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export class SessionReadHandler` | `src/host/ws-session-read.ts` | class |
 | `export class DsBotHandler` | `src/host/ws-ds-bot.ts` | class |
 | `export class DsBotProbe` | `src/host/ws-ds-bot.ts` | class |
+| `export class DsBotSessionIndex` | `src/host/ds-bot-sessions.ts` | class |
 | `export interface DsBotVisibility` | `src/host/ds-bot-filter.ts` | interface |
 | `export const DS_BOT_READ_ENDPOINTS` | `src/host/ds-bot-filter.ts` | const |
 | `export const DS_BOT_PAYLOAD_FIELDS` | `src/host/ds-bot-filter.ts` | const |

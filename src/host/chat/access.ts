@@ -41,6 +41,11 @@ export const accessMethods = {
     // 2. 未命中再看 `sessionRootId` 缓存（进程级，按会话 id）；
     // 3. 两者都未命中才打内核（`sessionRootId` 内部有 promise 去重，不会并发风暴）。
     const key = `${principalKey(principal)}\u0000${sessionId}`
+    const hidden = await this.hiddenSessionIds?.()
+    if (hidden?.has(sessionId) === true) {
+      this.rememberVisibility(key, false)
+      return false
+    }
     const cached = this.sessionVisibility.get(key)
     const now = Date.now()
     if (cached !== undefined && now - cached.visibleAt < SESSION_VISIBILITY_TTL_MS) return cached.visible

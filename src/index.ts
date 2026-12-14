@@ -50,6 +50,7 @@ import {
 import { DshSettingsAdapter } from './host/settings-adapter.ts'
 import { createHostRemoteServices } from './host/ws-host-services.ts'
 import { DsBotProbe } from './host/ws-ds-bot.ts'
+import { DsBotSessionIndex } from './host/ds-bot-sessions.ts'
 import { PLUGIN_VERSION } from './shared/version.ts'
 
 /**
@@ -262,7 +263,12 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   const hostRemote = createHostRemoteServices(reflect)
   // DS Bot 只读面（issue IL2S3S）：DS Bot 可能晚于桥 apply 才注册 `dsBot` Remote，
   // 周期重探 hello 决定能力位发不发（同 kernelCatalog 的教训，不把空读钉成事实）。
-  const dsBotProbe = new DsBotProbe(() => hostRemote.services)
+  const dsBotSessions = new DsBotSessionIndex(() => hostRemote.services)
+  const dsBotProbe = new DsBotProbe(
+    () => hostRemote.services,
+    15_000,
+    available => dsBotSessions.applyAvailability(available),
+  )
   const stopDsBotProbe = dsBotProbe.start()
   // 内核端点目录（issue #26 阶段 2）：登记表读得到什么就抄什么，**只读**。
   //
@@ -304,7 +310,11 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   // 同一份（`resolveHandoffImageFile` 只解析、不读字节）。位置不外发 —— 它只挂在适配器
   // 内部，`api.sessions` 那个通用调用面上没有它。
   const chat = new DshChatAdapter(apiProxy, database, { agents: ctx.agents, commands: ctx.commands }, (sessionId, name) =>
-    resolveHandoffImageFile(ctx, handoffRootsOf(), imageHandoffDir, readHandoffSubdir(database), sessionId, name))
+    resolveHandoffImageFile(ctx, handoffRootsOf(), imageHandoffDir, readHandoffSubdir(database), sessionId, name),
+    async () => {
+      await dsBotSessions.ensureFresh()
+      return dsBotSessions.snapshot()
+    })
   const settings = new DshSettingsAdapter(apiProxy, {
     writeNamespaces: config.settingsWriteNamespaces ?? [],
     allowPrivateProviderHosts: config.allowPrivateProviderHosts ?? [],
@@ -449,6 +459,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     // 「静默少一个功能」。过滤规则与理由见 `capabilities.ts` 的
     // `CAPABILITY_REQUIREMENTS`。
     capabilities,
+    dsBotSessions,
     // 单帧上限从配置一路传下来：`ws` 的 `maxPayload` 只在构造期能设。
     // 超限由 server.ts 接管：`/ws/mobile` 先补 `FRAME_TOO_LARGE` error 帧再 close(1009)，
     // 两条通道的 close reason 都带码与生效上限。校验在上面 apply 入口。

@@ -14,6 +14,9 @@
   `send` 上游 `requestId = callId`；写超时/断连映射 `ds-bot/outcome-unknown`，不自动重试。
 - **只读面补全**：`ds-bot-call` 读端点增加 `room-progress` / `group-rows` / `group-search` /
   `group-relay-replies` / `models`，并校验 room/session 归属；可见性构造改为 `ds-bot-access.ts` 共用。
+- **隐藏 DS Bot 内部会话**：新增 `ds-bot-sessions.ts` 从 raw `state` 聚合 DS Bot 自己的 Bot / 群聊 /
+  成员会话 id，普通 `sessions` 列表、事件推送与 HITL（审批/提问）补推统一跳过这些会话，避免内部会话
+  出现在普通会话面并与 DS Bot 团队卡片重复；DS Bot 卸载时清空索引。
 - **同步**：`docs/api/asyncapi.yaml`（两个 enum）、`API.md` 能力位/帧表/错误码分组、`STRUCTURE.md`、
   `INTERFACES.md`、`SECURITY.md`、`CAPABILITY-CLIENT-MATRIX.md`、`tests/capabilities.spec.ts` EVIDENCE 表。
 

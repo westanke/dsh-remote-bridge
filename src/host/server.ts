@@ -14,6 +14,7 @@ import type { WorkspaceDatabase } from './database.ts'
 import { ApiError } from './errors.ts'
 import type { WorkspaceEventBus } from './event-bus.ts'
 import { MobileGatewayWsHandler } from './ws-handler.ts'
+import type { DsBotSessionIndex } from './ds-bot-sessions.ts'
 import { makeServerFrame, pickMobileSubprotocol, WS_PATH, WS_PERMESSAGE_DEFLATE } from './ws-protocol.ts'
 import { candidateUrlsFor, type CandidateScope } from './config-text.ts'
 import { defaultRemoteHost, listenOptionsFor, loopbackFor, normalizeListenerPort, resolveListenerHost } from './listener-config.ts'
@@ -60,6 +61,8 @@ interface RemoteApiServerOptions {
    * 同一进程里可能有多个实例（测试、重绑），用实例参数才不会被互相污染。
    */
   capabilities?: CapabilityFlags
+  /** DS Bot 内部会话索引：交给 /ws/mobile 网关隐藏普通会话面里的 DS Bot 会话。 */
+  dsBotSessions?: DsBotSessionIndex
   /**
    * 运行时能力位（见 `setCapabilityResolver`）。每次 `connection.ready` 现算并覆盖
    * `capabilities` 里的同名键 —— 静态快照答不准的位放这里。
@@ -273,6 +276,7 @@ export class RemoteApiServer implements RemoteControl {
         // 否则 SpeechHandler 自带 64 MiB 默认值得出 4 MiB 限额，而底层 1 MiB
         // 就 `close(1009)` —— 两个数字互相不知情（issue #10）。
         maxPayloadBytes: this.maxPayloadBytes,
+        ...(options.dsBotSessions === undefined ? {} : { dsBotSessions: options.dsBotSessions }),
       },
     )
     // 隧道专用监听端口（issue #26 阶段 0.2）：只放行数据面（`/ws/mobile` + `/api/v1/**`），

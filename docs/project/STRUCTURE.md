@@ -423,6 +423,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/ds-bot-filter.ts` | file | DS Bot 桥接只读白名单与裁剪（issue IL2S3S，能力位 ds-bot-v1）：读端点/参数白名单（含群聊协作视图 room-progress/group-rows/group-search/group-relay-replies/models）、16KB 载荷上限、按会话归属裁剪 state/live/notices/feed 事件（去敏感键、不可见实体丢弃） |
 | `src/host/ds-bot-access.ts` | file | DS Bot 可见性构造与写前归属校验（issue IL2S3S）：按 state 的 bots/rooms/agents 会话归属调用 chat.isSessionAuthorized 构造 DsBotVisibility；authorizeDsBotWrite 逐端点校验目标实体（群聊/Bot/卡片/审批/暂停工作/agent/目标），隐藏目标统一 not-found |
 | `src/host/ds-bot-write.ts` | file | DS Bot 写端点白名单与参数校验（issue IL2S3S，能力位 ds-bot-write-v1）：严格字段白名单（未知字段拒绝）、64KB 载荷上限、send/answer-question/approval-answer/room/bot/目标/任务等团队协作写端点；全路径管理端点集合 |
+| `src/host/ds-bot-sessions.ts` | file | DS Bot 内部会话索引（issue IL2S3S）：从 raw state 聚合 bots/rooms/agents 的 sessionId（含 segments/parts/memberSessions），供普通会话列表、事件授权与 HITL 补推隐藏 DS Bot 内部会话；TTL 单飞刷新、失败保留旧索引、不可用时清空 |
 | `src/host/ws-ds-bot.ts` | file | 移动端网关 WS DS Bot 读写访问面（ds-bot-v1 / ds-bot-write-v1，issue IL2S3S）：ds-bot-call/feed-subscribe/feed-unsubscribe 与 ds-bot-write 帧经内核 dsBot/call 与 dsBot/feed 转发，按 chat.read/chat.write + 会话授权裁剪；写操作按 callId 24h 幂等（并发去重、写后刷新 state），DsBotProbe 每 15s 探 hello 决定能力位 |
 | `src/host/ws-settings.ts` | file | 移动端网关 WS 全局设置域（default-model 全局目录/providers/permission-options，/ws/mobile） |
 | `src/host/ws-team.ts` | file | 移动端网关 WS 智能体团队/子会话域（agent-team/subagents 只读投影 + subagent-history 子会话历史，/ws/mobile） |

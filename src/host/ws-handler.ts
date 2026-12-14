@@ -74,6 +74,7 @@ import type { KernelEndpointCatalog } from './bridge/kernel-endpoints.ts'
 import { SpeechHandler } from './ws-speech.ts'
 import { SessionReadHandler } from './ws-session-read.ts'
 import { DsBotHandler } from './ws-ds-bot.ts'
+import type { DsBotSessionIndex } from './ds-bot-sessions.ts'
 import { MobileBasicFrames, type MobileDeviceView } from './ws-basic.ts'
 import type { PhoneRequestSources } from './phone-request-sources.ts'
 import { MobileConnectionPolicy } from './ws-connection-policy.ts'
@@ -111,6 +112,8 @@ export interface MobileGatewayOptions {
    * 语音的 audioLimit 按它算，保证应用层限额与底层 close(1009) 一致（issue #10）。
    */
   maxPayloadBytes?: number
+  /** DS Bot 内部会话索引：普通会话面隐藏这些会话（由 index.ts 注入）。 */
+  dsBotSessions?: DsBotSessionIndex
 }
 
 interface MobileSocketState {
@@ -504,6 +507,7 @@ export class MobileGatewayWsHandler {
         read: (deviceId, key) => this.database.readIdempotent(deviceId, key),
         save: (deviceId, key, status, body) => this.database.saveIdempotent(deviceId, key, status, body),
       },
+      options.dsBotSessions,
     )
     // 连接策略持的是 sockets 的**引用**：心跳要遍历同一张表，stop() 清空后它自然看到 0 条。
     this.connectionPolicy = new MobileConnectionPolicy(this.maxConnections, this.heartbeatIntervalMs, this.sockets)
