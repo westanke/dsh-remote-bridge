@@ -787,6 +787,21 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export class ScheduleHandler` | `src/host/ws-schedule.ts` | class |
 | `export class SpeechHandler` | `src/host/ws-speech.ts` | class |
 | `export class SessionReadHandler` | `src/host/ws-session-read.ts` | class |
+| `export class DsBotHandler` | `src/host/ws-ds-bot.ts` | class |
+| `export class DsBotProbe` | `src/host/ws-ds-bot.ts` | class |
+| `export interface DsBotVisibility` | `src/host/ds-bot-filter.ts` | interface |
+| `export const DS_BOT_READ_ENDPOINTS` | `src/host/ds-bot-filter.ts` | const |
+| `export const DS_BOT_PAYLOAD_FIELDS` | `src/host/ds-bot-filter.ts` | const |
+| `export type DsBotCallNormalization` | `src/host/ds-bot-filter.ts` | type |
+| `export function isRecord` | `src/host/ds-bot-filter.ts` | function |
+| `export function idOf` | `src/host/ds-bot-filter.ts` | function |
+| `export function stringsOf` | `src/host/ds-bot-filter.ts` | function |
+| `export function normalizeDsBotCall` | `src/host/ds-bot-filter.ts` | function |
+| `export function sanitizeDsBotValue` | `src/host/ds-bot-filter.ts` | function |
+| `export function filterDsBotState` | `src/host/ds-bot-filter.ts` | function |
+| `export function filterDsBotLive` | `src/host/ds-bot-filter.ts` | function |
+| `export function filterDsBotNotices` | `src/host/ds-bot-filter.ts` | function |
+| `export function filterDsBotFeedEvent` | `src/host/ds-bot-filter.ts` | function |
 | `export function createHostRemoteServices` | `src/host/ws-host-services.ts` | function |
 | `export interface HostRemoteHandle` | `src/host/ws-host-services.ts` | interface |
 | `sessionProjections` | `src/host/chat/sessions.ts` | method（读会话投影基线，agent-team/subagents 用） |

@@ -1,6 +1,22 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 2026-12-14 · DS Bot 只读访问面（能力位 `ds-bot-v1`，issue IL2S3S）
+
+- **新增移动端帧**：客户端 `ds-bot-call`（`endpoint` + 可选 `payload`）、`ds-bot-feed-subscribe`、
+  `ds-bot-feed-unsubscribe`；服务端 `ds-bot-result`、`ds-bot-unavailable`、`ds-bot-forbidden`
+  以及主动推送 `ds-bot-feed` / `ds-bot-feed-end`（后两者在 `REQUEST_ID_ECHO_EXCLUDED_KINDS` 中）。
+- **只读白名单**：端点 `hello` / `state` / `chat` / `room-chat` / `notices` / `avatar`，
+  参数白名单与 16KB 载荷上限在 `src/host/ds-bot-filter.ts`；写操作不在本层。
+- **权限与可见性**：全部帧要 `chat.read`；内核远程调用走 owner 身份、不做设备过滤，
+  桥按 `state` 中 `bots` / `rooms` / `agents` 的会话归属用 `chat.isSessionAuthorized`
+  构造可见性并过滤所有返回数据与 feed 事件；不可见实体与不存在统一回 `ds-bot/not-found`，
+  未知 feed 事件丢弃；敏感键脱敏。
+- **能力位探测**：`DsBotProbe` 每 15s 调 `dsBot/call hello`，成功且 `api` / `apiMin` 可判定为 1
+  才发 `ds-bot-v1`（`src/index.ts` 已接线）；缺席时不发位并回 `ds-bot-unavailable`。
+- **同步**：`docs/api/asyncapi.yaml`（两个 enum）、`API.md` 能力位/帧表、`STRUCTURE.md`、
+  `INTERFACES.md`、`SECURITY.md`、`tests/capabilities.spec.ts` 的 EVIDENCE 表。
+
 ## 2026-12-14 · 隧道开启后整张会合卡片可操作；双隧道地址有序上报；cloudflared 默认国内镜像
 
 - **会合服务卡片豁免判据 0**：`TUNNEL_MODE_EXEMPT_PATHS` 补齐 `/manage/rendezvous/oauth-app`、

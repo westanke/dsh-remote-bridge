@@ -300,6 +300,12 @@ export type ClientFrameType =
   | 'session-read-subscribe'
   | 'session-read-unsubscribe'
   | 'session-read-mark'
+  // —— DS Bot 只读访问面（能力位 ds-bot-v1，issue IL2S3S，2026-12-14）——
+  // call 是请求/应答（ds-bot-result 等）；feed-subscribe 后服务端推 ds-bot-feed，
+  // 流结束或退订时推 ds-bot-feed-end。写操作不在这层。
+  | 'ds-bot-call'
+  | 'ds-bot-feed-subscribe'
+  | 'ds-bot-feed-unsubscribe'
 
 /** 服务端 → 客户端的 `kind` 取值。 */
 /**
@@ -349,6 +355,7 @@ export const CLIENT_FRAME_TYPES: readonly ClientFrameType[] = [
   'job-list', 'job-output',
   'job-kill',
   'session-read-subscribe', 'session-read-unsubscribe', 'session-read-mark',
+  'ds-bot-call', 'ds-bot-feed-subscribe', 'ds-bot-feed-unsubscribe',
 ]
 
 /**
@@ -444,6 +451,15 @@ export type ServerFrameKind =
   | 'session-read'
   | 'session-read-marked'
   | 'session-read-end'
+  // DS Bot 只读访问面（ds-bot-v1，issue IL2S3S）：
+  // - `ds-bot-result`：call 的成功应答 `{ok:true, endpoint, value}`；
+  // - `ds-bot-unavailable` / `ds-bot-forbidden`：结构化失败（能力缺席 / 越权）；
+  // - `ds-bot-feed`：流式事件 `{event, data}`；`ds-bot-feed-end`：流结束原因。
+  | 'ds-bot-result'
+  | 'ds-bot-unavailable'
+  | 'ds-bot-forbidden'
+  | 'ds-bot-feed'
+  | 'ds-bot-feed-end'
   // issue #26 阶段 7：插件帧的应答也同名 —— 请求与应答共用词表，客户端按 kind 找回调。
   | 'plugin-catalog'
   | 'plugin-detail'
@@ -1144,6 +1160,9 @@ const REQUEST_ID_ECHO_EXCLUDED: readonly ServerFrameKind[] = [
   // 回显到推送帧上（客户端会误当成未决请求的结果）。
   'session-read',
   'session-read-end',
+  // DS Bot 推送流（ds-bot-v1）：feed 事件与结束帧是主动推送，不回答任何一次请求。
+  'ds-bot-feed',
+  'ds-bot-feed-end',
 ]
 
 /**

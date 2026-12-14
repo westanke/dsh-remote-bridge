@@ -1115,6 +1115,14 @@ assistant 消息，只有最后那条含正文。桥此前只送了 `role`，客
 | `speech-input-v1` | 八个语音帧（`speech-catalog` … `speech-cancel`） | 与 `speech-transcription-v1`（REST 对等面）并存：**位照发**，内核没装语音包时 `speech-catalog` 回 `available:false` |
 | `image-binary-v1` | `image-upload-open` / `image-upload-finish` / `image-upload-cancel` / `image-download-open` / `image-download-read`（请求侧）+ `image-upload-opened` / `image-upload-chunk-accepted` / `image-upload-completed` / `image-upload-cancelled` / `image-download-opened` / `image-download-chunk`（应答侧） | **固定发位** —— 帧本身不需要内核能力；宿主不支持流式图片上传时 `image-upload-completed` 回 `fallback:'inline-base64'` |
 
+**2026-12-14 新增的位**（DS Bot 只读访问面，issue `IL2S3S`）：
+
+| 能力位 | 契约依据（AsyncAPI 帧） | 运行时降级 |
+| --- | --- | --- |
+| `ds-bot-v1` | `ds-bot-call` / `ds-bot-feed-subscribe` / `ds-bot-feed-unsubscribe`（请求侧）+ `ds-bot-result` / `ds-bot-unavailable` / `ds-bot-forbidden` / `ds-bot-feed` / `ds-bot-feed-end`（应答与推送侧） | 依赖内核 `dsBot` Remote（ds-bot 0.4.x 提供 `dsBot/call` / `dsBot/feed`）；`DsBotProbe` 每 15s 调一次 `dsBot/call hello`，成功且 `api`/`apiMin` 可判定为 1 才**发位**。缺席时不发位：`ds-bot-call` 回 `ds-bot-unavailable`，`ds-bot-feed-subscribe` 回 `ds-bot-feed-end {reason:'unavailable'}` |
+
+职责边界：本层**只读**，端点白名单为 `hello` / `state` / `chat` / `room-chat` / `notices` / `avatar`，写操作不在本层。全部帧需要 `chat.read`（缺了回 `ds-bot-forbidden` 或 `ds-bot-feed-end {reason:'forbidden'}`）。远程调用按 owner 身份发出（内核不做设备过滤），桥按 `state` 中 `bots` / `rooms` / `agents` 的会话归属用 `chat.isSessionAuthorized` 构造可见性，再过滤所有返回数据与推送；不可见实体与不存在统一回 `ds-bot/not-found`。过滤细节：`work.paused` 无 `botId` 字段，按 `to` / `from` / `roomId` 两端归属过滤；`capabilities` 是全局能力库，按 `createdBy` 过滤并只保留展示元数据（剥离 `env`/`headers`/`args`/`url`/`content`/`items`）；`notices` 只保留带归属且可见的条目，入参游标为 `since`（非负整数），应答保留 `boot`/`seq`/`reset`；未知 feed 事件直接丢弃。调用超时 30s，`hello` 探测超时 5s（`DsBotProbe.stop()` 会中止在飞探测）。参数白名单与 16KB 载荷上限在 `src/host/ds-bot-filter.ts`。
+
 **2026-11-28 新增的位**（会话置顶；只有帧，没有 REST —— 新能力只进 `/ws/mobile`）：
 
 | 能力位 | 契约依据（AsyncAPI 帧） | 运行时降级 |
@@ -1337,7 +1345,7 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 
 - 实现只有一处：`MobileGatewayWsHandler.sendFrame` 在 `encodeFrame` 前调 `withRequestIdEcho(frame, this.frameRequestId.getStore())`。各域处理器不必各自复制（少数仍复制，集中注入**不覆盖** `data` 里已有的值）。
 - id 走 `AsyncLocalStorage`，不是实例字段：帧分发是并发的（`webSocket.on('message')` 里 `void this.handleMessage(...)` 不 await），共享槽位会串号。
-- 不回显的是一次「推送/流式」帧，集合声明在代码里：`REQUEST_ID_ECHO_EXCLUDED_KINDS`（`src/host/ws-protocol.ts`）——`hello` / `paired` / `pong` / `subscribed` / `event` / `approval-resolved` / `speech-state` / `speech-transcript` / `speech-preparing` / `connection-resync-required` / `file-download-chunk` / `file-upload-chunk-accepted` / `kernel-call-result` / `kernel-endpoints`。该表的字面量数组声明为 `readonly ServerFrameKind[]`，写进一个非帧 kind 会编译失败。**新增推送 kind 必须同步该集合**，否则它会带上当时在途请求的 id。其中 `kernel-call-result` 明明是应答却也在表里：它自带客户端铸的 `callId` 做关联，再注入 `requestId` 会出现两条互相矛盾的配对通道；`kernel-endpoints` 则是鉴权通过后主动推送的一次目录快照。
+- 不回显的是一次「推送/流式」帧，集合声明在代码里：`REQUEST_ID_ECHO_EXCLUDED_KINDS`（`src/host/ws-protocol.ts`）——`hello` / `paired` / `pong` / `subscribed` / `event` / `approval-resolved` / `speech-state` / `speech-transcript` / `speech-preparing` / `connection-resync-required` / `file-download-chunk` / `file-upload-chunk-accepted` / `kernel-call-result` / `kernel-endpoints` / `ds-bot-feed` / `ds-bot-feed-end`。该表的字面量数组声明为 `readonly ServerFrameKind[]`，写进一个非帧 kind 会编译失败。**新增推送 kind 必须同步该集合**，否则它会带上当时在途请求的 id。其中 `kernel-call-result` 明明是应答却也在表里：它自带客户端铸的 `callId` 做关联，再注入 `requestId` 会出现两条互相矛盾的配对通道；`kernel-endpoints` 则是鉴权通过后主动推送的一次目录快照。
 - 请求没带 `requestId`（或带 `""`）⇒ 应答帧里**完全没有** `requestId` 键（不是 `null`、不是 `""`）。
 - `data` 不是普通对象（缺省 / `null` / 数组）时不注入。
 - `file-resolve`、`file-download-open`、`file-upload-open` 的 `requestId` 是**必填**，缺它回 `error code:'bad-request'`。
@@ -1369,6 +1377,9 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | `session-read-subscribe` | 订阅会话已读/未读记录（能力位 `session-read-v1`，issue IL2FG6，2026-12-13） | 无参数（`requestId?`）；幂等，再次订阅会 abort 旧流。要 `chat.read`。服务端回一条 `session-read`（`{type:'baseline',items:SessionReadState[]}`），之后每条变更一条 `session-read`（`{type:'changed',state}`）；流结束回 `session-read-end`。**记录形状原样透传内核**：`SessionReadState = {sessionId,completedTurn,failed,readTurn,manualUnread}`，存宿主内存、重启即丢。**每条记录都按设备授权根过滤**（`principal.rootIds`）：baseline 逐条判可见、全部不可见回 `items:[]`，changed 不可见整帧丢弃 —— 内核的 `follow` 走 owner 身份、不做设备过滤 |
 | `session-read-unsubscribe` | 退订会话已读流 | 无参数；静默生效（不回应答帧） |
 | `session-read-mark` | 改一条记录的读位 | `sessionId`（≤2048）,`mark` = `{type:'unread'}` \| `{type:'read'\|'acknowledge',throughTurn:<非负整数>}`；要 `chat.write`。成功回 `session-read-marked`（`{sessionId,mark}`）；入参不合法回 `INVALID_PARAMS`，缺服务回 `session-read/unavailable`，会话不在授权根内回 `SESSION_FORBIDDEN` |
+| `ds-bot-call` | DS Bot 只读端点调用（能力位 `ds-bot-v1`，issue IL2S3S，2026-12-14） | `endpoint`（白名单：`hello` / `state` / `chat` / `room-chat` / `notices` / `avatar`）,`payload?`（按端点字段白名单，载荷 ≤16KB；`notices` 游标字段为 `since`）。要 `chat.read`。远程调用走 owner 身份（内核不做设备过滤），桥按 `state` 中 `bots` / `rooms` / `agents` 的会话归属用 `chat.isSessionAuthorized` 构造可见性并过滤所有返回数据（含 `work.paused` 两端归属、`capabilities` 按 `createdBy` 裁剪、`mainBotId(s)` 仅留可见 Bot、`notices` 丢弃无归属条目并保留 `boot`/`seq`/`reset`）；不可见实体与不存在统一回 `ds-bot/not-found`；未知 feed 事件丢弃。调用超时 30s。成功回 `ds-bot-result`（`{ok:true, endpoint, value}`）；缺 `chat.read` 回 `ds-bot-forbidden`，缺服务回 `ds-bot-unavailable`，其余错误走 `ds-bot/*` 错误码的 `error` 帧 |
+| `ds-bot-feed-subscribe` | 订阅 DS Bot 实时推送流（能力位 `ds-bot-v1`，issue IL2S3S） | 无参数；要 `chat.read`。内核 `dsBot/feed` 事件经桥按可见性过滤后作为 `ds-bot-feed`（`{event, data}`）推送；流结束或订阅失败回 `ds-bot-feed-end`（`{reason, code?, message?}`）；缺 scope 回 `reason:'forbidden'`，缺服务回 `reason:'unavailable'` |
+| `ds-bot-feed-unsubscribe` | 退订 DS Bot 推送流（同上能力位） | 无参数；结束当前流并回 `ds-bot-feed-end {reason:'unsubscribed'}`（不回应答帧） |
 | `device-tools-register` | 手机登记能力模块（能力位 `device-tools-v1`，2026-12-03） | `version`(1),`requestId`（≤128）,`capabilityRevision`（≥1 的单调计数）,`platform?`('ios'\|'android'),`modules[]`（≤7 项，`{id,enabled,available,tools?}`；**不写 `tools` 表示该模块用旧版工具集**，写了则与服务端工具目录取交集，手机不能自造能力）,`permissionChanges?`（7 模块的布尔补丁；给未同时 enabled+available 的模块授权会被拒 `permission_save_failed`）。应答 `device-tools-registered` 带新的 `connectionLeaseId` 与生效权限 |
 | `device-tools-status` | 问本连接是否已登记 | `version`(1),`requestId`；应答 `device-tools-status` 带 `status` = `registered`\|`not-registered`，只有**登记 owner 连接**看得到模块与权限 |
 | `device-tool-result` | 回设备工具调用结果 | `version`(1),`invocationId`,`connectionLeaseId`,`status`='success'\|'error',`result?`,`error?`（`error.code` 须匹配 `^[a-z_]{1,64}$`）；租约不符（`stale_lease`）或超 128 KiB（`result_too_large`）会被拒 |
@@ -1495,6 +1506,11 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | `session-read` | 会话已读流推送（能力位 `session-read-v1`）：`baseline` 带 `items[]`，`changed` 带 `state`。**推送帧，不带 `requestId`** |
 | `session-read-marked` | `session-read-mark` 的应答：`{sessionId,mark}`，客户端据此替换本地值 |
 | `session-read-end` | 该条已读流结束：`reason` = `closed`（上游关了，重订阅即可）\| `unavailable`（内核没这服务，附 `message`）\| `invalid-response`（上游形状不合规）\| `failed`（附 `code`/`message`，文案不透宿主路径）。收到后应停推并在下次进前台时重订阅 |
+| `ds-bot-result` | `ds-bot-call` 成功应答（能力位 `ds-bot-v1`）：`{ok:true, endpoint, value}`，`value` 已按会话可见性裁剪/脱敏；参数、端点与内核错误走 `error` 帧（`ds-bot/*` 错误码：`ds-bot/unsupported` / `ds-bot/invalid-params` / `ds-bot/payload-too-large` / `ds-bot/not-found` / `ds-bot/refused` / `ds-bot/unavailable` / `ds-bot/failed` / `ds-bot/invalid-response` / `ds-bot/too-large`） |
+| `ds-bot-unavailable` | 内核没有可用 ds-bot Remote 时的 `ds-bot-call` 应答：`{code, message}` |
+| `ds-bot-forbidden` | 缺 `chat.read` 时的 `ds-bot-call` 应答：`{code, message}` |
+| `ds-bot-feed` | **主动推送**（不带 `requestId`）：`{event, data}`；事件与数据按会话可见性过滤，未知/不可见事件丢弃 |
+| `ds-bot-feed-end` | **主动推送**（不带 `requestId`，在 `REQUEST_ID_ECHO_EXCLUDED_KINDS` 中）：`{reason, code?, message?}`，`reason` = `unsubscribed` / `forbidden` / `unavailable` / `closed` / `invalid-response` / `too-large` / `failed` |
 | `event` | 内部事件透传（与 `/api/v1/events` 同源，受 scope/授权过滤）；推送帧，不带 `requestId` |
 | `tasks` / `goal` / `goal-edit` / `goal-pause` / `goal-resume` / `goal-clear` | 任务/目标投影（tasks/goal 读基线，goal-* 为写应答带新 `ref` 或 `cleared:true`）。`goal-clear` 另带 `clearedAt` 与内核返回的墓碑 `ref`（revision = 清除前 + 1）。目标变化现在有推送帧 `goal-updated`（见下），不再要求客户端轮询 |
 | `session-queues` / `queue-updated` | 队列读/写的同名应答：`{sessionId, queue: QueueEntry[]}`，`queue-updated` 另带 `accepted:true`。`QueueEntry = {inboxId, requestId, slot:'next-turn'\|'next-step', mode:'queue'\|'steer', text, resendable, sourceKind}`；`text` 是所有 text 块的 `\n` 拼接，`resendable` 表示「内容全是文本、可原样重发」 |

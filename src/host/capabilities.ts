@@ -217,6 +217,13 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // session-read-mark → session-read / session-read-end；随内核可选服务
   // `sessionStatus` 缺席而剔除（见 CAPABILITY_REQUIREMENTS）。
   'session-read-v1', // WS: session-read-subscribe / session-read-unsubscribe / session-read-mark
+  // —— DS Bot 只读访问面（issue IL2S3S，2026-12-14）——
+  // 经内核 `dsBot/call` / `dsBot/feed` Remote 转发 DS Bot 的 Bot 模式视图；
+  // 读白名单：hello / state / chat / room-chat / notices / avatar。
+  // 随 DS Bot 插件缺席而剔除（周期探测 `dsBot/call hello`，见 index.ts）。
+  // 依据是 AsyncAPI 帧 ds-bot-call / ds-bot-feed-subscribe / ds-bot-feed-unsubscribe
+  // → ds-bot-result / ds-bot-feed / ds-bot-feed-end。
+  'ds-bot-v1', // WS: ds-bot-call / ds-bot-feed-subscribe / ds-bot-feed-unsubscribe
 ]
 
 /**
@@ -296,6 +303,13 @@ export interface CapabilityFlags {
    * 服务不在就只会回 `session-read/unavailable`。发位等于让客户端打开一个必然失败的入口。
    */
   sessionRead?: boolean
+  /**
+   * DS Bot 插件（ds-bot 0.4.x）的 `dsBot` Remote 可用时 `ds-bot-v1` 才有效。
+   *
+   * 判据是周期探测 `dsBot/call hello` 成功：DS Bot 可能晚于桥 apply 才注册端点，
+   * 不能把 apply 期的「没探到」钉成永久 false。
+   */
+  dsBot?: boolean
 }
 
 const CAPABILITY_REQUIREMENTS: Readonly<Partial<Record<string, keyof CapabilityFlags>>> = {
@@ -327,6 +341,8 @@ const CAPABILITY_REQUIREMENTS: Readonly<Partial<Record<string, keyof CapabilityF
   'device-tools-v1': 'phoneTools',
   // 会话已读/未读：内核可选服务 sessionStatus 缺席时两个帧都只能回 unavailable。
   'session-read-v1': 'sessionRead',
+  // DS Bot 只读面：dsBot Remote 缺席时帧回 ds-bot/unavailable，不发位。
+  'ds-bot-v1': 'dsBot',
 }
 
 /**

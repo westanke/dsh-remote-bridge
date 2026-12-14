@@ -73,6 +73,7 @@ import { createKernelCallService } from './bridge/kernel-call.ts'
 import type { KernelEndpointCatalog } from './bridge/kernel-endpoints.ts'
 import { SpeechHandler } from './ws-speech.ts'
 import { SessionReadHandler } from './ws-session-read.ts'
+import { DsBotHandler } from './ws-ds-bot.ts'
 import { MobileBasicFrames, type MobileDeviceView } from './ws-basic.ts'
 import type { PhoneRequestSources } from './phone-request-sources.ts'
 import { MobileConnectionPolicy } from './ws-connection-policy.ts'
@@ -319,6 +320,8 @@ export class MobileGatewayWsHandler {
    * 结构化 `session-read-end {reason:'unavailable'}`，而不是让客户端干等。
    */
   private sessionRead: SessionReadHandler
+  /** DS Bot 只读访问面（ds-bot-v1，issue IL2S3S）：跨连接共享，feed 流按连接隔离。 */
+  private dsBot: DsBotHandler
   /** 文件分块下载/上传管理器：跨连接共享（每连接并发计数 + spool 落盘需要进程级状态）。 */
   private fileTransfer: FileTransferHandler | undefined
 
@@ -419,6 +422,7 @@ export class MobileGatewayWsHandler {
     }
     // 会话已读同理：实例在构造期就建好，只更新远程句柄。
     this.sessionRead.setRemote(remote)
+    this.dsBot.setRemote(remote)
   }
 
   /** 同时允许的连接数上限（鉴权后计数；server.ts 在 Upgrade 前据此回 429）。 */
@@ -488,6 +492,13 @@ export class MobileGatewayWsHandler {
       key => (frame) => this.sendFrame(key as WebSocket, frame),
       // 会话级授权是本处理器的第二个执法点：follow 走 owner 身份，内核不做设备过滤，
       // 所以读位必须按 principal.rootIds 逐条过滤（与事件面/任务面同一个判据）。
+      (principal, sessionId) => this.chat.isSessionAuthorized(principal, sessionId),
+    )
+    // DS Bot 只读访问面（issue IL2S3S）：同样构造期就存在，句柄在 attachRemoteServices 里补。
+    // 远程走 owner 身份，内核不做设备过滤，所以归属判权必须在桥里做（见 ws-ds-bot.ts）。
+    this.dsBot = new DsBotHandler(
+      undefined,
+      key => (frame) => this.sendFrame(key as WebSocket, frame),
       (principal, sessionId) => this.chat.isSessionAuthorized(principal, sessionId),
     )
     // 连接策略持的是 sockets 的**引用**：心跳要遍历同一张表，stop() 清空后它自然看到 0 条。
@@ -889,6 +900,8 @@ export class MobileGatewayWsHandler {
       this.speech?.closeClient(webSocket)
       // 会话已读跟随流同理：不中止会留下一条对着死连接推帧的内核订阅。
       this.sessionRead?.closeClient(webSocket)
+      // DS Bot feed 流同理：中止该连接的上游订阅。
+      this.dsBot?.closeClient(webSocket)
       // 文件传输归属该连接的全部下载/上传随连接关闭中止并清理 spool。
       void this.fileTransfer?.closeConnection(state.connectionKey)
       void this.imageTransfer?.closeConnection(state.connectionKey)
@@ -1206,6 +1219,8 @@ export class MobileGatewayWsHandler {
     // 会话已读/未读（session-read-v1）：三帧由处理器自己判 scope 并回结构化错误，
     // 这里只负责把帧交给它（不命中会返回 false）。
     if (await this.sessionRead.handle(webSocket, state.principal, clientFrame)) return
+    // DS Bot 只读访问面（ds-bot-v1）：三帧由处理器自己判 scope 并回结构化错误。
+    if (await this.dsBot.handle(webSocket, state.principal, clientFrame)) return
 
     // 协议里声明、但当前内核没有对应 RPC / 暂只走 REST 的帧：显式回 NOT_IMPLEMENTED +
     // REST 兜底指引，而不是笼统的 UNKNOWN_TYPE（客户端能区分「帧拼错」与「能力暂缺」）。

@@ -23,6 +23,23 @@
   回归钉子：`tests/mobile-ws.spec.ts` › `pins and unpins a visible session over frames, idempotently`
   （越权后 `kernelCalls` 仍为 4）与 `tests/chat-adapter.spec.ts` › `projects only authorized DSH workspaces and selectable Agent presets`
   （`pinSession(principal, 'session-hidden')` 抛 `SESSION_NOT_FOUND` 且内核桩未被调用）。
+- **DS Bot 只读访问面的授权边界（2026-12-14 起，`ds-bot-v1`，issue IL2S3S）**：
+  `/ws/mobile` 的 `ds-bot-call` / `ds-bot-feed-subscribe` / `ds-bot-feed-unsubscribe` 都要 `chat.read`，
+  且本层只读（端点白名单 `hello` / `state` / `chat` / `room-chat` / `notices` / `avatar`，无写端点）。
+  内核远程调用按 owner 身份发出、**不做设备过滤**，因此过滤责任在桥：
+  `src/host/ds-bot-filter.ts` 按 `state` 中 `bots` / `rooms` / `agents` 的会话归属用
+  `chat.isSessionAuthorized` 构造可见性，再裁剪 state/live/notices 与所有应答数据、推送事件，并剥离敏感键。
+  **可证伪断言**：① 缺 `chat.read` 时 `ds-bot-call` 回 `ds-bot-forbidden`
+  （`code:'FORBIDDEN_SCOPE'`）、订阅回 `ds-bot-feed-end {reason:'forbidden'}`，且**内核 `dsBot` 调用次数不增加**；
+  ② 传入不在可见集合里的 `botId` / `roomId` / `chat` 会话时，桥回 `ds-bot/not-found`，
+  与实体根本不存在**同一应答**（不可靠错误码探测存在性）；
+  ③ 返回数据中不可见实体被剔除、敏感键（令牌/密钥/owner 会话等）不出现；
+  ④ `ds-bot-feed` 推送的未知事件与不可见归属事件被丢弃，不落客户端；
+  ⑤ 参数白名单外字段、超过 16KB 的载荷分别回 `ds-bot/invalid-params` / `ds-bot/payload-too-large`；
+  ⑥ 全局库与无 `botId` 的结构不能绕过归属判断：`state.capabilities` 按 `createdBy` 只留可见 Bot 且剥离
+  `env`/`headers`/`args`/`url`/`content`/`items`，`work.paused` 必须 `to` 与 `from`（非空时）都在可见集合内，
+  `notices` 无归属条目整条丢弃且只输出 `boot`/`seq`/`reset`/`notices`。
+  回归钉子：`tests/ds-bot-*.spec.ts`（与本能力位同批新增）。
 - **定时任务帧的授权边界（2026-11-28 起）**：`/ws/mobile` 的十种 `schedule-*` 帧按读写分档 ——
   `schedule-catalog`/`schedule-list`/`schedule-history`/`schedule-view` 要 `chat.read`，
   `schedule-create`/`schedule-edit`/`schedule-update`/`schedule-delete`/`schedule-run`/`schedule-delete-inactive`

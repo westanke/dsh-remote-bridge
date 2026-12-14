@@ -49,6 +49,7 @@ import {
 } from './host/bridge/kernel-endpoints.ts'
 import { DshSettingsAdapter } from './host/settings-adapter.ts'
 import { createHostRemoteServices } from './host/ws-host-services.ts'
+import { DsBotProbe } from './host/ws-ds-bot.ts'
 import { PLUGIN_VERSION } from './shared/version.ts'
 
 /**
@@ -259,6 +260,10 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   // 同样是可选服务：reflect.get 取不到就不启用，WS 帧回结构化 unavailable 引导 REST。
   // 提到 RemoteApiServer 之前构造，是因为能力位要在构造时就能如实声明（见下）。
   const hostRemote = createHostRemoteServices(reflect)
+  // DS Bot 只读面（issue IL2S3S）：DS Bot 可能晚于桥 apply 才注册 `dsBot` Remote，
+  // 周期重探 hello 决定能力位发不发（同 kernelCatalog 的教训，不把空读钉成事实）。
+  const dsBotProbe = new DsBotProbe(() => hostRemote.services)
+  const stopDsBotProbe = dsBotProbe.start()
   // 内核端点目录（issue #26 阶段 2）：登记表读得到什么就抄什么，**只读**。
   //
   // **必须惰性读**（issue #26 检修，真机实测）：本机 DSH 0.2.2-rc.4 上，桥的 apply
@@ -604,6 +609,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   remote.setCapabilityResolver(() => ({
     ...kernelCapabilityFlags(resolveKernelCatalog()),
     sessionRead: reflect?.get?.('sessionStatus', false) !== undefined && hostRemote.services !== undefined,
+    dsBot: hostRemote.services !== undefined && dsBotProbe.available,
   }))
   router = new ApiRouter({
     database,
@@ -745,6 +751,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     await remote.stop()
     await router.dispose()
     await hostRemote.dispose()
+    stopDsBotProbe()
     database.close()
   }, 'dsh-remote-bridge lifecycle')
   const status = remote.status()
