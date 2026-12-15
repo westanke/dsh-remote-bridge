@@ -97,6 +97,8 @@ export class SessionPushes {
   private readonly goalTimers = new Map<string, ReturnType<typeof setTimeout>>()
   /** 轮次大纲的去抖定时器（与队列/目标同构）。 */
   private readonly outlineTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  /** Timeline 只读投影的去抖定时器（与轮次大纲同构，issue IL00L4）。 */
+  private readonly timelineTimers = new Map<string, ReturnType<typeof setTimeout>>()
   /**
    * 每个连接上次收到的载荷签名：`WeakMap<连接, Map<sessionId, 签名>>`。
    *
@@ -107,6 +109,8 @@ export class SessionPushes {
   private readonly goalSignatures = new WeakMap<PushTarget, Map<string, string>>()
   /** 轮次大纲的去重签名（每连接一份；新连接必须首推一次）。 */
   private readonly outlineSignatures = new WeakMap<PushTarget, Map<string, string>>()
+  /** Timeline 整份快照的去重签名（每连接一份；新连接必须首推一次）。 */
+  private readonly timelineSignatures = new WeakMap<PushTarget, Map<string, string>>()
   /** 本进程内最近一次清除的墓碑（按会话）。 */
   private readonly tombstones = new Map<string, GoalTombstone>()
   private disposed = false
@@ -127,6 +131,9 @@ export class SessionPushes {
       // 轮次大纲在同一批事件里变化：一轮的 prompt/response 落定都发生在
       // turn/start|end 与 message.committed 上，与队列共用同一批触发点。
       this.noteOutline(sessionId)
+      // Timeline 的任务进度/报告也在同一批事件里推进；这里当兜底触发器
+      // （主触发器是下面的 plugin:timeline/* 会话事件）。
+      this.noteTimeline(sessionId)
       return
     }
     if (event.type !== 'chat.session.event') return
@@ -138,6 +145,9 @@ export class SessionPushes {
     // 目标的一切变更（goal/change、goal/activation-changed）都归这条前缀：
     // 内核新增 goal/* 事件时不需要回来改桥。
     if (eventType.startsWith('goal/')) this.noteGoal(sessionId)
+    // Timeline 的一切变更（plugin:timeline/tree、task、report、...）都归这条前缀：
+    // 内核新增 timeline 记录类型时不需要回来改桥。
+    if (eventType.startsWith('plugin:timeline/')) this.noteTimeline(sessionId)
   }
 
   /** 队列变了（本地写成功后立即调用，不等事件流）。 */
@@ -163,6 +173,17 @@ export class SessionPushes {
   }
 
   /**
+   * Timeline 只读投影变了（issue IL00L4）。
+   *
+   * 整份 view（trees/annotations/reports）推给客户端整体替换 —— 与 `turn-outline`
+   * 同语义。宿主没挂 `timeline` 投影单元时投影里没有这个键，此时**不推**：
+   * 没有这一帧，客户端保留它自己已有的内容（不把可用视图清成空/零进度）。
+   */
+  noteTimeline(sessionId: string): void {
+    this.schedule('timeline', sessionId)
+  }
+
+  /**
    * 记录一次刚完成的 `goal-clear`。
    *
    * 清除是**撤掉一个东西**，所以跟随流里「清除前的快照」会晚一步到达：如果这时正好
@@ -181,6 +202,7 @@ export class SessionPushes {
       this.schedule('queue', sessionId)
       this.schedule('goal', sessionId)
       this.schedule('outline', sessionId)
+      this.schedule('timeline', sessionId)
     }
   }
 
@@ -190,19 +212,26 @@ export class SessionPushes {
     for (const timer of this.queueTimers.values()) clearTimeout(timer)
     for (const timer of this.goalTimers.values()) clearTimeout(timer)
     for (const timer of this.outlineTimers.values()) clearTimeout(timer)
+    for (const timer of this.timelineTimers.values()) clearTimeout(timer)
     this.queueTimers.clear()
     this.goalTimers.clear()
     this.outlineTimers.clear()
+    this.timelineTimers.clear()
   }
 
-  private schedule(kind: 'queue' | 'goal' | 'outline', sessionId: string): void {
+  private schedule(kind: 'queue' | 'goal' | 'outline' | 'timeline', sessionId: string): void {
     if (this.disposed) return
-    const timers = kind === 'queue' ? this.queueTimers : kind === 'goal' ? this.goalTimers : this.outlineTimers
+    const timers = kind === 'queue' ? this.queueTimers
+      : kind === 'goal' ? this.goalTimers
+        : kind === 'outline' ? this.outlineTimers
+          : this.timelineTimers
     const flush = kind === 'queue'
       ? () => this.flushQueue(sessionId)
       : kind === 'goal'
         ? () => this.flushGoal(sessionId)
-        : () => this.flushOutline(sessionId)
+        : kind === 'outline'
+          ? () => this.flushOutline(sessionId)
+          : () => this.flushTimeline(sessionId)
     if (timers.has(sessionId)) return
     const timer = setTimeout(() => {
       timers.delete(sessionId)
@@ -314,6 +343,47 @@ export class SessionPushes {
         target.send({
           kind: 'turn-outline-updated',
           data: { sessionId, asOfSeq: baseline.asOfSeq, turnOutline: outline },
+        })
+      }
+    } catch {
+      // 读不到就这一轮不推：下一次事件或客户端重读 projections 会补上。
+    }
+  }
+
+  /**
+   * Timeline 只读投影：读投影 → 整份推给订阅连接（issue IL00L4）。
+   *
+   * 与 `flushOutline` 同构，但**不归一载荷**：timeline 的 view 是内核
+   * `dsh-timeline` 的结构（trees/annotations/reports/...），体积大、字段多且
+   * 实验期可能增删；桥原样透传，客户端的解析器负责 fail-closed 校验（版本键
+   * 拒绝、上限、去重、权重聚合），这样内核加字段不必回来改桥。
+   *
+   * **为什么宿主没挂投影单元时不推**：投影里没有 `timeline` 键时说明宿主没启用
+   * 这个默认关闭的实验插件，推 `null` 会让客户端把已有视图清成空。宁可不推：
+   * 没有这一帧，客户端保留它自己已有的内容，读帧 `timeline` 会明确回 `null`。
+   */
+  private async flushTimeline(sessionId: string): Promise<void> {
+    try {
+      const candidates = this.interested(sessionId)
+      if (candidates.length === 0) return
+      const allowed = await this.authorized(candidates, sessionId)
+      if (allowed.length === 0) return
+      const first = allowed[0]
+      if (first === undefined) return
+      const baseline = await this.options.chat.sessionProjections(first.principal, sessionId)
+      const values = baseline.values ?? {}
+      // 键不在 = 宿主没挂 timeline 投影单元（实验插件默认关闭）。
+      if (!Object.prototype.hasOwnProperty.call(values, 'timeline')) return
+      const timeline = values['timeline']
+      if (this.disposed) return
+      const signature = JSON.stringify(timeline)
+      for (const target of allowed) {
+        if (!channelAcceptsPush(target.channel(), 'timeline-updated')) continue
+        if (this.signature(this.timelineSignatures, target, sessionId) === signature) continue
+        this.remember(this.timelineSignatures, target, sessionId, signature)
+        target.send({
+          kind: 'timeline-updated',
+          data: { sessionId, asOfSeq: baseline.asOfSeq, timeline },
         })
       }
     } catch {

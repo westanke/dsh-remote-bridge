@@ -191,6 +191,9 @@ export type ClientFrameType =
   | 'session-stats'
   | 'tasks'
   | 'goal'
+  // Timeline 只读投影（issue IL00L4）：读 session/projections 的 values.timeline。
+  // 与 tasks 同构、控制面读帧；宿主没挂 timeline 投影单元时回 timeline:null。
+  | 'timeline'
   | 'goal-edit'
   | 'goal-pause'
   | 'goal-resume'
@@ -332,6 +335,7 @@ export const CLIENT_FRAME_TYPES: readonly ClientFrameType[] = [
   'commands', 'command-execute', 'command-options', 'command-select',
   'select-model', 'permission-options', 'permission', 'context-usage',
   'session-stats', 'tasks', 'goal', 'goal-edit',
+  'timeline',
   'goal-pause', 'goal-resume', 'goal-clear', 'session-queues',
   'queue-update', 'goals-get', 'plugin-catalog', 'plugin-inspect',
   'plugin-install', 'plugin-settings', 'agent-presets', 'question-answer',
@@ -504,6 +508,10 @@ export type ServerFrameKind =
   | 'event'
   | 'tasks'
   | 'goal'
+  // Timeline 只读投影响应（issue IL00L4）：timeline 是读帧应答（带 requestId），
+  // timeline-updated 是整份快照主动推送（不带）。
+  | 'timeline'
+  | 'timeline-updated'
   | 'goal-edit'
   | 'goal-pause'
   | 'goal-resume'
@@ -1158,6 +1166,8 @@ const REQUEST_ID_ECHO_EXCLUDED: readonly ServerFrameKind[] = [
   'goal-updated',
   // 轮次大纲快照：主动推送，不回答任何一次请求（与队列/目标同理）。
   'turn-outline-updated',
+  // Timeline 整份快照：主动推送，不回答任何一次请求（与轮次大纲同理）。
+  'timeline-updated',
   // 会话已读流（session-read-v1）：`session-read` 与 `session-read-end` 都是流式推送，
   // 同一条流可能同时服务多条订阅连接，不能把发起 subscribe 的那条请求的 requestId
   // 回显到推送帧上（客户端会误当成未决请求的结果）。
@@ -1210,6 +1220,8 @@ const REBUILDABLE_SERVER_KINDS: ReadonlySet<string> = new Set<ServerFrameKind>([
   'goal-updated',
   // 轮次大纲也是**整份快照**（不是增量），丢了重读一次 projections 即可补齐。
   'turn-outline-updated',
+  // Timeline 也是**整份快照**（不是增量），丢了重读一次 projections 即可补齐。
+  'timeline-updated',
 ])
 
 /** 该服务端帧是否属于「丢了可以重拉补齐」的类型（反压溢出时优先丢它）。 */

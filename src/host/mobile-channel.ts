@@ -94,6 +94,7 @@ export const PROJECTION_PUSH_KINDS: ReadonlySet<string> = new Set([
   'queue-item-updated',
   'goal-updated',
   'turn-outline-updated',
+  'timeline-updated',
 ])
 
 /**

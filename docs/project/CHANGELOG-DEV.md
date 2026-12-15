@@ -1,6 +1,18 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · Timeline 只读投影面（issue IL00L4）
+
+- 新增能力位 `mobile-timeline-v1` 与两帧：`timeline`（读帧应答，读 `session/projections`
+  的 `values.timeline`）/ `timeline-updated`（整份快照主动推送）。对标上游 ds-harness-remote
+  PR #940 的手机端只读时间线；数据源是内核实验插件 `@deepseek-ai/dsh-timeline`（默认关闭）。
+- 推送沿用 `turn-outline-updated` 同构模式：按会话 80ms 去抖、每连接签名去重、订阅过滤、
+  逐连接授权、只发 control/legacy（conversation 不收）；触发器为 `plugin:timeline/*` 会话事件，
+  并以一轮 turn 的起止/失败/消息提交兜底。**宿主没挂 timeline 投影单元时不推**（避免清成空），
+  读帧明确回 `timeline:null`。桥原样透整份 view，深度解析交给客户端 fail-closed。
+- 契约：`asyncapi.yaml`（两处 enum + 描述）、`API.md`（能力表 + 两帧说明）、
+  `tests/capabilities.spec.ts` EVIDENCE、`CAPABILITY-CLIENT-MATRIX.md` 同步。
+
 
 ## 3.0.1 · DS Bot 读写面收尾 + 隧道健壮性（2026-12-15 发布）
 

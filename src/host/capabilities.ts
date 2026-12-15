@@ -189,6 +189,12 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // 可能没有）。位说的是「桥这一面支持发这个帧」，不是「这台机器一定有大纲数据」——
   // 宿主没挂单元时投影里没有这个键，桥就不推；这与内核端点缺席的处理一致。
   'turn-outline-v1', // WS: turn-outline-updated（依赖投影里的 values.turnOutline 键，缺则不推）
+  // —— Timeline 只读投影（issue IL00L4，2026-12-15）——
+  // 帧 timeline（读帧应答）/ timeline-updated（整份快照推送）：读 session/projections
+  // 的 `values.timeline`（内核实验插件 @deepseek-ai/dsh-timeline 注册，key='timeline'）。
+  // 位固定声明（与 turn-outline-v1 同一判据）：位说的是「桥这一面支持收发这两帧」，
+  // 宿主有没有挂 timeline 投影单元看数据——没挂时读帧回 null、永不推，客户端据此隐藏面板。
+  'mobile-timeline-v1',
   // —— 思考与回复翻译（issue #33 / dsh-Chat#6，2026-12-11）——
   // 走**既有**的通用内核调用面（`kernel-call` 帧），不新增帧也不新增 REST：
   // 客户端 `kernelCall('cotTranslation/limits')` 先读当前接受的 provider/语言与单次

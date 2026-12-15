@@ -5,6 +5,7 @@ import { queueEntriesFromInbox } from '../src/host/ws-queues.ts'
 import { SessionPushes, type PushTarget } from '../src/host/ws-pushes.ts'
 import type { ServerFrame } from '../src/host/ws-protocol.ts'
 import type { Principal } from '../src/shared/contracts.ts'
+import type { WorkspaceEvent } from '../src/shared/contracts.ts'
 
 /**
  * 队列映射与推送器的**纯逻辑**单元测试（issue IKX1ZM）。
@@ -18,7 +19,7 @@ import type { Principal } from '../src/shared/contracts.ts'
 
 const principal = { kind: 'device', id: 'dev-1', scopes: new Set(['chat.read']), rootIds: new Set(['root-1']) } as unknown as Principal
 
-function chatStub(projections: { inbox?: unknown; turnOutline?: unknown }): DshChatAdapter {
+function chatStub(projections: { inbox?: unknown; turnOutline?: unknown; timeline?: unknown }): DshChatAdapter {
   return {
     sessionProjections: async () => ({ asOfSeq: 3, values: projections }),
     isSessionAuthorized: async () => true,
@@ -159,6 +160,120 @@ describe('SessionPushes · 轮次大纲', () => {
     expect((frames[0]?.data as { turnOutline: unknown[] }).turnOutline).toEqual([
       { turn: 1, seq: 10, prompt: '', response: '' },
     ])
+    pushes.dispose()
+  })
+})
+
+describe('SessionPushes · Timeline 只读投影（issue IL00L4）', () => {
+  // Timeline 读的是 session/projections 的 `values.timeline`（内核实验插件
+  // @deepseek-ai/dsh-timeline 注册、默认关闭）。桥侧原样透传整份 view，
+  // 客户端 fail-closed 解析；缺键时不推（避免把已有视图清成空）。
+  const VIEW = {
+    trees: [{ id: 't1', title: '构建桥', roots: [], groups: [] }],
+    annotations: [],
+    activeTreeId: 't1',
+    reports: [],
+    error: null,
+  }
+
+  it('pushes the whole timeline once, skips an unchanged second read', async () => {
+    const frames: ServerFrame[] = []
+    const target = targetStub(frames)
+    const pushes = new SessionPushes({
+      chat: chatStub({ timeline: VIEW }),
+      hostRemote: () => undefined,
+      targets: () => [target],
+      debounceMs: 1,
+    })
+    pushes.noteTimeline('sess-1')
+    await sleep(20)
+    expect(frames).toHaveLength(1)
+    expect(frames[0]).toMatchObject({
+      kind: 'timeline-updated',
+      data: { sessionId: 'sess-1', asOfSeq: 3, timeline: VIEW },
+    })
+    pushes.noteTimeline('sess-1')
+    await sleep(20)
+    expect(frames).toHaveLength(1)
+    pushes.dispose()
+  })
+
+  it('does not push when the host has no timeline projection key', async () => {
+    const frames: ServerFrame[] = []
+    const pushes = new SessionPushes({
+      chat: chatStub({}),
+      hostRemote: () => undefined,
+      targets: () => [targetStub(frames)],
+      debounceMs: 1,
+    })
+    pushes.noteTimeline('sess-1')
+    await sleep(20)
+    expect(frames).toHaveLength(0)
+    pushes.dispose()
+  })
+
+  it('pushes again when the timeline value actually changes', async () => {
+    const frames: ServerFrame[] = []
+    let current: unknown = VIEW
+    const target = targetStub(frames)
+    const pushes = new SessionPushes({
+      chat: {
+        sessionProjections: async () => ({ asOfSeq: 4, values: { timeline: current } }),
+        isSessionAuthorized: async () => true,
+      } as unknown as DshChatAdapter,
+      hostRemote: () => undefined,
+      targets: () => [target],
+      debounceMs: 1,
+    })
+    pushes.noteTimeline('sess-1')
+    await sleep(20)
+    expect(frames).toHaveLength(1)
+    current = { ...VIEW, activeTreeId: 't2' }
+    pushes.noteTimeline('sess-1')
+    await sleep(20)
+    expect(frames).toHaveLength(2)
+    expect((frames[1]?.data as { timeline: { activeTreeId: string } }).timeline.activeTreeId).toBe('t2')
+    pushes.dispose()
+  })
+
+  it('does not push timeline updates to a conversation channel', async () => {
+    const frames: ServerFrame[] = []
+    const conversationTarget: PushTarget = {
+      principal,
+      channel: () => 'conversation',
+      subscribed: () => undefined,
+      send: frame => { frames.push(frame) },
+    }
+    const pushes = new SessionPushes({
+      chat: chatStub({ timeline: VIEW }),
+      hostRemote: () => undefined,
+      targets: () => [conversationTarget],
+      debounceMs: 1,
+    })
+    pushes.noteTimeline('sess-1')
+    await sleep(20)
+    expect(frames).toHaveLength(0)
+    pushes.dispose()
+  })
+
+  it('triggers on plugin:timeline/* session events (not only on turn events)', async () => {
+    const frames: ServerFrame[] = []
+    const pushes = new SessionPushes({
+      chat: chatStub({ timeline: VIEW }),
+      hostRemote: () => undefined,
+      targets: () => [targetStub(frames)],
+      debounceMs: 1,
+    })
+    const event: WorkspaceEvent = {
+      id: 'e1',
+      type: 'chat.session.event',
+      time: 1,
+      data: { sessionId: 'sess-1', eventType: 'plugin:timeline/task' },
+    }
+    pushes.onEvent(event)
+    await sleep(20)
+    expect(frames).toHaveLength(1)
+    expect(frames[0]?.kind).toBe('timeline-updated')
     pushes.dispose()
   })
 })

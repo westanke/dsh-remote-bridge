@@ -172,6 +172,8 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   },
   // 轮次大纲（issue IL00L0）：一帧。
   'turn-outline-v1': { asyncapi: ['turn-outline-updated'] },
+  // Timeline 只读投影（issue IL00L4）：读帧应答 + 整份快照推送。
+  'mobile-timeline-v1': { asyncapi: ['timeline', 'timeline-updated'] },
   // 分信道（2026-12-03）：升级头 X-DSH-Channel + wrong-channel 错误帧。
   // 错误帧不是独立帧名（走通用 error 帧），所以依据落在 asyncapi 的通道说明上。
   'split-channels-v1': { asyncapi: ['split-channels'] },

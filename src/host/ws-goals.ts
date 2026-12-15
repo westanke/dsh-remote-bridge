@@ -47,6 +47,9 @@ export class GoalsHandler {
       case 'goal':
         await this.readProjection(principal, frame, type === 'tasks' ? 'todos' : 'goal', type)
         return true
+      case 'timeline':
+        await this.readProjection(principal, frame, 'timeline', 'timeline')
+        return true
       case 'goals-get':
         await this.readActivation(principal, frame)
         return true
@@ -111,12 +114,12 @@ export class GoalsHandler {
     }
   }
 
-  /** 读单个投影键（tasks→todos，goal→goal）。 */
+  /** 读单个投影键（tasks→todos，goal→goal，timeline→timeline）。 */
   private async readProjection(
     principal: Principal,
     frame: ClientFrame,
-    key: 'todos' | 'goal',
-    kind: 'tasks' | 'goal',
+    key: 'todos' | 'goal' | 'timeline',
+    kind: 'tasks' | 'goal' | 'timeline',
   ): Promise<void> {
     const sessionId = requireString(frame, 'sessionId')
     if (sessionId === undefined) {

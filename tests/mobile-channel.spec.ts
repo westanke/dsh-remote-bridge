@@ -110,8 +110,8 @@ describe('分信道：推送分流', () => {
     }
   })
 
-  it('投影快照帧（队列/目标/轮次大纲）只发 control/legacy', () => {
-    for (const kind of ['queue-item-updated', 'goal-updated', 'turn-outline-updated']) {
+  it('投影快照帧（队列/目标/轮次大纲/时间线）只发 control/legacy', () => {
+    for (const kind of ['queue-item-updated', 'goal-updated', 'turn-outline-updated', 'timeline-updated']) {
       expect(channelAcceptsPush('control', kind), kind).toBe(true)
       expect(channelAcceptsPush('conversation', kind), kind).toBe(false)
       expect(channelAcceptsPush('legacy', kind), kind).toBe(true)

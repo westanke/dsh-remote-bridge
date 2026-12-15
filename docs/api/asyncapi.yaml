@@ -276,7 +276,8 @@ channels:
         `approval-resolved`, `question-resolved`
       - speech pushes: `speech-state`, `speech-transcript`, `speech-preparing`
       - projection / queue pushes: `tasks-updated`, `goal-updated`,
-        `session-title-changed`, `queue-item-updated`
+        `session-title-changed`, `queue-item-updated`, `turn-outline-updated`,
+        `timeline`, `timeline-updated`
       - chunked transfer pushes: `file-download-chunk`,
         `file-upload-chunk-accepted`
       - kernel-call plane (`dshrb-v1` only): `kernel-call-result` (the answer to
@@ -991,6 +992,9 @@ components:
             - session-stats
             - tasks
             - goal
+            # Timeline 只读投影（issue IL00L4，2026-12-15）：读 session/projections
+            # 的 values.timeline；宿主没挂 timeline 投影单元时回 timeline:null。
+            - timeline
             - goal-edit
             - goal-pause
             - goal-resume
@@ -1115,7 +1119,8 @@ components:
         (`question-requested`, `approval-requested`, `approval-resolved`,
         `question-resolved`), the speech pushes (`speech-state`,
         `speech-transcript`, `speech-preparing`), the state pushes
-        (`goal-updated`, `queue-item-updated`, `turn-outline-updated`) and the chunked-transfer pushes
+        (`goal-updated`, `queue-item-updated`, `turn-outline-updated`,
+        `timeline-updated`) and the chunked-transfer pushes
         (`file-download-chunk`, `file-upload-chunk-accepted`). They may arrive at
         any time. The exclusion set lives in `REQUEST_ID_ECHO_EXCLUDED_KINDS`
         (`src/host/ws-protocol.ts`) — see "requestId correlation" on the `mobile`
@@ -1232,6 +1237,11 @@ components:
             # 投影
             - tasks
             - goal
+            # Timeline 只读投影响应 + 整份快照推送（issue IL00L4，2026-12-15）：
+            # timeline 是读帧应答（带 requestId），timeline-updated 是主动推送
+            # （不带）；宿主没启用 dsh-timeline 时应答为 null、且永不主动推送。
+            - timeline
+            - timeline-updated
             - goal-edit
             - goal-pause
             - goal-resume

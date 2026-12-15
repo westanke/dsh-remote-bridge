@@ -111,6 +111,7 @@
 | 58 | `session-read-v1`（207） | WS `session-read-subscribe` / `-unsubscribe` / `-mark` → `session-read` / `-marked` / `-end`（内核 0.3.0 `sessionStatus`） | **未** | 桥侧新增、**尚未发版**（issue IL2FG6，随 3.0.0 出）。客户端未接：未读仍是内存 `Set<String>`（`app/lib/ui/sessions_drawer.dart`），无跨设备共享、重启即清。 |
 | 59 | `ds-bot-v1`（226） | WS `ds-bot-call` / `ds-bot-feed-subscribe` / `ds-bot-feed-unsubscribe` → `ds-bot-result` / `ds-bot-feed` / `ds-bot-feed-end`（内核 `dsBot` Remote，ds-bot 0.4.x） | **未** | 桥侧新增、尚未发版（issue IL2S3S）。客户端未接：Bot 模式界面在 `dsh-Chat` 侧尚无对应帧消费。 |
 | 60 | `ds-bot-write-v1`（229） | WS `ds-bot-write` → `ds-bot-write-result`（团队协作写面，需 `chat.write`） | **未** | 桥侧新增、尚未发版（issue IL2S3S）。客户端未接：待客户端接入 Bot 模式后按此位门控。 |
+| 61 | `mobile-timeline-v1`（capabilities.ts） | WS `timeline`（读帧应答）/ `timeline-updated`（整份快照推送） | **已**（dsh-Chat 已实现，尚未发版） | 桥侧新增、尚未发版（issue IL00L4）。桥读 `session/projections` 的 `values.timeline` 原样透传；dsh-Chat 已接只读 TimelineDock（首屏从 history projections 解析、推送整份落状态、两 tab 任务树/报告+详情+变更历史+讨论），能力位门控宿主没挂实验插件时入口隐藏。`flutter analyze` + 全量单测通过。 |
 
 ## 2. 汇总计数
 
