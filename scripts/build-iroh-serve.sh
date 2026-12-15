@@ -6,6 +6,10 @@
 #   bash scripts/build-iroh-serve.sh --dist          # 同上，并写 <asset>.sha256（发版用）
 #   bash scripts/build-iroh-serve.sh --android       # 另编 aarch64-linux-android，拷进 dsh-Chat jniLibs
 #   bash scripts/build-iroh-serve.sh --target linux-arm64   # 交叉编指定目标（本机要装 rust target）
+#   bash scripts/build-iroh-serve.sh --target x86_64-unknown-linux-musl  # musl 静态（无 glibc 依赖，推荐）
+#
+# Linux 目标优先用 musl 静态链接：本机 glibc 2.28（UOS），而 ubuntu-latest 编的动态产物
+# 要求 GLIBC_2.34，在低版本发行版上 code=1 退出（见 PITFALLS「iroh-serve 的 glibc 版本兼容」）。
 #
 # 为什么要这个脚本：`iroh-serve` 是**我们自己的** Rust 产物（不是 iroh 官方 CLI），
 # 版本号写在 `iroh-serve/Cargo.toml`，资产名由 `src/host/iroh-bin.ts` 的

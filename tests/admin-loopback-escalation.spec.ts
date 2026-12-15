@@ -625,6 +625,53 @@ describe('【真 bug｜高危｜远程提权】隧道拓扑下的管理面越权
     }
   })
 
+  it('lets the LOCAL panel start/configure iroh while another tunnel is active', async () => {
+    // 2026-12-15 用户实测：cloudflared 在跑时，本机面板勾 iroh 会被判据 0 挡回，
+    // 而会合服务走内部注入函数 ensureIroh 却能把两条隧道一起拉起 ——「会合能并存、
+    // 面板启不来」。修复：iroh 的 start/settings 与 status/stop 一起豁免判据 0。
+    // 豁免的仍只是判据 0；判据 1（转发头/边缘头）照旧覆盖，config/text 绝不豁免。
+    const harness = await startTunnelTopology({ tunnelActive: true })
+    try {
+      const cases = [
+        ['/manage/iroh/status', 'GET', undefined],
+        ['/manage/iroh/stop', 'POST', undefined],
+        ['/manage/iroh/start', 'POST', '{}'],
+        ['/manage/iroh/settings', 'POST', '{}'],
+      ] as const
+      for (const [pathname, method, body] of cases) {
+        const response = await asDesktopBrowser(harness, pathname, {
+          method,
+          ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body }),
+        })
+        // 测试拓扑未注入 iroh，路由进处理器后返回 404 —— 关键是已经越过判据 0。
+        expect(errorCode(response.body), pathname).not.toBe('TUNNEL_MODE_ADMIN_DISABLED')
+        expect(response.status, pathname).not.toBe(403)
+      }
+
+      // 真实隧道来源（带 cf-* 边缘头）即使判据 0 被豁免，也不能碰写端点。
+      for (const pathname of ['/manage/iroh/start', '/manage/iroh/settings']) {
+        const edge = await viaTunnel(harness, pathname, {
+          method: 'POST',
+          headers: { host: `127.0.0.1:${harness.port}`, 'cf-connecting-ip': '203.0.113.9', 'content-type': 'application/json' },
+          body: '{}',
+        })
+        expect(edge.status, pathname).toBe(403)
+        expect(errorCode(edge.body), pathname).toBe('ADMIN_PROXY_FORWARDED')
+      }
+
+      // 能签发令牌的端点依旧不许搭车。
+      const config = await asDesktopBrowser(harness, '/manage/config/text', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      })
+      expect(config.status).toBe(403)
+      expect(errorCode(config.body)).toBe('TUNNEL_MODE_ADMIN_DISABLED')
+    } finally {
+      await harness.close()
+    }
+  })
+
   it('refuses a forwarded header on an otherwise-local management request', async () => {
     const harness = await startTunnelTopology()
     try {

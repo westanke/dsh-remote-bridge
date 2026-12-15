@@ -46,12 +46,18 @@
   `/ws/mobile` 的 `ds-bot-write` 要 `chat.write`（缺了回 `ds-bot-forbidden`，`code:'FORBIDDEN_SCOPE'`），
   只接受 `src/host/ds-bot-write.ts` 的团队协作写端点白名单，任意未知端点/字段直接拒绝，且必须先过
   `buildDsBotVisibility` + `authorizeDsBotWrite` 才调用内核；`create-bot` / `duplicate-bot` / `delete-bot` /
-  `set-main` 另需 `allowAllPaths`（不可靠只读 scope 越权管理）。**可证伪断言**：① 缺 `chat.write` 时调用不增加内核次数；
+  `set-main` 另需 `allowAllPaths`（不可靠只读 scope 越权管理）。  团队结构端点（`create-bot` / `duplicate-bot` / `delete-bot` / `set-main`）的 all-roots 门槛可被部署方
+  显式配置 `dsBotAutoGrantAllRoots: true` 豁免（默认 false = 既有行为零变化）。**该开关只放宽这几条团队
+  管理端点的准入，不改文件读写权限、不关可见性过滤**——豁免后 `authorizeDsBotWrite` 仍按设备可见集合逐实体
+  校验，隐藏目标照样 `ds-bot/not-found`。**可证伪断言**：① 缺 `chat.write` 时调用不增加内核次数；
   ② 隐藏 bot/room/session/卡片/审批/暂停工作的写请求回 `ds-bot/not-found`（与不存在相同），内核未被调用；
   ③ `callId` 缺失/非法回 `ds-bot/invalid-params`，同一设备同端点同 callId 成功结果 24h 幂等回放（且回放仍按**当前**
   可见性重裁，绑定他人 id 不可重放泄漏）；④ 冲突的并发同 callId 只发一次上游（`inflightWrites`）；
   ⑤ 写后 state-like 响应按写后可见性重裁；上游 `bot/stale` 映射 `ds-bot/conflict`，超时/断开映射
   `ds-bot/outcome-unknown`（不可自动换 callId 重试）；⑥ `send` 只接受纯文本字段，上游 `requestId` 强制等于 `callId`（复用去重）。
+  新增可证伪断言：⑦ 默认 `dsBotAutoGrantAllRoots:false` 时无 `allowAllPaths` 设备建 Bot 回 `FORBIDDEN_SCOPE`
+  且内核零调用；显式打开后同设备 `create-bot` 成功，但对不存在 bot 的 `update-bot` 仍回 `ds-bot/not-found`
+  ——证明豁免只过团队端点准入、不绕过实体归属校验。
   回归钉子：`tests/ws-ds-bot-write.spec.ts`（与本能力位同批新增）。
 - **DS Bot 内部会话不进入普通会话面（2026-12-15 起，issue IL2S3S）**：
   `src/host/ds-bot-sessions.ts` 从 DS Bot raw `state` 聚合 Bot / 群聊 / 成员的 sessionId，且只在桥自己
@@ -269,9 +275,12 @@ path/query 可能带凭据）。`discover` 的 `baseURL` 是临时覆盖、不�
 
 - 隧道运行时 `/manage/**` 一律 403（判据 0），管理操作只能在本机 WebUI 做。
 - **例外**：`GET /manage/cloudflare/status`、`/activity`（只读）、
-  `POST /manage/cloudflare/stop`，以及会合服务卡片下的全部 `/manage/rendezvous/*` 端点
+  `POST /manage/cloudflare/stop`；iroh 隧道的 `/manage/iroh/{status,stop,start,settings}`
+  （2026-12-15 把 start/settings 加入豁免——两条公网入口允许并列开启，cloudflared 在跑时
+  本机面板必须仍能启动/配置 iroh，否则「会合能并存、面板启不来」）；以及会合服务卡片下的
+  全部 `/manage/rendezvous/*` 端点
   （status/oauth-app/login/token/logout/enable/code/publish/oauth/start/oauth/callback）。
-  前两个让面板能读到「隧道开着」这个信号并给出人话提示
+  状态端点让面板能读到「隧道开着」这个信号并给出人话提示
   （否则隧道一开，连这个信号也 403，面板只剩一个无法解读的失败）。
 - `stop` 是 v2.5.2 加入的停机出口；2026-12-14 起会合卡片整卡也豁免判据 0（用户要求隧道开启后
   卡片内容仍可操作）。起因是真机回归：隧道一开连停机端点
@@ -291,6 +300,10 @@ path/query 可能带凭据）。`discover` 的 `baseURL` 是临时覆盖、不�
   “lets the LOCAL panel operate the whole rendezvous card while a tunnel is active”：
   在 `tunnelActive=true` 时本机面板对会合卡片全部端点不返回 `TUNNEL_MODE_ADMIN_DISABLED`，
   带 `cf-connecting-ip` 的边缘调用仍 403，`config/text` 仍 403。
+  2026-12-15 新增回归用例
+  “lets the LOCAL panel start/configure iroh while another tunnel is active”：iroh 的
+  `status/stop/start/settings` 四条在 `tunnelActive=true` 时本机面板均越过判据 0，
+  带 `cf-connecting-ip` 的边缘调用对 `start/settings` 仍 403，`config/text` 仍 403。
 - 判据 1 里的 **Cloudflare 边缘头**（`Cf-Connecting-IP` / `Cf-Ray` / `Cf-IpCountry` /
   `Cf-Visitor`）是必要的：**cloudflared 的 `httpHostHeader` 默认为空，会把 `Host`
   改写成源站地址**，真实隧道下判据 2 挡不住它。实测确认（

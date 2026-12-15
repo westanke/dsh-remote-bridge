@@ -139,6 +139,16 @@ export interface Config {
    * host 条目放行该主机的任意端口（面更大）。规则见 `src/host/provider-url-policy.ts`。
    */
   allowPrivateProviderHosts?: readonly string[]
+  /**
+   * DS Bot 团队结构写端点（create/duplicate/delete-bot、set-main）是否豁免设备的
+   * 「授权全部路径」门槛（默认 false，保持既有部署行为）。
+   *
+   * 只放宽这几条团队管理端点的准入，不改文件读写权限、不改可见性过滤（隐藏目标照样
+   * 被 `authorizeDsBotWrite` 判 404）。适合只在这台机器上、由可信设备做团队管理的部署。
+   * 打开等于「任何有 `chat.write` 的设备都能建/复制/删 Bot 和设主」——部署方要自己
+   * 确认这台桥只被可信设备访问（安全权衡见 docs/project/SECURITY.md）。
+   */
+  dsBotAutoGrantAllRoots?: boolean
 }
 
 interface HostContext extends Dsh02HostServices, DshGoHost {
@@ -460,6 +470,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     // `CAPABILITY_REQUIREMENTS`。
     capabilities,
     dsBotSessions,
+    ...(config.dsBotAutoGrantAllRoots === undefined ? {} : { dsBotAutoGrantAllRoots: config.dsBotAutoGrantAllRoots }),
     // 单帧上限从配置一路传下来：`ws` 的 `maxPayload` 只在构造期能设。
     // 超限由 server.ts 接管：`/ws/mobile` 先补 `FRAME_TOO_LARGE` error 帧再 close(1009)，
     // 两条通道的 close reason 都带码与生效上限。校验在上面 apply 入口。

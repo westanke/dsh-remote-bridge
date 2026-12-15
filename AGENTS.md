@@ -401,6 +401,7 @@ minor、`openapi.yaml` 里 `deprecated` 已存在至少一个 minor、`dsh-Chat`
 - `AtomGit Release 没有 id：上传走 upload_url + PUT`
 - `macos-13 runner 已下线：挂上去的 job 永远 queued`
 - `本机到 github.com:443 被阻断时，裸 curl 会挂到 TCP 超时`
+- `iroh-serve 的 glibc 版本兼容：Linux 目标必须 musl 静态编`
 
 > 新坑位：名字加进上面清单 + 原文写进 `PITFALLS.md` 并补 `### 同名` 锚点。
 

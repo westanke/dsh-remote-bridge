@@ -103,6 +103,15 @@ export class DsBotHandler {
     private readonly isWorkspaceAuthorized: (principal: Principal, workspaceId: string) => Promise<boolean>,
     private readonly idempotency?: KernelIdempotencyStore,
     private readonly sessions?: DsBotSessionIndex,
+    /**
+     * 部署开关：DS Bot 团队结构写端点（create/duplicate/delete-bot、set-main）是否
+     * 豁免设备的「授权全部路径」门槛（默认 false）。
+     *
+     * 只放宽这几条**团队管理**端点的准入门槛，不改文件读写权限，也不改可见性过滤——
+     * `authorizeDsBotWrite` 仍按设备可见集合逐实体校验，隐藏目标照旧 404。默认 false
+     * 保持既有部署行为零变化；要开必须在 cordis 配置里显式写 `dsBotAutoGrantAllRoots: true`。
+     */
+    private readonly autoGrantAllRoots = false,
   ) {}
 
   setRemote(remote: HostRemoteHandle | undefined): void {
@@ -231,7 +240,7 @@ export class DsBotHandler {
     }
     try {
       if (this.remote === undefined) throw new ApiError(503, UNAVAILABLE, UNAVAILABLE_MESSAGE)
-      if (DS_BOT_WRITE_ALL_ROOTS_ENDPOINTS.has(endpoint) && !hasAllRoots(principal)) {
+      if (DS_BOT_WRITE_ALL_ROOTS_ENDPOINTS.has(endpoint) && !hasAllRoots(principal) && !this.autoGrantAllRoots) {
         throw new ApiError(403, 'FORBIDDEN_SCOPE', 'This DS Bot write needs access to all authorized paths.')
       }
       const rawState = await this.fetchState(principal, AbortSignal.timeout(CALL_TIMEOUT_MS))

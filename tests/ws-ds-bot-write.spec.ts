@@ -80,6 +80,7 @@ function setup(options: {
   remote?: HostRemoteHandle
   scopes?: string[]
   allowAllPaths?: boolean
+  autoGrantAllRoots?: boolean
   idempotency?: ReturnType<typeof makeIdempotency>['store']
   authorized?: (principal: Principal, sessionId: string) => Promise<boolean>
   workspaceAuthorized?: boolean
@@ -92,6 +93,8 @@ function setup(options: {
     options.authorized ?? (async (_p, sessionId) => ALLOWED.has(sessionId)),
     async () => options.workspaceAuthorized === true,
     store,
+    undefined,
+    options.autoGrantAllRoots,
   )
   const write = (endpoint: unknown, payload?: unknown, callId = 'c1'): ClientFrame => ({
     type: 'ds-bot-write', callId, endpoint, payload,
@@ -167,6 +170,21 @@ describe('ds-bot-write handler', () => {
     const admin = setup({ remote: remote.remote, allowAllPaths: true })
     await admin.handler.handle('k', admin.principal, admin.write('create-bot', { name: 'n', role: 'r', instructions: 'i' }))
     expect(remote.calls.some(c => c.endpoint === 'create-bot')).toBe(true)
+  })
+
+  it('autoGrantAllRoots lets a non-all-roots device manage bots but still filters visibility', async () => {
+    const remote = makeRemote()
+    // 显式打开部署开关后，无 allowAllPaths 的普通设备也能建 Bot。
+    const ctx = setup({ remote: remote.remote, autoGrantAllRoots: true })
+    await ctx.handler.handle('k', ctx.principal, ctx.write('create-bot', { name: 'n', role: 'r', instructions: 'i' }))
+    expect(remote.calls.some(c => c.endpoint === 'create-bot')).toBe(true)
+    expect(last(ctx.frames)).toMatchObject({ kind: 'ds-bot-write-result' })
+
+    // 关键：豁免只放开团队结构端点的准入门槛，实体归属校验照旧——
+    // 对不存在的 bot 做 update-bot 仍回 404，证明 authorizeDsBotWrite 没有被一并绕过。
+    const guard = setup({ remote: remote.remote, autoGrantAllRoots: true })
+    await guard.handler.handle('k', guard.principal, guard.write('update-bot', { id: 'b-ghost', name: 'x' }))
+    expect(last(guard.frames)).toMatchObject({ kind: 'error', data: { code: 'ds-bot/not-found' } })
   })
 
   it('replays idempotent results and dedupes concurrent calls', async () => {

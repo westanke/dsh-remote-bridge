@@ -2,6 +2,60 @@
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
 
+## 2026-12-15 · cloudflared 限流识别与针对性退避（tunnelErrorRateLimited）
+
+- 现象：Quick Tunnel 被 Cloudflare 边缘限流（stderr `status 429` / `1015 TOO_MANY_REQUESTS`）
+  时，旧 `startQuick` 的 1s/2s 快速重试会连续撞在限流窗口里全部失败，用户只看到笼统的
+  `tunnelErrorExited`，误以为断网。
+- 修复：`startQuick` 采集 stderr 的 429/1015 信号；识别为限流时把退避拉长到 5s/10s
+  （仍可被 `stop()` 中断），三次全限流时报专门的 `tunnelErrorRateLimited`，双语文案引导
+  「等几分钟再试」。普通退出仍走 1s/2s + `tunnelErrorExited`，行为不变。
+- 回归：`tests/cloudflared-retry.spec.ts` 新增「429 全限流落专门错误键」与「限流退避 5s/10s」。
+
+## 2026-12-15 · iroh-serve Linux 产物改 musl 静态，修复低版本 glibc 机器启动失败
+
+- 现象：`iroh-serve-0.1.0-linux-amd64`（ubuntu-latest gnu 动态编）要求 `GLIBC_2.34`，
+  在 UOS / 银河麒麟等 glibc 2.28 的机器上加载即 `GLIBC_xxx not found`、code=1 退出，
+  iroh 隧道永远起不来（面板报 `irohErrorExited`，ticket 拿不到）。
+- 修复：`.github/workflows/iroh-serve.yml` 与 `scripts/build-iroh-serve.sh` 的 Linux 目标
+  （linux-amd64 / linux-arm64）改 `*-unknown-linux-musl` 静态链接，零 glibc 依赖；
+  arm64 交叉链接器用 musl.cc 预编译工具链。已下发的 0.1.0 linux-amd64 资产替换为 musl 版。
+- 坑位与排查：`PITFALLS.md` 新增「iroh-serve 的 glibc 版本兼容：Linux 目标必须 musl 静态编」。
+- 验证：`ldd | grep 'not found'` 为空、`strings | grep GLIBC_` 无高版本依赖，低版本 glibc 机器实测能拿到 TICKET。
+
+## 2026-12-15 · 修复 cloudflared 在跑时本机面板无法启动 iroh（判据 0 豁免）
+
+- 现象：cloudflared 隧道运行时（会合登录默认拉起），本机面板勾选 iroh 会被判据 0 挡成
+  `TUNNEL_MODE_ADMIN_DISABLED`，`POST /manage/iroh/settings` 403 → 勾选弹回 → iroh 永远起不来；
+  而会合服务走内部注入 `ensureIroh` 却能绕过 HTTP 判据 0 把两条隧道一起拉起，行为不一致。
+- 修复：`TUNNEL_MODE_EXEMPT_PATHS`（`src/host/router.ts`）加入 `/manage/iroh/start` 与
+  `/manage/iroh/settings`，与 status/stop 一起豁免判据 0；判据 1/2/3 不变，带 `cf-*` 的边缘
+  流量仍 403，`config/text` 依旧不豁免。iroh 卡片注释同步去掉「settings 未豁免」的旧假设。
+- 回归：`tests/admin-loopback-escalation.spec.ts` 的
+  “lets the LOCAL panel start/configure iroh while another tunnel is active”；SECURITY.md 同步。
+
+## 2026-12-15 · DS Bot 团队管理端点可选自动授权开关（配置 `dsBotAutoGrantAllRoots`）
+
+- **新增部署开关 `dsBotAutoGrantAllRoots`（默认 false）**：显式设为 true 时，DS Bot 团队结构写端点
+  （`create-bot` / `duplicate-bot` / `delete-bot` / `set-main`）不再要求设备具备「授权全部路径」
+  （`allowAllPaths`）。用于只有可信设备做团队管理的本机部署，解开「建第二个 Bot 才能建群聊、
+  但建 Bot 又要全路径授权」的死锁。
+- **影响面刻意收窄**：只放宽这几条团队管理端点的**准入门槛**——不改文件读写权限、
+  不关可见性过滤（`authorizeDsBotWrite` 仍逐实体校验，隐藏目标照样 404）、不动 scope 要求。
+  默认 false 保持既有部署行为零变化；安全权衡与可证伪断言见 `SECURITY.md`。
+- **传参链**：`cordis.patch.yml` config → `Config`（`src/index.ts`）→ `RemoteApiServerOptions`
+  （`src/host/server.ts`）→ `MobileGatewayOptions`（`src/host/ws-handler.ts`）→ `DsBotHandler`
+  （`src/host/ws-ds-bot.ts` 的 `hasAllRoots` 判据）。
+- 回归：`tests/ws-ds-bot-write.spec.ts` 的 `autoGrantAllRoots lets a non-all-roots device manage bots but still filters visibility`。
+
+## 2026-12-15 · Quick Tunnel 启动失败重试（issue IL2W5T）
+
+- `CloudflaredTunnelManager.startQuick()` 改为**最多 3 次**尝试：单次启动 15s 超时、失败递增退避
+  1s→2s、`stop()` 可随时中断退避/等待；全部失败才落结构化 `tunnelErrorExited`（末次 code/signal 作参数）。
+  修的是「拿到地址前 cloudflared 偶发退出（1015 限流 / invalid UUID 等）就只能手动重试」。
+- 阶段键沿用 `tunnelStageStarting`、错误键沿用 `tunnelErrorExited`，**不新增跨端词典项**；对外契约不变。
+- 回归：`tests/cloudflared-retry.spec.ts`（注入 spawn/sleep seam，覆盖首成功/第 3 次成功/全失败/退避时序/stop 中断）。
+
 ## 2026-12-15 · DS Bot 团队协作写面 + 只读面补全（能力位 `ds-bot-write-v1`，issue IL2S3S）
 
 - **新增移动端写帧**：客户端 `ds-bot-write`（`callId` + `endpoint` + `payload?`），服务端 `ds-bot-write-result`；

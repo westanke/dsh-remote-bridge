@@ -49,3 +49,7 @@
         remoteHost: 0.0.0.0
         port: 3090
         maxUploadBytes: 20971520
+        # DS Bot 团队结构写端点（create/duplicate/delete-bot、set-main）是否豁免
+        # 设备的「授权全部路径」门槛。源码默认 false；只为可信设备做团队管理的本机部署
+        # 才设为 true。只放宽准入门槛，不改文件权限、不过滤可见性（见 SECURITY.md）。
+        dsBotAutoGrantAllRoots: false

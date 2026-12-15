@@ -40,7 +40,7 @@ import path from 'node:path'
  *
  * ## 进程生命周期
  *
- * - [startQuick] spawn 一次；[stop] 结束进程。
+ * - [startQuick] 最多 spawn 3 次（失败递增退避、单次 15s 超时，issue IL2W5T）；[stop] 结束进程并中断重试。
  * - 进程非预期退出会通过 [onStatus] 回调把状态推进到 `stopped` 并留错误摘要。
  *
  * ## 地址归一
@@ -150,6 +150,8 @@ export const UNVERIFIED_DOWNLOAD_KEY = 'tunnelStageDownloadUnverified' as const
 export type TunnelErrorKey =
   /** cloudflared 进程退出且没拿到地址：`errorParams = { code, signal }`。 */
   | 'tunnelErrorExited'
+  /** Cloudflare 边缘对 Quick Tunnel 限流（stderr 有 429 / 1015），重试也全撞在窗口内。 */
+  | 'tunnelErrorRateLimited'
   /** 下载/解包失败（已脱敏，无参数）。 */
   | 'tunnelErrorDownload'
   /** 已经在运行，拒绝重复启动。 */
@@ -809,6 +811,23 @@ export interface TunnelEnabledStore {
 }
 
 /** 一次 cloudflared 子进程生命周期 + 对外状态机。 */
+/**
+ * Quick Tunnel 启动参数。失败重试的退避与超时由实现固定，不在此暴露；
+ * 这里只给测试注入 subprocess seam，生产代码不要传。
+ */
+export interface StartQuickOptions {
+  /** 仅测试注入：替换 spawn；默认走 node:child_process.spawn。 */
+  spawnFn?: typeof spawn
+  /** 仅测试注入：替换退避 sleep；默认 setTimeout。 */
+  sleepFn?: (ms: number, signal?: AbortSignal) => Promise<void>
+}
+
+/** 单次 spawn 尝试的结算。 */
+type QuickAttemptResult =
+  | { kind: 'url' }
+  | { kind: 'aborted' }
+  | { kind: 'failed'; failure: { code: string; signal: string; rateLimited: boolean } }
+
 export class CloudflaredTunnelManager {
   private process: ChildProcess | null = null
   private url: string | null = null
@@ -818,6 +837,8 @@ export class CloudflaredTunnelManager {
   private errorParams: Record<string, string | number> | undefined = undefined
   private listeners: Array<() => void> = []
   private activity: TunnelActivity = { stage: 'idle', labelKey: '', percent: null }
+  /** 进行中的 startQuick 重试循环控制器；stop() 用它中断退避/重试。 */
+  private startController: AbortController | null = null
 
   constructor(private readonly enabledStore?: TunnelEnabledStore) {}
 
@@ -909,10 +930,18 @@ export class CloudflaredTunnelManager {
 
   /**
    * 启动一次 Quick Tunnel。
+   *
+   * Quick Tunnel 的随机域名由 Cloudflare 边缘分配，偶发会在拿到地址前就退出
+   * （Cloudflare 1015 限流、invalid UUID length:0 等，issue IL2W5T）。旧实现只 spawn
+   * 一次就报 `tunnelErrorExited`，用户只能手动重试。这里改成**最多 3 次**、每次失败
+   * 递增退避 1s→2s、单次启动 15s 超时，且全程可被外部 [stop] 中断；全部失败才落结构化
+   * `tunnelErrorExited`，阶段键沿用 `tunnelStageStarting`，不新增跨端词典项。
+   *
    * @param exe cloudflared 可执行文件路径（来自 [ensureCloudflared]）
    * @param port bridge 监听端口，cloudflared 把外网请求转发到 localhost:port
+   * @param opts 仅测试注入用；生产调用不要传。
    */
-  async startQuick(exe: string, port: number): Promise<TunnelPublicState> {
+  async startQuick(exe: string, port: number, opts: StartQuickOptions = {}): Promise<TunnelPublicState> {
     if (this.process !== null && !this.process.killed) {
       // 结构化：客户端按 `tunnelErrorAlreadyRunning` 本地化，不需要读懂这句英文。
       // 这里抛 Error 而不是 ApiError：调用方（router）会把它包成 502/409，
@@ -923,43 +952,137 @@ export class CloudflaredTunnelManager {
     this.errorKey = undefined
     this.errorParams = undefined
     this.reportActivity({ stage: 'starting', labelKey: 'tunnelStageStarting', percent: null })
-    const child = spawn(
-      exe,
-      ['tunnel', '--url', `http://127.0.0.1:${port}`, '--no-autoupdate'],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
-    )
-    this.process = child
-    this.channel = 'quick'
-    this.emit()
 
-    const onData = (buf: Buffer): void => {
-      const found = extractQuickTunnelUrl(buf.toString('utf8'))
-      if (found !== null && this.url === null) {
-        this.url = found
-        this.clearActivity()
+    // 重试/退避/超时的固定口径（IL2W5T）：只在本函数内定义，不给调用方制造可漂移的配置面。
+    const MAX_ATTEMPTS = 3
+    const ATTEMPT_TIMEOUT_MS = 15_000
+    const sleep = opts.sleepFn ?? ((ms, signal) => new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms)
+      timer.unref?.()
+      signal?.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
+    }))
+
+    // stop() 期间发起的重试要用一个可中断的控制器；每次 startQuick 都换新的，
+    // 旧的 stop 不会误伤下一次启动。
+    const runController = new AbortController()
+    this.startController = runController
+    const spawnFn = opts.spawnFn ?? spawn
+
+    // 单次 spawn + 等地址：认「还活着才算我们的」，避免陈旧子进程 exit 回调
+    // 把新一轮刚拿到的 url 清掉。地址由 onData 写进 this.url 并 emit。
+    const spawnOnce = (): Promise<QuickAttemptResult> => new Promise((resolve) => {
+      let child: ChildProcess | null = null
+      let settled = false
+      // Cloudflare 边缘限流信号：stderr 里有 `429` 或 `1015`（TOO_MANY_REQUESTS），
+      // 这类失败快速重试只会继续撞在限流窗口内，要用更长的退避（见下方 retry 循环）。
+      let rateLimited = false
+      const finish = (value: QuickAttemptResult): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        runController.signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      }
+      const onAbort = (): void => {
+        if (child !== null && !child.killed) child.kill('SIGTERM')
+        finish({ kind: 'aborted' })
+      }
+      const timer = setTimeout(() => {
+        // 超时：杀掉本轮子进程，避免它稍后打印地址造成「状态说失败、url 却冒出来」的分裂。
+        if (child !== null && !child.killed) child.kill('SIGTERM')
+        finish({ kind: 'failed', failure: { code: 'timeout', signal: '?', rateLimited } })
+      }, ATTEMPT_TIMEOUT_MS)
+      timer.unref?.()
+      runController.signal.addEventListener('abort', onAbort, { once: true })
+
+      child = spawnFn(
+        exe,
+        ['tunnel', '--url', `http://127.0.0.1:${port}`, '--no-autoupdate'],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+      )
+      this.process = child
+      this.channel = 'quick'
+      this.emit()
+
+      const onData = (buf: Buffer): void => {
+        const text = buf.toString('utf8')
+        // 记录限流信号，供重试循环拉长退避；只匹配明确的 Cloudflare 限流词，不误伤普通日志。
+        if (/\b429\b|status\s*1015|error\s*1015|TOO_MANY_REQUESTS/i.test(text)) rateLimited = true
+        const found = extractQuickTunnelUrl(text)
+        if (found !== null && this.url === null) {
+          this.url = found
+          this.emit()
+          finish({ kind: 'url' })
+        }
+      }
+      child.stdout?.on('data', onData)
+      child.stderr?.on('data', onData)
+      child.on('exit', (code, signal) => {
+        const wasThis = this.process === child
+        if (!wasThis) return // 已被 stop()/新一轮接管，忽略陈旧 exit
+        this.process = null
+        this.channel = null
         this.emit()
+        if (this.url !== null) {
+          finish({ kind: 'url' })
+        } else {
+          finish({ kind: 'failed', failure: { code: String(code ?? '?'), signal: String(signal ?? '?'), rateLimited } })
+        }
+      })
+    })
+
+    let lastFailure: { code: string; signal: string; rateLimited: boolean } | null = null
+    // 限流退避比普通失败更长：1s/2s 会连续撞在 Cloudflare 的限流窗口里白等，
+    // 改成 5s/10s 给窗口一点恢复时间（仍可被 stop() 中断）。
+    const RATE_LIMIT_BACKOFF = [5_000, 10_000]
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+      if (runController.signal.aborted) {
+        this.clearActivity()
+        this.startController = null
+        return this.publicState
+      }
+      const result = await spawnOnce()
+      if (result.kind === 'url') {
+        // 地址已由 onData 写进 this.url 并 emit；重试循环到此为止。
+        this.clearActivity()
+        this.startController = null
+        return this.publicState
+      }
+      if (result.kind === 'aborted') {
+        // 外部 stop()：不落错误、不继续重试，活动阶段交给 stop() 清。
+        this.clearActivity()
+        this.startController = null
+        return this.publicState
+      }
+      lastFailure = result.failure
+      if (attempt < MAX_ATTEMPTS) {
+        const backoff = result.failure.rateLimited
+          ? (RATE_LIMIT_BACKOFF[attempt - 1] ?? 10_000)
+          : attempt * 1000 // 普通失败仍 1s → 2s
+        await sleep(backoff, runController.signal)
+        if (runController.signal.aborted) {
+          this.clearActivity()
+          this.startController = null
+          return this.publicState
+        }
       }
     }
-    child.stdout?.on('data', onData)
-    child.stderr?.on('data', onData)
-    child.on('exit', (code, signal) => {
-      const wasThis = this.process === child
-      this.process = null
-      this.channel = null
-      this.emit()
-      if (wasThis) {
-        if (this.url === null) {
-          // 结构化退出错误：code/signal 作为参数交给客户端插值。
-          this.setError(
-            'tunnelErrorExited',
-            `cloudflared exited (code=${code ?? '?'}, signal=${signal ?? '?'}) without a tunnel URL.`,
-            { code: String(code ?? '?'), signal: String(signal ?? '?') },
-          )
-        }
-        this.url = null
-        if (this.channel === null) this.clearActivity()
-      }
-    })
+
+    const code = lastFailure?.code ?? '?'
+    const signal = lastFailure?.signal ?? '?'
+    // 限流是外部服务端状态，快速重试只会加重；给用户明确文案，引导稍后再试。
+    if (lastFailure?.rateLimited) {
+      this.setError('tunnelErrorRateLimited', 'Cloudflare is rate-limiting quick tunnels (429/1015). Wait a few minutes and retry.', {})
+    } else {
+      this.setError(
+        'tunnelErrorExited',
+        `cloudflared exited (code=${code}, signal=${signal}) without a tunnel URL.`,
+        { code, signal },
+      )
+    }
+    this.url = null
+    this.clearActivity()
+    this.startController = null
     return this.publicState
   }
 
@@ -1003,11 +1126,15 @@ export class CloudflaredTunnelManager {
 
   /** 停止当前隧道。 */
   stop(): TunnelPublicState {
+    // 重试循环中的退避/等待也要被 stop 打断，否则用户点了停止还会看到第 2/3 次重试。
+    this.startController?.abort()
+    this.startController = null
     const child = this.process
     if (child !== null && !child.killed) child.kill('SIGTERM')
     this.process = null
     this.channel = null
     this.url = null
+    this.clearActivity()
     this.emit()
     return this.publicState
   }

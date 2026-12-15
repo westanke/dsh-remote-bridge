@@ -48,6 +48,8 @@ interface RemoteApiServerOptions {
   maxConnections?: number
   /** 单帧最大字节数（默认 1 MiB）。超限先补 `FRAME_TOO_LARGE` error 帧或 close reason，再 `close(1009)`。 */
   maxPayloadBytes?: number
+  /** DS Bot 团队结构写端点是否豁免设备 all-roots 门槛（默认 false，见 Config 注释）。 */
+  dsBotAutoGrantAllRoots?: boolean
   /** 心跳间隔（默认 30 s）。测试传小值，不必干等半分钟。 */
   heartbeatIntervalMs?: number
   /** 单连接事件队列上限（默认 512）。溢出按「丢可重建帧」策略处理。 */
@@ -277,6 +279,7 @@ export class RemoteApiServer implements RemoteControl {
         // 就 `close(1009)` —— 两个数字互相不知情（issue #10）。
         maxPayloadBytes: this.maxPayloadBytes,
         ...(options.dsBotSessions === undefined ? {} : { dsBotSessions: options.dsBotSessions }),
+        ...(options.dsBotAutoGrantAllRoots === undefined ? {} : { dsBotAutoGrantAllRoots: options.dsBotAutoGrantAllRoots }),
       },
     )
     // 隧道专用监听端口（issue #26 阶段 0.2）：只放行数据面（`/ws/mobile` + `/api/v1/**`），

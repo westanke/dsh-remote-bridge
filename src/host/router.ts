@@ -162,10 +162,16 @@ export const TUNNEL_MODE_EXEMPT_PATHS = new Set([
   '/manage/cloudflare/status',
   '/manage/cloudflare/activity',
   '/manage/cloudflare/stop',
-  // iroh（第二个 provider）：status 让面板知道在跑、stop 是唯一收场出口；
-  // settings 刻意不豁免（管理面关门时改 relay 走向没有任何正当用途）。
+  // iroh（第二个 provider）：与 cloudflared 并列的两条公网入口，用户可同时勾两个。
+  // status 让面板知道在跑、stop 是唯一收场出口；start/settings 必须一起豁免，否则
+  // cloudflared 一开（会合登录默认拉起），本机面板就再也无法启动或配置 iroh —— 而
+  // 会合服务走内部注入函数 ensureIroh 反而能绕过判据 0 把两个隧道一起拉起，出现
+  // 「会合能并存、面板启不来」的不一致。豁免的仍只是判据 0；判据 1/2/3 照旧，
+  // 真实隧道来源必带 cf-* 头，打这些端点照样 403；config/text 依旧绝不豁免。
   '/manage/iroh/status',
   '/manage/iroh/stop',
+  '/manage/iroh/start',
+  '/manage/iroh/settings',
   // 会合服务：隧道运行正是「地址变成公网地址」的时候，状态/开关/上报必须还能从本机
   // 面板驱动，否则用户永远报不上去。登录本身不豁免（要读凭据/写令牌）；退出必须豁免：
   // 现在登录默认拉起隧道，不豁免的话「退出 Gitee」永远被判据 0 挡在门外。

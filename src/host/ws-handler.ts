@@ -114,6 +114,8 @@ export interface MobileGatewayOptions {
   maxPayloadBytes?: number
   /** DS Bot 内部会话索引：普通会话面隐藏这些会话（由 index.ts 注入）。 */
   dsBotSessions?: DsBotSessionIndex
+  /** DS Bot 团队结构写端点是否豁免设备 all-roots 门槛（默认 false，见 Config 注释）。 */
+  dsBotAutoGrantAllRoots?: boolean
 }
 
 interface MobileSocketState {
@@ -511,6 +513,7 @@ export class MobileGatewayWsHandler {
         save: (deviceId, key, status, body) => this.database.saveIdempotent(deviceId, key, status, body),
       },
       options.dsBotSessions,
+      options.dsBotAutoGrantAllRoots,
     )
     // 连接策略持的是 sockets 的**引用**：心跳要遍历同一张表，stop() 清空后它自然看到 0 条。
     this.connectionPolicy = new MobileConnectionPolicy(this.maxConnections, this.heartbeatIntervalMs, this.sockets)

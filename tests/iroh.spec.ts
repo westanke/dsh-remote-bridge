@@ -201,13 +201,16 @@ describe('IrohTunnelManager', () => {
 })
 
 describe('iroh 管理面豁免表', () => {
-  it('only exempts status/stop — settings and start stay behind judgement 0', async () => {
+  it('exempts all four iroh endpoints from judgement 0 so two tunnels can coexist', async () => {
     const { TUNNEL_MODE_EXEMPT_PATHS } = await import('../src/host/router.ts')
+    // 2026-12-15：cloudflared 在跑时本机面板必须仍能启动/配置 iroh（会合服务走内部
+    // ensureIroh 本就能让两条隧道并存，面板不该被判据 0 挡住）。四条一起豁免判据 0。
     expect(TUNNEL_MODE_EXEMPT_PATHS.has('/manage/iroh/status')).toBe(true)
     expect(TUNNEL_MODE_EXEMPT_PATHS.has('/manage/iroh/stop')).toBe(true)
-    // 改 relay 与启动新入口都是写操作，隧道运行时必须关门（先停再改）。
-    expect(TUNNEL_MODE_EXEMPT_PATHS.has('/manage/iroh/settings')).toBe(false)
-    expect(TUNNEL_MODE_EXEMPT_PATHS.has('/manage/iroh/start')).toBe(false)
+    expect(TUNNEL_MODE_EXEMPT_PATHS.has('/manage/iroh/settings')).toBe(true)
+    expect(TUNNEL_MODE_EXEMPT_PATHS.has('/manage/iroh/start')).toBe(true)
+    // 能签发令牌的端点依旧绝不豁免。
+    expect(TUNNEL_MODE_EXEMPT_PATHS.has('/manage/config/text')).toBe(false)
   })
 })
 

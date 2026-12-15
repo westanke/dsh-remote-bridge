@@ -138,6 +138,7 @@ export type TunnelErrorKey =
   | 'tunnelErrorAlreadyRunning'
   | 'tunnelErrorDownload'
   | 'tunnelErrorExited'
+  | 'tunnelErrorRateLimited'
 
 /** Cloudflare 隧道的对外状态视图。 */
 export interface CloudflareTunnelState {

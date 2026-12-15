@@ -1488,6 +1488,32 @@ components:
             Optional structured supplement, only when a code has one (e.g.
             `RATE_LIMITED` → `retryAfterMs`). Never contains absolute host paths.
 
+    # DS Bot feed 事件字典（能力位 ds-bot-v1/write-v1，issue IL2S3S）：
+    # 对应 `ds-bot-feed` 推送帧的 `event` 字段。服务端实现见
+    # src/host/ds-bot-filter.ts 的 filterDsBotFeedEvent；未知/不可见事件一律丢弃。
+    # 共 8 类：`send-confirmed` 是第 8 类（早期调查报告只列了 7 类，漏了它）。
+    DsBotFeedEvent:
+      type: string
+      title: ds-bot-feed event
+      description: |
+        `ds-bot-feed` 主动推送帧的 `event` 取值。所有事件的 `data` 都由服务端按
+        会话/房间可见性裁剪后再下发；ownership 不满足的事件不发。
+        - `hello` / `revision`：握手信息与版本变更，data 含 revision/api/boot/seq/plugin/capabilities。
+        - `live`：工作/邮箱实时快照（filterDsBotLive 裁剪）。
+        - `message` / `stream`：聊天消息增量；`send-confirmed` 是发送确认（第 8 类，
+          与 message/stream 共用 ownership 过滤分支）。
+        - `notice`：待处理卡通知；`room`：房间变更（data 只有 roomId）。
+        客户端未知的新事件应忽略，不得据此推断归属或渲染。
+      enum:
+        - hello
+        - revision
+        - live
+        - message
+        - stream
+        - send-confirmed
+        - notice
+        - room
+
     # ── 通用内核调用面（issue #26 阶段 5，仅 dshrb-v1 子协议）─────────────────
     #
     # 这四个帧只在协商到 `dshrb-v1` 时存在；`dsh-mobile-v1` 的已发布 App 既不发送

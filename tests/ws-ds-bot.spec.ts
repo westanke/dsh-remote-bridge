@@ -574,6 +574,7 @@ describe('DsBotHandler feed', () => {
         yield { event: 'notice', data: { id: 'n1', botId: 'b1' } }
         yield { event: 'notice', data: { id: 'n2', botId: 'b2' } }
         yield { event: 'send-confirmed', data: { sessionId: 's-secret', id: 'sc' } }
+        yield { event: 'send-confirmed', data: { sessionId: 's1', id: 'sc-ok', token: 't' } }
         yield { event: 'stream', data: { sessionId: 's1', delta: 'd' } }
         yield { event: 'typing', data: { sessionId: 's1' } }
         yield { event: 'live', data: { work: { bots: { b1: {}, b2: {} } }, token: 't' } }
@@ -589,6 +590,7 @@ describe('DsBotHandler feed', () => {
       { kind: 'ds-bot-feed', data: { event: 'message', data: { sessionId: 's1', text: 'hi' } } },
       { kind: 'ds-bot-feed', data: { event: 'room', data: { roomId: 'r1' } } },
       { kind: 'ds-bot-feed', data: { event: 'notice', data: { id: 'n1', botId: 'b1' } } },
+      { kind: 'ds-bot-feed', data: { event: 'send-confirmed', data: { sessionId: 's1', id: 'sc-ok' } } },
       { kind: 'ds-bot-feed', data: { event: 'stream', data: { sessionId: 's1', delta: 'd' } } },
       {
         kind: 'ds-bot-feed',

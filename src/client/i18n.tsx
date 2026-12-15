@@ -288,6 +288,7 @@ const zh = {
   tunnelErrorAlreadyRunning: '隧道已经在运行中，请先停止。',
   tunnelErrorDownload: '下载 cloudflared 失败，请检查网络后重试；如需换源可设置 CLOUDFLARED_MIRROR。',
   tunnelErrorExited: 'cloudflared 已退出（code={code}，signal={signal}），未拿到隧道地址。',
+  tunnelErrorRateLimited: 'Cloudflare 正在限流快速隧道（429/1015），请等几分钟再点「开隧道」重试。',
   // 隧道按钮交互（本次手术的两位「主病号」）
   tunnelStopConfirm: '停止云隧道后，公网临时地址立即失效，正在经隧道连接的手机会断开。确定停止吗？',
   tunnelStartAndGenConfig: '开启隧道并生成短码',
@@ -619,6 +620,7 @@ const en: Messages = {
   tunnelErrorAlreadyRunning: 'The tunnel is already running. Stop it first.',
   tunnelErrorDownload: 'Downloading cloudflared failed. Check the network and retry; set CLOUDFLARED_MIRROR to use another source.',
   tunnelErrorExited: 'cloudflared exited (code={code}, signal={signal}) before a tunnel address was obtained.',
+  tunnelErrorRateLimited: 'Cloudflare is rate-limiting quick tunnels (429/1015). Wait a few minutes, then start the tunnel again.',
   // Tunnel button interactions (the two patients of this surgery)
   tunnelStopConfirm: 'Stopping the tunnel invalidates the public address immediately and disconnects phones currently connected through it. Stop anyway?',
   tunnelStartAndGenConfig: 'Start tunnel & generate code',

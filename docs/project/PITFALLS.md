@@ -2246,3 +2246,24 @@ REST 一起删掉，白写一遍还要维护。
 `X-DSH-Client`）；REST 保持原样，等它下线。
 
 **铁律**：REST 只减不增 —— 别在退役协议上做新功能。
+
+### iroh-serve 的 glibc 版本兼容：Linux 目标必须 musl 静态编
+
+**症状**：面板勾 iroh 隧道，serve 进程秒退、code=1、拿不到 ticket；管理 API 报
+`irohErrorExited`，但手动用相同参数跑**另一份**二进制却正常。
+
+**根因**：CI 在 `ubuntu-latest`（glibc 2.35）用默认 gnu target 编译，`cargo build` 出来的
+动态链接二进制要求 `GLIBC_2.29~2.34`。而 UOS / 银河麒麟等国产发行版是 glibc 2.28，
+加载时直接 `version 'GLIBC_2.34' not found` → code=1。`ldd <bin> | grep 'not found'`
+能一眼确诊；`strings <bin> | grep GLIBC_ | sort -Vu | tail` 看最高要求版本。
+本仓曾出现两份同名 `iroh-serve`：`/home/wangke/.dsh-workspace/iroh-bin/`（不兼容，CI 产物）
+与 `/home/wangke/.dsh/dsh-workspace/iroh-bin/`（兼容），排查时先确认桥 `dataDir` 到底用哪份。
+
+**现在怎么办**：`.github/workflows/iroh-serve.yml` 与 `scripts/build-iroh-serve.sh` 的
+Linux 目标（`linux-amd64` / `linux-arm64`）一律改 `*-unknown-linux-musl`，静态链接零 glibc
+依赖，一份覆盖所有发行版。arm64 交叉链接器用 musl.cc 的预编译工具链（ubuntu `musl-tools`
+只带 x86_64 的 musl-gcc）。`IROH_SERVE_BIN` 可指向自备兼容二进制应急。
+
+**铁律**：Linux 发布产物一律 musl 静态；发版前对 linux-amd64 跑
+`ldd | grep 'not found'` 必须为空、`strings | grep GLIBC_` 最高版本不得超过基线 2.28。
+不要再用 ubuntu-latest 的 gnu 动态产物当通用 Linux 包。

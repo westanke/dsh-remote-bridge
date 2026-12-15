@@ -1516,7 +1516,7 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | `ds-bot-write-result` | `ds-bot-write` 成功应答（能力位 `ds-bot-write-v1`）：`{ok:true, endpoint, callId, value}`，`value` 已按写后可见性裁剪；幂等回放同形；参数、归属与上游错误走 `error` 帧（含 `ds-bot/not-found` / `ds-bot/refused` / `ds-bot/conflict` / `ds-bot/outcome-unknown`） |
 | `ds-bot-unavailable` | 内核没有可用 ds-bot Remote 时的 `ds-bot-call` 应答：`{code, message}` |
 | `ds-bot-forbidden` | 缺 `chat.read` 时的 `ds-bot-call` 应答：`{code, message}` |
-| `ds-bot-feed` | **主动推送**（不带 `requestId`）：`{event, data}`；事件与数据按会话可见性过滤，未知/不可见事件丢弃 |
+| `ds-bot-feed` | **主动推送**（不带 `requestId`）：`{event, data}`；事件与数据按会话可见性过滤，未知/不可见事件丢弃。`event` 共 8 类：`hello` / `revision` / `live` / `message` / `stream` / `send-confirmed`（发送确认，实现里第 8 类，早期调查报告只列 7 类）/ `notice` / `room`，权威枚举见 `docs/api/asyncapi.yaml` 的 `DsBotFeedEvent`；其中 `room` 的 `data` 只有 `roomId`，`hello`/`revision` 只带白名单字段（revision/api/boot/seq/plugin/capabilities），其余事件按 ownership 过滤后透传 |
 | `ds-bot-feed-end` | **主动推送**（不带 `requestId`，在 `REQUEST_ID_ECHO_EXCLUDED_KINDS` 中）：`{reason, code?, message?}`，`reason` = `unsubscribed` / `forbidden` / `unavailable` / `closed` / `invalid-response` / `too-large` / `failed` |
 | `event` | 内部事件透传（与 `/api/v1/events` 同源，受 scope/授权过滤）；推送帧，不带 `requestId` |
 | `tasks` / `goal` / `goal-edit` / `goal-pause` / `goal-resume` / `goal-clear` | 任务/目标投影（tasks/goal 读基线，goal-* 为写应答带新 `ref` 或 `cleared:true`）。`goal-clear` 另带 `clearedAt` 与内核返回的墓碑 `ref`（revision = 清除前 + 1）。目标变化现在有推送帧 `goal-updated`（见下），不再要求客户端轮询 |

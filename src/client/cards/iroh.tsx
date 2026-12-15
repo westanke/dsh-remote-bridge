@@ -40,8 +40,9 @@ export function IrohSection(): JSX.Element {
   if (iroh === undefined) return <></>
   const running = iroh.running === true
   const customInvalid = relayMode === 'custom' && !/^https:\/\/\S+$/i.test(relayUrl.trim())
-  // 勾选即启动、取消即停止（用户口径「选择那个开启就默认要启动那个」）。停止必须先于
-  // 保存：serve 在跑时管理面被判据 0 关门，直接 POST /settings 会被 403。
+  // 勾选即启动、取消即停止（用户口径「选择那个开启就默认要启动那个」）。
+  // iroh 的 settings/start 已与其他隧道并列豁免判据 0，cloudflared 在跑时也能启停 iroh，
+  // 不会再把勾选弹回；取消勾选时先停 serve 再落盘，保持「先停后改」的次序。
   const toggleEnabled = async (next: boolean): Promise<void> => {
     setEnabled(next)
     if (next) {
@@ -100,8 +101,8 @@ export function IrohSection(): JSX.Element {
     </>}
 
     <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-      {/* 保存是写操作；隧道运行时被判据 0 挡住是**设计意图**（先停再改），
-          所以这里不只禁用按钮，还要让用户知道该按哪一步。 */}
+      {/* 保存 relay 改动会重启 serve，所以 iroh 正在跑时禁用按钮、要求「先停再改」——
+          这是 UX 次序，不是判据 0 的 403（settings 已豁免，cloudflared 在跑也能保存）。 */}
       <button
         className="daw-command"
         disabled={irohBusy || customInvalid || (running && managementLocked)}
