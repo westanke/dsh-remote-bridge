@@ -114,5 +114,7 @@ describe('普通会话面隐藏 DS Bot 内部会话', () => {
     expect(sessions.map(item => item.id)).toEqual(['session-user'])
     await expect(adapter.isSessionAuthorized(principal, 'session-bot')).resolves.toBe(false)
     await expect(adapter.isSessionAuthorized(principal, 'session-user')).resolves.toBe(true)
+    // DS Bot 自己的读写面仍要能看见这批会话（授权根判定不受普通会话隐藏影响）。
+    await expect(adapter.isSessionAuthorized(principal, 'session-bot', { includeHidden: true })).resolves.toBe(true)
   })
 })

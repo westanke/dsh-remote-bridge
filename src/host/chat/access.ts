@@ -17,7 +17,11 @@ import type { ChatAdapterInternals, ChatSessionView, ChatWorkspaceView, DshWorks
 
 /** access 家族的公开面（进 `DshChatAdapter` 的合并接口）。 */
 export interface AccessMethods {
-  isSessionAuthorized(principal: Principal, sessionId: string): Promise<boolean>
+  /**
+   * `includeHidden` 只给 DS Bot 这类「内部会话本来就是数据面」的调用方：普通会话面必须
+   * 继续把 DS Bot 内部会话藏起来，而 DS Bot 自己的读写面仍要按授权根判定同一批会话。
+   */
+  isSessionAuthorized(principal: Principal, sessionId: string, options?: { includeHidden?: boolean }): Promise<boolean>
   startEvents(signal: AbortSignal, emit: (event: WorkspaceEvent) => void): void
 }
 
@@ -34,17 +38,26 @@ export interface AccessInternalMethods {
 }
 
 export const accessMethods = {
-  async isSessionAuthorized(this: ChatAdapterInternals, principal: Principal, sessionId: string): Promise<boolean> {
+  async isSessionAuthorized(
+    this: ChatAdapterInternals,
+    principal: Principal,
+    sessionId: string,
+    options?: { includeHidden?: boolean },
+  ): Promise<boolean> {
     // 这条是**广播热路径**：每个 `chat.*` 事件、每条连接都要问一次。
     // 所以它必须尽量便宜：
     // 1. 先查 2 秒可见性缓存（命中即 O(1)）；
     // 2. 未命中再看 `sessionRootId` 缓存（进程级，按会话 id）；
     // 3. 两者都未命中才打内核（`sessionRootId` 内部有 promise 去重，不会并发风暴）。
-    const key = `${principalKey(principal)}\u0000${sessionId}`
-    const hidden = await this.hiddenSessionIds?.()
-    if (hidden?.has(sessionId) === true) {
-      this.rememberVisibility(key, false)
-      return false
+    // 缓存键必须区分「普通会话面」与「DS Bot 数据面」：同一会话在前者被隐藏、
+    // 在后者仍应通过授权根判定，不能复用前者的 false 结论。
+    const key = `${principalKey(principal)}\u0000${sessionId}${options?.includeHidden === true ? '\u0000includeHidden' : ''}`
+    if (options?.includeHidden !== true) {
+      const hidden = await this.hiddenSessionIds?.()
+      if (hidden?.has(sessionId) === true) {
+        this.rememberVisibility(key, false)
+        return false
+      }
     }
     const cached = this.sessionVisibility.get(key)
     const now = Date.now()

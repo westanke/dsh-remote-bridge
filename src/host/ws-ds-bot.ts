@@ -91,7 +91,11 @@ export class DsBotHandler {
   constructor(
     private remote: HostRemoteHandle | undefined,
     private readonly sendFrameFor: (key: unknown) => SendFrame,
-    private readonly isSessionAuthorized: (principal: Principal, sessionId: string) => Promise<boolean>,
+    private readonly isSessionAuthorized: (
+      principal: Principal,
+      sessionId: string,
+      options?: { includeHidden?: boolean },
+    ) => Promise<boolean>,
     private readonly idempotency?: KernelIdempotencyStore,
     private readonly sessions?: DsBotSessionIndex,
   ) {}
@@ -334,7 +338,10 @@ export class DsBotHandler {
   }
 
   private async visibilityFor(principal: Principal, raw: Record<string, unknown>): Promise<DsBotVisibility> {
-    return await buildDsBotVisibility(principal, raw, this.isSessionAuthorized)
+    // DS Bot 的 Bot / 群聊会话就是它的数据面：普通会话列表要隐藏它们，
+    // 但 DS Bot 读写可见性必须仍按授权根判定，不能被隐藏集合一票否决。
+    return await buildDsBotVisibility(principal, raw,
+      (p, sessionId) => this.isSessionAuthorized(p, sessionId, { includeHidden: true }))
   }
 
   private startFeed(key: unknown, principal: Principal, send: SendFrame): void {
