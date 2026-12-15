@@ -503,6 +503,9 @@ export class MobileGatewayWsHandler {
       undefined,
       key => (frame) => this.sendFrame(key as WebSocket, frame),
       (principal, sessionId) => this.chat.isSessionAuthorized(principal, sessionId),
+      // DS Bot 内部会话不在内核会话列表里，按工作区授权：能看见 DS Bot 工作区即可。
+      (principal, workspaceId) =>
+        this.chat.listWorkspaces(principal).then(items => items.some(item => item.id === workspaceId)),
       {
         read: (deviceId, key) => this.database.readIdempotent(deviceId, key),
         save: (deviceId, key, status, body) => this.database.saveIdempotent(deviceId, key, status, body),

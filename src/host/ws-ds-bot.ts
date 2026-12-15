@@ -96,6 +96,11 @@ export class DsBotHandler {
       sessionId: string,
       options?: { includeHidden?: boolean },
     ) => Promise<boolean>,
+    /**
+     * DS Bot 工作区授权判定。DS Bot 的 Bot/群聊会话不属于内核普通会话列表，
+     * 按会话查授权根查不到；授权边界是 DS Bot 工作区本身。
+     */
+    private readonly isWorkspaceAuthorized: (principal: Principal, workspaceId: string) => Promise<boolean>,
     private readonly idempotency?: KernelIdempotencyStore,
     private readonly sessions?: DsBotSessionIndex,
   ) {}
@@ -341,7 +346,8 @@ export class DsBotHandler {
     // DS Bot 的 Bot / 群聊会话就是它的数据面：普通会话列表要隐藏它们，
     // 但 DS Bot 读写可见性必须仍按授权根判定，不能被隐藏集合一票否决。
     return await buildDsBotVisibility(principal, raw,
-      (p, sessionId) => this.isSessionAuthorized(p, sessionId, { includeHidden: true }))
+      (p, sessionId) => this.isSessionAuthorized(p, sessionId, { includeHidden: true }),
+      (p, workspaceId) => this.isWorkspaceAuthorized(p, workspaceId))
   }
 
   private startFeed(key: unknown, principal: Principal, send: SendFrame): void {

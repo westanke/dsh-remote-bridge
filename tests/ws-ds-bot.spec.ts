@@ -110,6 +110,7 @@ function makeHandler(options: {
   remote?: HostRemoteHandle | undefined
   scopes?: string[]
   authorized?: (principal: Principal, sessionId: string) => Promise<boolean>
+  workspaceAuthorized?: boolean
 } = {}) {
   const sent = new Map<unknown, ServerFrame[]>()
   const sentFor = (key: unknown): ServerFrame[] => {
@@ -125,7 +126,12 @@ function makeHandler(options: {
     const send: SendFrame = frame => { sentFor(key).push(frame) }
     return send
   }
-  const handler = new DsBotHandler(options.remote, sendFrameFor, authorized)
+  const handler = new DsBotHandler(
+    options.remote,
+    sendFrameFor,
+    authorized,
+    async () => options.workspaceAuthorized === true,
+  )
   return { handler, sentFor, sent, principal: device(options.scopes) }
 }
 
@@ -391,6 +397,44 @@ describe('DsBotHandler call surface', () => {
       data: { code: 'ds-bot/not-found', message: 'DS Bot entity was not found.' },
     }])
     expect(remote.calls.map(c => c.endpoint)).toEqual(['state'])
+  })
+
+  it('authorizes DS Bot internal sessions through the DS Bot workspace root', async () => {
+    // DS Bot 的 Bot/群聊会话不在内核普通会话列表里，按会话查授权根查不到；
+    // 能看见 DS Bot 工作区时，该工作区里属于 DS Bot 的实体仍应可见。
+    const remote = fakeRemote({
+      invoke: () => ({
+        ok: true,
+        value: {
+          workspaceId: 'ws-dsbot',
+          bots: [{ id: 'b9', sessionId: 's-internal' }],
+          rooms: [],
+          agents: [],
+        },
+      }),
+    })
+    // 会话判定明确拒绝，只有工作区授权能让它可见。
+    const { handler, sentFor, principal } = makeHandler({
+      remote: remote.remote,
+      workspaceAuthorized: true,
+      authorized: async () => false,
+    })
+    await handler.handle('k1', principal, call('state', {}))
+    expect(sentFor('k1')).toHaveLength(1)
+    const [frame] = sentFor('k1')
+    expect(frame).toMatchObject({
+      kind: 'ds-bot-result',
+      data: {
+        ok: true,
+        endpoint: 'state',
+        value: {
+          workspaceId: 'ws-dsbot',
+          bots: [{ id: 'b9', sessionId: 's-internal' }],
+          rooms: [],
+          agents: [],
+        },
+      },
+    })
   })
 
   it('answers the same not-found for missing and unauthorized chat/room-chat/avatar targets', async () => {

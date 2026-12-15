@@ -24,6 +24,7 @@ export async function buildDsBotVisibility(
   principal: Principal,
   raw: Record<string, unknown>,
   isSessionAuthorized: (principal: Principal, sessionId: string) => Promise<boolean>,
+  authorizeWorkspace?: (principal: Principal, workspaceId: string) => Promise<boolean>,
 ): Promise<DsBotVisibility> {
   const bots = Array.isArray(raw.bots) ? raw.bots.filter(isRecord) : []
   const rooms = Array.isArray(raw.rooms) ? raw.rooms.filter(isRecord) : []
@@ -42,10 +43,17 @@ export async function buildDsBotVisibility(
   }
   for (const agent of agents) add(agent.sessionId)
   if (candidates.size > 4096) throw new ApiError(502, 'ds-bot/invalid-response', 'DS Bot returned too many sessions.')
+  // DS Bot 的 Bot/群聊会话建在 DS Bot 工作区里，内核 `sessions.list` 不把它们当作普通
+  // 会话列出（所以按会话查授权根查不到）。授权边界是**工作区**：设备能看见 DS Bot 工作区，
+  // 就能看见该工作区里属于 DS Bot 的 Bot / 群聊 / 成员会话。
+  const workspaceId = nonEmpty(raw.workspaceId)
+  const workspaceAllowed = workspaceId !== undefined && authorizeWorkspace !== undefined
+    ? await authorizeWorkspace(principal, workspaceId)
+    : false
   const cache = new Map<string, boolean>()
   for (const id of candidates) {
     if (id.length > MAX_SESSION_ID_LENGTH) { cache.set(id, false); continue }
-    cache.set(id, await isSessionAuthorized(principal, id))
+    cache.set(id, (await isSessionAuthorized(principal, id)) || workspaceAllowed)
   }
   const allowed = (id: string): boolean => cache.get(id.trim()) === true
   const allAllowed = (ids: string[]): boolean => ids.every(allowed)

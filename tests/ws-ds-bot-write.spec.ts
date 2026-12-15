@@ -82,6 +82,7 @@ function setup(options: {
   allowAllPaths?: boolean
   idempotency?: ReturnType<typeof makeIdempotency>['store']
   authorized?: (principal: Principal, sessionId: string) => Promise<boolean>
+  workspaceAuthorized?: boolean
 } = {}) {
   const frames: ServerFrame[] = []
   const store = options.idempotency
@@ -89,6 +90,7 @@ function setup(options: {
     options.remote,
     () => (frame => { frames.push(frame) }) as SendFrame,
     options.authorized ?? (async (_p, sessionId) => ALLOWED.has(sessionId)),
+    async () => options.workspaceAuthorized === true,
     store,
   )
   const write = (endpoint: unknown, payload?: unknown, callId = 'c1'): ClientFrame => ({

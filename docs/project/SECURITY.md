@@ -28,7 +28,9 @@
   且本层只读（端点白名单 `hello` / `state` / `chat` / `room-chat` / `notices` / `avatar`，无写端点）。
   内核远程调用按 owner 身份发出、**不做设备过滤**，因此过滤责任在桥：
   `src/host/ds-bot-filter.ts` 按 `state` 中 `bots` / `rooms` / `agents` 的会话归属用
-  `chat.isSessionAuthorized` 构造可见性，再裁剪 state/live/notices 与所有应答数据、推送事件，并剥离敏感键。
+  `chat.isSessionAuthorized`（`includeHidden: true`，DS Bot 数据面不受普通会话隐藏集合一票否决）与
+  DS Bot 工作区授权（`chat.listWorkspaces` 命中 `state.workspaceId`）共同构造可见性，
+  再裁剪 state/live/notices 与所有应答数据、推送事件，并剥离敏感键。
   **可证伪断言**：① 缺 `chat.read` 时 `ds-bot-call` 回 `ds-bot-forbidden`
   （`code:'FORBIDDEN_SCOPE'`）、订阅回 `ds-bot-feed-end {reason:'forbidden'}`，且**内核 `dsBot` 调用次数不增加**；
   ② 传入不在可见集合里的 `botId` / `roomId` / `chat` 会话时，桥回 `ds-bot/not-found`，
@@ -55,9 +57,13 @@
   `src/host/ds-bot-sessions.ts` 从 DS Bot raw `state` 聚合 Bot / 群聊 / 成员的 sessionId，且只在桥自己
   调用 `dsBot/call state` 时更新；`DshChatAdapter` 的 `listSessions`、`isSessionAuthorized` 与事件授权共用
   同一隐藏集合，因此内部会话不会出现在普通 `sessions` 列表、不会触发普通 `chat.*` 推送，也不会补推为普通
-  HITL 卡片（DS Bot 自己的 `state.work` / 写端点才暴露它们）。**可证伪断言**：① 隐藏集合内的
+  HITL 卡片（DS Bot 自己的 `state.work` / 写端点才暴露它们）。DS Bot 数据面用 `isSessionAuthorized`
+  的 `includeHidden: true` 分支，并把授权边界落到 **DS Bot 工作区**：`state.workspaceId` 命中设备可见
+  工作区时，该工作区里属于 DS Bot 的 Bot / 群聊 / 成员会话仍可见。**可证伪断言**：① 隐藏集合内的
   `listSessions` 结果不包含该会话；② 同一会话 `isSessionAuthorized` 返回 false；③ DS Bot 探测失败/
-  卸载时索引清空，普通会话恢复可见。回归钉子：`tests/ds-bot-sessions.spec.ts`。
+  卸载时索引清空，普通会话恢复可见；④ DS Bot 读写面用 `includeHidden: true` 时，未在内核会话列表里的
+  DS Bot 内部会话，仍只在能看见 DS Bot 工作区时放行（`buildDsBotVisibility` 的 `authorizeWorkspace`）。
+  回归钉子：`tests/ds-bot-sessions.spec.ts`、`tests/ws-ds-bot.spec.ts`。
 - **定时任务帧的授权边界（2026-11-28 起）**：`/ws/mobile` 的十种 `schedule-*` 帧按读写分档 ——
   `schedule-catalog`/`schedule-list`/`schedule-history`/`schedule-view` 要 `chat.read`，
   `schedule-create`/`schedule-edit`/`schedule-update`/`schedule-delete`/`schedule-run`/`schedule-delete-inactive`
