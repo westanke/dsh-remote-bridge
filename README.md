@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="./README.en.md">English</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-v3.0.0-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-v3.0.1-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-586069">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
@@ -594,7 +594,7 @@ v2.5.0 在 DSH **0.2.1-rc.2** 上完成真机验证：14/14 宿主服务全部�
 （tag `dsh-v0.3.0-rc.1`，commit `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`），兼容范围见上文 `engines.dsh`。
 CI 覆盖 Windows、Ubuntu 和 macOS，内核档位为 `0.3.0-rc.1`（issue #36 起由两档 `0.2.x` 收成一档）。
 
-**当前 HEAD（v3.0.0 + 未发版改动）的测试集**：135 个测试文件 / **1637 个用例**（`npx vitest run` 统计）。v3.0.0 把内核基线抬到 0.3.0-rc.1 并迁移三条端点（`models/catalog` / `models/initializeDefaultModel` / `desktopFiles/canOpen`），破坏性、只认新端点；v2.28.0 的语言联动与客户端申报（331 处双语文案、`message.locale`、`X-DSH-Client`、`[client-brief]` 注入）、v2.27.x 的翻译调用面与 REST 弃用登记、v2.20 的图片块投影与短 TTL 缓存都在这条线上（明细见 `docs/project/CHANGELOG-DEV.md`）。合并前的 `pnpm check` 是完整门禁。
+**当前 HEAD（v3.0.1）的测试集**：135 个测试文件 / **1637 个用例**（`npx vitest run` 统计）。v3.0.1 收进 DS Bot 读写访问面与团队协作写端点（issue IL2S3S）、cloudflared 限流识别与针对性退避、iroh-serve Linux 改 musl 静态编；v3.0.0 把内核基线抬到 0.3.0-rc.1 并迁移三条端点（`models/catalog` / `models/initializeDefaultModel` / `desktopFiles/canOpen`），破坏性、只认新端点；v2.28.0 的语言联动与客户端申报（331 处双语文案、`message.locale`、`X-DSH-Client`、`[client-brief]` 注入）、v2.27.x 的翻译调用面与 REST 弃用登记、v2.20 的图片块投影与短 TTL 缓存都在这条线上（明细见 `docs/project/CHANGELOG-DEV.md`）。合并前的 `pnpm check` 是完整门禁。
 
 **v2.16.0 的验证状态**：95 个测试文件 / **1073 个用例**全绿、`typecheck`/`docs:check`/构建通过。
 这一版把配置码升级成**有序候选列表**（`MOB-016`，issue IKX5K7）：一个 `DSH1:` 同时带隧道、LAN
@@ -706,7 +706,7 @@ DSH **0.2.1-rc.3** 隔离实例上**实跑验过**，不是静态推断：插件
 
 ## 项目信息
 
-- 当前版本：`v3.0.0`
+- 当前版本：`v3.0.1`
 - **v3.0.0 是 DSH 0.3.0-rc.1 适配版（破坏性）**：内核基线抬到 `0.3.0-rc.1`，
   `engines.dsh` = `>=0.3.0-rc.1 <0.4.0`；**内核仍在 `0.2.x` 的部署请继续用桥 `2.28.0`，不要升到本版**。
   原因是 `0.3.0-rc.1` 把模型目录从 `session` 命名空间搬到 `models`、从 `SessionController` 搬到

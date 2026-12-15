@@ -2,6 +2,18 @@
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
 
+## 3.0.1 · DS Bot 读写面收尾 + 隧道健壮性（2026-12-15 发布）
+
+- DS Bot（issue IL2S3S）：新增 2 能力位、读写帧面与团队协作写端点；普通会话面隐藏 DS Bot
+  内部会话，读写面可见性不再被普通会话隐藏一票否决；按工作区授权内部会话修复 Bot 列表为空。
+  新增 `dsBotAutoGrantAllRoots` 开关，解开配对设备无 all-paths 授权时无法建 Bot/群聊的死锁。
+  handler 层补齐读端点（room-progress/group-rows/group-search/group-relay-replies/models）与
+  22 个写端点的测试，32 个写端点全部有用例覆盖。
+- cloudflared：识别 stderr 429/1015 限流信号，退避拉长到 5s/10s，三次全限流报专门的
+  `tunnelErrorRateLimited`（此前会误报 `tunnelErrorExited`）；cloudflared 在跑时不再挡住 iroh。
+- iroh-serve：Linux 目标改 `*-unknown-linux-musl` 静态编，修复低版本 glibc（UOS/银河麒麟）机器启动失败。
+- 门禁：`pnpm check`（typecheck / test / docs:check / build）全绿。
+
 ## 2026-12-15 · cloudflared 限流识别与针对性退避（tunnelErrorRateLimited）
 
 - 现象：Quick Tunnel 被 Cloudflare 边缘限流（stderr `status 429` / `1015 TOO_MANY_REQUESTS`）

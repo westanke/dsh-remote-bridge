@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="./README.md">中文</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-v3.0.0-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-v3.0.1-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-586069">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
@@ -715,7 +715,7 @@ inside the zero-change set, and 4 slots retained with 0 removed.
 
 ## Project
 
-- Version: `v3.0.0`
+- Version: `v3.0.1`
 - **v3.0.0 is the DSH 0.3.0-rc.1 adaptation (breaking)**: the kernel baseline moves to `0.3.0-rc.1`,
   `engines.dsh` = `>=0.3.0-rc.1 <0.4.0`; **deployments still on a `0.2.x` kernel should use the previous release (bridge `2.28.0`)**
   and must not upgrade to this release. The reason is that `0.3.0-rc.1` moved the model catalog out of the
