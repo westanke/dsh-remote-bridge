@@ -371,6 +371,8 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/rendezvous/crypto.ts` | file | 房间密钥、HKDF+AES-256-GCM 信封、二维码载荷（buildQr/parseQr） |
 | `src/host/rendezvous/payload.ts` | file | 会合文件与密文载荷形状：buildPayload/sealFile/openFile/parsePayload |
 | `src/host/rendezvous/gitee.ts` | file | Gitee OpenAPI 最小客户端：密码模式换令牌、刷新、建仓、写文件 |
+| `src/host/rendezvous/github.ts` | file | GitHub 会合仓库客户端（issue IL3GWH）：PAT 取登录名、建私有仓、contents 写文件、raw 地址 |
+| `src/host/rendezvous/atomgit.ts` | file | AtomGit 会合仓库客户端（issue IL3GWH）：PAT 取登录名、建私有仓、contents 写文件、raw 地址 |
 | `src/host/rendezvous/service.ts` | file | RendezvousService：令牌与房间配置持久化、立即发布、定时上报、状态 |
 | `src/host/rendezvous/addresses.ts` | file | 会合上报地址口径：只含用户勾选开启的通道（Cloudflare enabled / iroh enabled） |
 | `src/host/routes/registry.ts` | file | 路由注册表：path → handler 一屏总览（有序 first-match-wins，routes 为文档性字面量） |

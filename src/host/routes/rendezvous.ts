@@ -58,8 +58,12 @@ export async function manageRendezvous(ctx: RouteCtx): Promise<boolean> {
     const token = optionalText(body.token, '令牌')
     if (token === null) throw new ApiError(400, 'BODY_INVALID', '令牌不能为空。')
     try {
-      const status = await service.loginWithToken(token)
-      options.database.audit('admin', 'loopback-admin', 'rendezvous.login', undefined, undefined, { login: status.login, mode: 'token' }, requestId)
+      const rawPlatform = typeof body.platform === 'string' ? body.platform : 'gitee'
+      if (rawPlatform !== 'gitee' && rawPlatform !== 'github' && rawPlatform !== 'atomgit') {
+        throw new ApiError(400, 'BODY_INVALID', '平台只能是 gitee / github / atomgit。')
+      }
+      const status = await service.loginWithToken(token, rawPlatform)
+      options.database.audit('admin', 'loopback-admin', 'rendezvous.login', undefined, undefined, { login: status.login, mode: 'token', platform: rawPlatform }, requestId)
       sendJson(res, 200, status)
     } catch (error) {
       throw new ApiError(401, 'RENDEZVOUS_LOGIN_FAILED', safe(error))
@@ -199,4 +203,3 @@ function sendHtml(res: RouteCtx['res'], status: number, title: string, body: str
   res.setHeader('cache-control', 'no-store')
   res.end(`<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font-family:system-ui;padding:40px;max-width:520px;margin:auto"><h2>${title}</h2><p>${body}</p></body>`)
 }
-

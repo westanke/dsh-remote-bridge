@@ -1,8 +1,10 @@
 import type { WorkspaceDatabase } from '../database.ts'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { buildConfigCode, createBridgeIdentity, createRoomKey, deviceFile, hostManifestFile, parseRoomKey, signSnapshot } from './crypto.ts'
+import { buildConfigCode, createBridgeIdentity, createRoomKey, deviceFile, hostManifestFile, parseRendezvousPlatform, parseRoomKey, signSnapshot, type RendezvousPlatform } from './crypto.ts'
 import { buildPayload, sealFile, type RendezvousIroh, type RendezvousPairing } from './payload.ts'
-import { GiteeClient, GiteeError, type GiteeRepo, type GiteeTokens } from './gitee.ts'
+import { GiteeClient, GiteeError, type GiteeRepo, type GiteeTokens, type RendezvousClient } from './gitee.ts'
+import { GitHubClient } from './github.ts'
+import { AtomGitClient } from './atomgit.ts'
 import type { CandidateScope } from '../config-text.ts'
 import { PLUGIN_VERSION } from '../../shared/version.ts'
 
@@ -30,6 +32,8 @@ const REFRESH_MARGIN_MS = 2 * 60 * 1000
 interface StoredConfig {
   enabled: boolean
   scope: CandidateScope
+  /** 会合仓库所在平台（issue IL3GWH）；旧配置缺省 gitee */
+  platform: RendezvousPlatform
   login: string
   repo: GiteeRepo | null
   privateRepo: boolean
@@ -47,6 +51,8 @@ interface StoredConfig {
 
 export interface RendezvousStatus {
   available: boolean
+  /** 当前令牌登录的平台 */
+  platform: RendezvousPlatform
   /** 是否配置了 OAuth 应用（浏览器授权登录需要它；私人令牌模式不需要）。 */
   passwordLogin: boolean
   /** 与 passwordLogin 同义，语义更准确：面板据此显示「登录 Gitee」按钮。 */
@@ -95,6 +101,8 @@ export interface RendezvousServiceOptions {
    */
   readIroh?: () => RendezvousIroh | null
   client?: GiteeClient
+  /** 按平台覆盖 client（测试用）；未给的非 gitee 平台用内置实现 */
+  clients?: Partial<Record<RendezvousPlatform, RendezvousClient>>
   now?: () => number
 }
 
@@ -119,6 +127,8 @@ export class RendezvousService {
   private readonly client: GiteeClient
   /** 测试注入的固定 client；真实运行按设置里的 OAuth 应用临时构造。 */
   private readonly injectedClient: GiteeClient | undefined
+  /** 三平台令牌登录共用的 client 集合（issue IL3GWH）；gitee 复用注入的 client。 */
+  private readonly clients: Record<RendezvousPlatform, RendezvousClient>
   private readonly now: () => number
   /** 浏览器授权的一次性 state → 回调参数；10 分钟过期，进程重启即清空。 */
   private readonly pendingOAuth = new Map<string, { redirectUri: string; expiresAt: number; repoName?: string; privateRepo: boolean }>()
@@ -139,6 +149,11 @@ export class RendezvousService {
     this.readIroh = options.readIroh
     this.injectedClient = options.client
     this.client = options.client ?? new GiteeClient()
+    this.clients = {
+      gitee: options.client ?? new GiteeClient(),
+      github: options.clients?.github ?? new GitHubClient(options.now === undefined ? {} : { now: options.now }),
+      atomgit: options.clients?.atomgit ?? new AtomGitClient(options.now === undefined ? {} : { now: options.now }),
+    }
     this.now = options.now ?? Date.now
     this.filePath = deviceFile(this.deviceId)
   }
@@ -147,12 +162,13 @@ export class RendezvousService {
     const config = this.loadConfig()
     const repo = config.repo
     const roomKey = config.roomKey === '' ? null : config.roomKey
+    const platform = parseRendezvousPlatform(config.platform)
     const filePath = repo !== null && roomKey !== null ? this.filePath : null
     let code: string | null = null
     if (repo !== null && roomKey !== null && filePath !== null && config.login !== '') {
       try {
         code = buildConfigCode(
-          { repo: `${repo.owner}/${repo.name}`, branch: repo.branch, path: filePath, key: roomKey, login: config.login, pub: config.publicKey, exp: config.codeExpiresAt },
+          { repo: `${repo.owner}/${repo.name}`, branch: repo.branch, path: filePath, key: roomKey, login: config.login, pub: config.publicKey, exp: config.codeExpiresAt, p: platform },
           this.now(),
         )
       } catch {
@@ -161,6 +177,7 @@ export class RendezvousService {
     }
     return {
       available: true,
+      platform,
       passwordLogin: this.oauthClient().hasOauthApp(),
       oauthLogin: this.oauthClient().hasOauthApp(),
       oauthClientId: this.oauthApp().clientId,
@@ -175,7 +192,7 @@ export class RendezvousService {
       lastPublishedAt: config.lastPublishedAt,
       lastError: config.lastError,
       filePath,
-      rawUrl: repo !== null && filePath !== null ? this.client.rawUrl(repo, filePath) : null,
+      rawUrl: repo !== null && filePath !== null ? this.clients[platform].rawUrl(repo, filePath) : null,
       code,
       codeExpiresAt: config.codeExpiresAt,
       codeExpired: config.codeExpiresAt > 0 && config.codeExpiresAt <= this.now(),
@@ -223,17 +240,27 @@ export class RendezvousService {
   }
 
   /** 私人令牌登录：不需要 OAuth 应用。 */
-  async loginWithToken(token: string, options: { repoName?: string; privateRepo?: boolean } = {}): Promise<RendezvousStatus> {
-    return this.completeLogin(await this.client.tokenLogin(token), options)
+  async loginWithToken(
+    token: string,
+    platform: RendezvousPlatform,
+    options: { repoName?: string; privateRepo?: boolean } = {},
+  ): Promise<RendezvousStatus> {
+    const client = this.clients[parseRendezvousPlatform(platform)]
+    return this.completeLogin(await client.tokenLogin(token), options, parseRendezvousPlatform(platform))
   }
 
-  private async completeLogin(tokens: GiteeTokens, options: { repoName?: string; privateRepo?: boolean }): Promise<RendezvousStatus> {
+  private async completeLogin(
+    tokens: GiteeTokens,
+    options: { repoName?: string; privateRepo?: boolean },
+    platform: RendezvousPlatform = 'gitee',
+  ): Promise<RendezvousStatus> {
     // 仓库名固定且必须私有：会合文件里有 autoPairKey 与局域网地址，
     // 公开仓库等于把这些交给所有人，不提供改名的意义。
     const repoName = DEFAULT_REPO
     const privateRepo = true
-    const repo = await this.client.ensureRepo(tokens, repoName, privateRepo)
+    const repo = await this.clients[platform].ensureRepo(tokens, repoName, privateRepo)
     const config = this.loadConfig()
+    config.platform = platform
     if (config.roomKey === '') config.roomKey = createRoomKey()
     if (config.publicKey === '') {
       const identity = createBridgeIdentity()
@@ -399,6 +426,8 @@ export class RendezvousService {
     }
     const repo = config.repo
     if (repo === null) throw new RendezvousUnavailableError('NO_REPO', '还没有选择会合仓库')
+    const platform = parseRendezvousPlatform(config.platform)
+    const client = this.clients[platform]
     // 会合点固定上报**全部**可达地址：局域网、虚拟网、IPv6、隧道。客户端按本机
     // 能力过滤并分档探活，桥这里不做范围裁剪（否则出门就少一条路）。
     const addresses = this.resolveAddresses('all').filter((url) => /^https?:\/\//i.test(url))
@@ -408,7 +437,8 @@ export class RendezvousService {
       throw new RendezvousUnavailableError('NO_ADDRESS', config.lastError)
     }
 
-    if (tokens.expiresAt > 0 && tokens.expiresAt - this.now() < REFRESH_MARGIN_MS && tokens.refreshToken !== '') {
+    // 只有 Gitee OAuth 令牌会过期；GitHub/AtomGit 私人令牌 expiresAt=0，不走刷新。
+    if (platform === 'gitee' && tokens.expiresAt > 0 && tokens.expiresAt - this.now() < REFRESH_MARGIN_MS && tokens.refreshToken !== '') {
       // OAuth 登录的 refresh_token 要带 client_id/client_secret；私人令牌没有 refresh，走不到这里。
       const oauth = this.oauthClient()
       tokens = await (oauth.hasOauthApp() ? oauth : this.client).refresh(tokens)
@@ -435,7 +465,7 @@ export class RendezvousService {
     const file = sealFile(config.roomKey, seq, payload)
     const signed = { ...file, sig: signSnapshot(config.privateKey, seq, file.blob) }
     try {
-      await this.client.writeFile(tokens, repo, this.filePath, `${JSON.stringify(signed)}\n`, `rendezvous: seq ${seq}`)
+      await client.writeFile(tokens, repo, this.filePath, `${JSON.stringify(signed)}\n`, `rendezvous: seq ${seq}`)
       // 私有仓库：同账号客户端无需房间密钥，直接读明文地址（仓库权限即访问控制）。
       // 公开仓库不写这份，避免把局域网/IPv6 地址暴露给所有人。
       if (config.privateRepo) {
@@ -517,6 +547,7 @@ export class RendezvousService {
         return {
           enabled: parsed.enabled === true,
           scope: parsed.scope === 'lan' || parsed.scope === 'wan' || parsed.scope === 'tun' ? parsed.scope : 'all',
+          platform: parseRendezvousPlatform(parsed.platform),
           login: typeof parsed.login === 'string' ? parsed.login : '',
           repo: validRepo(parsed.repo) ? parsed.repo : null,
           privateRepo: parsed.privateRepo === true,
@@ -536,6 +567,7 @@ export class RendezvousService {
     return {
       enabled: false,
       scope: 'all',
+      platform: 'gitee',
       login: '',
       repo: null,
       privateRepo: false,

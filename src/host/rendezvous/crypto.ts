@@ -198,6 +198,14 @@ export function parseQr(text: string): RendezvousQr {
  */
 export const CONFIG_CODE_PREFIX = 'DSH1:'
 
+/** 会合仓库所在平台（issue IL3GWH）；缺省 gitee 保持旧配置码兼容。 */
+export type RendezvousPlatform = 'gitee' | 'github' | 'atomgit'
+
+/** 从配置码/配置里读平台，任何未知值都回落 gitee（fail-closed 到原行为）。 */
+export function parseRendezvousPlatform(value: unknown): RendezvousPlatform {
+  return value === 'github' || value === 'atomgit' ? value : 'gitee'
+}
+
 export interface RendezvousCode {
   v: 1
   k: 'rdv'
@@ -211,6 +219,8 @@ export interface RendezvousCode {
   pub: string
   /** 过期时间（毫秒时间戳） */
   exp: number
+  /** 仓库所在平台；可选，缺省 gitee（旧配置码没有此字段） */
+  p?: RendezvousPlatform
 }
 
 export function buildConfigCode(input: Omit<RendezvousCode, 'v' | 'k'>, now: number): string {
@@ -224,6 +234,7 @@ export function buildConfigCode(input: Omit<RendezvousCode, 'v' | 'k'>, now: num
     login: input.login.trim(),
     pub: input.pub.trim(),
     exp: input.exp,
+    ...(input.p === undefined ? {} : { p: input.p }),
   }
   if (!Number.isFinite(payload.exp) || payload.exp <= now) throw new Error('配置码过期时间必须晚于现在')
   return CONFIG_CODE_PREFIX + Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')
@@ -247,5 +258,6 @@ export function parseConfigCode(text: string, now: number): RendezvousCode {
   if (typeof code.login !== 'string' || code.login === '') throw new Error('配置码缺少账号')
   if (typeof code.pub !== 'string' || Buffer.from(code.pub, 'base64url').length !== 32) throw new Error('配置码缺少桥公钥')
   if (typeof code.exp !== 'number' || code.exp <= now) throw new Error('配置码已过期，请在桥面板重新生成')
-  return code as RendezvousCode
+  const platform = parseRendezvousPlatform(code.p)
+  return { ...code, p: platform } as RendezvousCode
 }

@@ -82,6 +82,8 @@ export interface ConfigTextEndpoint {
 /** 会合服务状态（`GET /manage/rendezvous/status`）。 */
 export interface RendezvousStatus {
   available: boolean
+  /** 当前令牌登录的平台 */
+  platform: 'gitee' | 'github' | 'atomgit'
   passwordLogin: boolean
   oauthLogin: boolean
   oauthClientId: string
@@ -456,11 +458,11 @@ export class WorkspaceApi {
     })
   }
 
-  /** 私人令牌登录（不需要 OAuth 应用）。 */
-  async rendezvousTokenLogin(token: string): Promise<RendezvousStatus> {
+  /** 私人令牌登录（不需要 OAuth 应用）。platform 缺省 gitee。 */
+  async rendezvousTokenLogin(token: string, platform: 'gitee' | 'github' | 'atomgit' = 'gitee'): Promise<RendezvousStatus> {
     return this.manageJson('/rendezvous/token', {
       method: 'POST',
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ token, platform }),
     })
   }
 

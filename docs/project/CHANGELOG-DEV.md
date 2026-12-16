@@ -11,6 +11,18 @@
   （用户已确认）。同账号多桥隔离语义不变。
 - 回归：`tests/rendezvous.spec.ts` 新增同机同端口恒定、大小写归一化、换端口/机器换名、UUID 形状与文件名派生。
 
+## 未发布 · 会合令牌支持 GitHub / AtomGit（issue IL3GWH）
+
+- 面板：私人令牌登录从「高级」折叠提出到 OAuth 上方，新增平台下拉（Gitee / GitHub / AtomGit）；
+  另隐藏配对码下方自动列出的探测地址列表（保留配对码与有效期）。
+- 桥端：新增 `RendezvousClient` 公共接口与 `GitHubClient` / `AtomGitClient` 两个实现（仅令牌模式）；
+  `RendezvousService` 按持久化 platform 选 client，OAuth/密码/刷新仍仅 Gitee；令牌不进日志。
+- 配置码：`RendezvousCode` 加**可选** `p`（gitee/github/atomgit），缺省 gitee，旧码继续可用；
+  手机端须升级才能在非 Gitee 平台读到地址（dsh-Chat issue IL3GWI）。
+- 差异要点：GitHub 鉴权 Bearer + JSON、contents 新建/更新都用 PUT、私有仓 raw 不可用（读取走 API）；
+  AtomGit v5 同构但 Bearer + JSON、contents 新建 POST / 更新 PUT。
+- 回归：三平台 client 单测（登录/建仓/写文件/raw）、配置码 platform 往返 + 旧码兼容、路由平台参数校验。
+
 ## 3.0.2 · Timeline 只读投影面（2026-12-16 发布，issue IL00L4）
 
 - 新增能力位 `mobile-timeline-v1` 与两帧：`timeline`（读帧应答，读 `session/projections`

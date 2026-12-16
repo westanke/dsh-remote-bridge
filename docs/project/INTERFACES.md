@@ -630,6 +630,11 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export function seal` | `src/host/rendezvous/crypto.ts` | function |
 | `export function open` | `src/host/rendezvous/crypto.ts` | function |
 | `export function stableDeviceId` | `src/host/rendezvous/crypto.ts` | function |
+| `export type RendezvousPlatform` | `src/host/rendezvous/crypto.ts` | type |
+| `export function parseRendezvousPlatform` | `src/host/rendezvous/crypto.ts` | function |
+| `export interface RendezvousClient` | `src/host/rendezvous/gitee.ts` | interface |
+| `export class GitHubClient` | `src/host/rendezvous/github.ts` | class |
+| `export class AtomGitClient` | `src/host/rendezvous/atomgit.ts` | class |
 | `export function buildQr` | `src/host/rendezvous/crypto.ts` | function |
 | `export function buildConfigCode` | `src/host/rendezvous/crypto.ts` | function |
 | `export function parseConfigCode` | `src/host/rendezvous/crypto.ts` | function |

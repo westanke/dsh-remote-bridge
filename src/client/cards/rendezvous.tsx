@@ -19,6 +19,7 @@ export function RendezvousSection(): JSX.Element {
   const [busy, setBusy] = useState(false)
   const [oauthPending, setOauthPending] = useState(false)
   const [token, setToken] = useState('')
+  const [tokenPlatform, setTokenPlatform] = useState<'gitee' | 'github' | 'atomgit'>('gitee')
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const [redirectUri, setRedirectUri] = useState('')
@@ -73,7 +74,31 @@ export function RendezvousSection(): JSX.Element {
 
     {status?.available === true && !loggedIn && <div style={{ marginTop: 10 }}>
       <div className="daw-list-meta" style={{ marginTop: 2 }}>{t('rendezvousFixedRepo')}</div>
+      {/* 令牌登录置顶（用户 2026-12-16 定）：三平台都能用，OAuth 应用只 Gitee 用，退到下面。 */}
       <div style={{ marginTop: 10 }}>
+        <div className="daw-list-meta"><strong>{t('rendezvousTokenLogin')}</strong></div>
+        <label className="daw-field" style={{ marginTop: 6 }}><span>{t('rendezvousTokenPlatform')}</span>
+          <select className="daw-input" value={tokenPlatform} onChange={event => setTokenPlatform(event.target.value as 'gitee' | 'github' | 'atomgit')}>
+            <option value="gitee">Gitee</option>
+            <option value="github">GitHub</option>
+            <option value="atomgit">AtomGit</option>
+          </select>
+        </label>
+        <label className="daw-field" style={{ marginTop: 6 }}><span>{t('rendezvousTokenLabel')}</span>
+          <input className="daw-input" type="password" value={token} spellCheck={false} disabled={busy} onChange={event => setToken(event.target.value)} />
+        </label>
+        <div className="daw-list-meta" style={{ marginTop: 4 }}>
+          {tokenPlatform === 'github' ? t('rendezvousTokenHintGithub') : tokenPlatform === 'atomgit' ? t('rendezvousTokenHintAtomgit') : t('rendezvousTokenHint')}
+        </div>
+        {tokenPlatform !== 'gitee' && <div className="daw-list-meta" style={{ marginTop: 4 }}>{t('rendezvousPlatformNote')}</div>}
+        <button
+          className="daw-command primary"
+          style={{ marginTop: 8 }}
+          disabled={busy || token.trim() === ''}
+          onClick={() => run(() => api.rendezvousTokenLogin(token.trim(), tokenPlatform))}
+        >{t('rendezvousTokenLogin')}</button>
+      </div>
+      <div style={{ marginTop: 14 }}>
         <div className="daw-list-meta"><strong>{t('rendezvousOauthTitle')}</strong></div>
         <label className="daw-field" style={{ marginTop: 6 }}><span>{t('rendezvousOauthClientId')}</span>
           <input className="daw-input" value={clientId} spellCheck={false} disabled={busy || oauthPending} onChange={event => setClientId(event.target.value)} />
@@ -101,19 +126,6 @@ export function RendezvousSection(): JSX.Element {
         {t('rendezvousRedirectHint')}<br />
         <code style={{ userSelect: 'all', wordBreak: 'break-all' }}>{status.oauthRedirect}</code>
       </div>}
-      <details style={{ marginTop: 10 }}>
-        <summary className="daw-list-meta" style={{ cursor: 'pointer' }}>{t('rendezvousAdvancedToken')}</summary>
-        <label className="daw-field" style={{ marginTop: 8 }}><span>{t('rendezvousTokenLabel')}</span>
-          <input className="daw-input" type="password" value={token} spellCheck={false} disabled={busy} onChange={event => setToken(event.target.value)} />
-        </label>
-        <div className="daw-list-meta" style={{ marginTop: 4 }}>{t('rendezvousTokenHint')}</div>
-        <button
-          className="daw-command"
-          style={{ marginTop: 8 }}
-          disabled={busy || token.trim() === ''}
-          onClick={() => run(() => api.rendezvousTokenLogin(token.trim()))}
-        >{t('rendezvousTokenLogin')}</button>
-      </details>
     </div>}
 
     {loggedIn && status !== undefined && <div style={{ marginTop: 10 }}>

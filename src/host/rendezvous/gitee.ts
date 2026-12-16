@@ -19,6 +19,23 @@ export interface GiteeRepo {
   branch: string
 }
 
+/**
+ * 会合仓库客户端的最小公共面（issue IL3GWH）：令牌登录、建仓、写文件、读地址。
+ * 三平台都实现它；OAuth 应用 / 密码模式 / 刷新只有 GiteeClient 有，不进这个接口。
+ */
+export interface RendezvousClient {
+  tokenLogin(token: string): Promise<GiteeTokens>
+  ensureRepo(tokens: GiteeTokens, name: string, isPrivate?: boolean): Promise<GiteeRepo>
+  writeFile(
+    tokens: GiteeTokens,
+    repo: GiteeRepo,
+    filePath: string,
+    content: string,
+    message: string,
+  ): Promise<{ sha: string }>
+  rawUrl(repo: GiteeRepo, filePath: string): string
+}
+
 export type GiteeErrorCode =
   | 'OAUTH_NOT_CONFIGURED'
   | 'AUTH_FAILED'

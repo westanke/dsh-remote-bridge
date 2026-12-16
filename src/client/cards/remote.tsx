@@ -223,12 +223,6 @@ export function RemoteCard(props: { open: boolean; onToggle(): void }): JSX.Elem
         <div className="daw-code">{pairing.code}</div>
         <CopyButton className="daw-copy-inline" text={pairing.code} title={t('copyPairing')} copiedText={t('copied')} manualText={t('copyManual')} copyText={copyText} />
       </div>
-      {(pairing.urls?.length ?? 0) > 0 && <div className="daw-list">
-        {pairing.urls!.map(url => <div className="daw-url-row" key={url}>
-          <div className="daw-tunnel-url">{url}</div>
-          <CopyButton className="daw-copy-inline" text={url} title={t('copyUrl')} copiedText={t('copied')} manualText={t('copyManual')} copyText={copyText} />
-        </div>)}
-      </div>}
       {pairing.expiresAt !== undefined && pairing.expiresAt > now && (
         <div className="daw-list-meta" style={{ marginTop: -4 }}>{t('pairingExpiresAt', { minutes: pairingMinutesLeft(pairing.expiresAt, now) })}</div>
       )}
@@ -240,4 +234,3 @@ export function RemoteCard(props: { open: boolean; onToggle(): void }): JSX.Elem
     {configText !== undefined && <ConfigTextPanel result={configText} />}
   </SettingsCard>
 }
-

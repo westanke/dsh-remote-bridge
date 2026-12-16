@@ -676,7 +676,7 @@ describe('会合服务', () => {
       resolveAddresses: () => ['https://a.trycloudflare.com'],
       client: fakeClient(),
     })
-    const status = await service.loginWithToken('pat-value')
+    const status = await service.loginWithToken('pat-value', 'gitee')
     expect(status.login).toBe('westanke')
     expect(database.getSetting('rendezvous.tokens')).toContain('pat-value')
   })
