@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="./README.md">中文</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-v3.0.1-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-v3.0.2-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-586069">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
@@ -561,7 +561,7 @@ pnpm pack
 
 v2.5.0 was verified on DSH **0.2.1-rc.2** on real hardware: all 14/14 host services injected, the three jobs endpoints exercised, and the permission catalog returned the kernel's real three presets. **The current development baseline** is upstream `dsh-v0.3.0-rc.1` (tag `dsh-v0.3.0-rc.1`, commit `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`); see `engines.dsh` above for the supported range. CI covers Windows, Ubuntu, and macOS on kernel `0.3.0-rc.1` (a single tier since issue #36, down from the two `0.2.x` tiers).
 
-**Current HEAD (v3.0.0 + unreleased changes) test set**: 135 test files / **1637 cases** (`npx vitest run`). v3.0.0 moves the kernel baseline to 0.3.0-rc.1 and migrates three endpoints (`models/catalog`, `models/initializeDefaultModel`, `desktopFiles/canOpen`) — breaking, no fallback; v2.28.0 completes the bilingual panel and 331 host-side strings, adds `message.locale`, the `X-DSH-Client` announcement and the one-line `[client-brief]` injection; the v2.27.x translation kernel calls and REST deprecation registry, the v2.20 image-block projection and short TTL caches all remain on this line (details in `docs/project/CHANGELOG-DEV.md`). `pnpm check` before merging is the full gate.
+**Current HEAD (v3.0.2) test set**: 135 test files / **1637 cases** (`npx vitest run`). v3.0.2 adds the Timeline read-only projection surface (new capability `mobile-timeline-v1` and the `timeline`/`timeline-updated` frames, issue IL00L4); v3.0.1 adds the DS Bot read/write surface and team collaboration write endpoints (issue IL2S3S), cloudflared rate-limit backoff and the iroh-serve musl static build; v3.0.0 moves the kernel baseline to 0.3.0-rc.1 and migrates three endpoints (`models/catalog`, `models/initializeDefaultModel`, `desktopFiles/canOpen`) — breaking, no fallback; v2.28.0 completes the bilingual panel and 331 host-side strings, adds `message.locale`, the `X-DSH-Client` announcement and the one-line `[client-brief]` injection; the v2.27.x translation kernel calls and REST deprecation registry, the v2.20 image-block projection and short TTL caches all remain on this line (details in `docs/project/CHANGELOG-DEV.md`). `pnpm check` before merging is the full gate.
 
 **v2.14.0 verification status (historical; current baseline in [Build from source](#build-from-source))**: 93 test files / **1021 cases** green; `typecheck`, `docs:check`,
 and the build all pass. This release catches dsh-Chat up on queue management and goal activation
@@ -715,7 +715,7 @@ inside the zero-change set, and 4 slots retained with 0 removed.
 
 ## Project
 
-- Version: `v3.0.1`
+- Version: `v3.0.2`
 - **v3.0.0 is the DSH 0.3.0-rc.1 adaptation (breaking)**: the kernel baseline moves to `0.3.0-rc.1`,
   `engines.dsh` = `>=0.3.0-rc.1 <0.4.0`; **deployments still on a `0.2.x` kernel should use the previous release (bridge `2.28.0`)**
   and must not upgrade to this release. The reason is that `0.3.0-rc.1` moved the model catalog out of the

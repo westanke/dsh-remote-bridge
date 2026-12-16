@@ -1,7 +1,7 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
-## 未发布 · Timeline 只读投影面（issue IL00L4）
+## 3.0.2 · Timeline 只读投影面（2026-12-16 发布，issue IL00L4）
 
 - 新增能力位 `mobile-timeline-v1` 与两帧：`timeline`（读帧应答，读 `session/projections`
   的 `values.timeline`）/ `timeline-updated`（整份快照主动推送）。对标上游 ds-harness-remote
