@@ -163,7 +163,6 @@ export function pluginStateKey(state: PluginEntry['state']): MessageKey {
  * 令牌因此对不上库，用户在手机上只看到「令牌已失效」而看不出是被转发改坏的。短码只有地址表
  * 与一次性配对码，掉字符会直接配对失败（可重来），不会静默错位。
  *
- * 面板同时列出主机探测到的地址，方便用户确认「在家会走哪条、在外走哪条」。
  * Copying degrades to "the text is selected, copy it yourself" when the Clipboard API is unavailable —
  * the normal case when this WebUI is opened over plain HTTP on a LAN address.
  */
@@ -213,14 +212,5 @@ export function ConfigTextPanel(props: { result: ConfigTextResult }): JSX.Elemen
       {t('configTextDevice')}: {props.result.deviceName}{t('configTextDeviceNote')}
     </div>
     <div className="daw-list-meta" style={{ marginBottom: 10 }}>{t('configTextScopes')}</div>
-    <strong>{t('configTextDetected')}</strong>
-    {props.result.endpoints.length === 0
-      ? <div className="daw-warning" style={{ marginTop: 8 }}>{t('configTextNoEndpoints')}</div>
-      : <div className="daw-list">{props.result.endpoints.map(endpoint => <div className="daw-list-row" key={`${endpoint.label}:${endpoint.baseUrl}`}>
-          <div>
-            <div className="daw-list-title">{endpoint.label}</div>
-            <div className="daw-list-meta">{endpoint.baseUrl}{endpoint.kind === undefined ? '' : ` · ${endpoint.kind}`}</div>
-          </div>
-        </div>)}</div>}
   </div>
 }

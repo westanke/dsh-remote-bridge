@@ -18,11 +18,10 @@ import { useEffect, useState } from 'react'
 import { useWorkspaceI18n } from '../i18n.tsx'
 import type { IrohSettings } from '../api.ts'
 import { useCards } from './context.ts'
-import { CopyButton } from './shared.tsx'
 
 export function IrohSection(): JSX.Element {
   const { t } = useWorkspaceI18n()
-  const { iroh, irohBusy, saveIrohSettings, startIroh, stopIroh, copyText, managementLocked } = useCards()
+  const { iroh, irohBusy, saveIrohSettings, startIroh, stopIroh, managementLocked } = useCards()
   // 草稿态只在这里：它不需要跨卡共享（判据见 context.ts 顶部）。
   const [relayMode, setRelayMode] = useState<IrohSettings['relayMode']>(iroh?.relayMode ?? 'ap')
   const [relayUrl, setRelayUrl] = useState<string>(iroh?.relayUrl ?? '')
@@ -115,11 +114,5 @@ export function IrohSection(): JSX.Element {
       >{running ? t('irohStop') : t('irohStart')}</button>
     </div>
 
-    {iroh.ticket !== null && (
-      <div className="daw-url-row" style={{ marginTop: 10 }}>
-        <div className="daw-tunnel-url" style={{ wordBreak: 'break-all' }}>{iroh.ticket}</div>
-        <CopyButton text={iroh.ticket} title={t('copyUrl')} copiedText={t('copied')} manualText={t('copyManual')} copyText={copyText} />
-      </div>
-    )}
   </div>
 }

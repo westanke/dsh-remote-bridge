@@ -119,12 +119,6 @@ export function RendezvousSection(): JSX.Element {
     {loggedIn && status !== undefined && <div style={{ marginTop: 10 }}>
       <div className="daw-list-meta">{t('rendezvousLoggedIn', { login: status.login })}{status.privateRepo ? ' · private' : ' · public'}</div>
       {status.rawUrl !== null && <div className="daw-url-row" style={{ marginTop: 6 }}><div className="daw-tunnel-url">{status.rawUrl}</div></div>}
-      {status.code !== null && <div style={{ marginTop: 10 }}>
-        <div className="daw-list-meta">{t('rendezvousCodeLabel')}</div>
-        <textarea className="daw-input" readOnly rows={3} value={status.code} style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }} />
-        <div className="daw-list-meta">{t('rendezvousCodeExpires', { time: new Date(status.codeExpiresAt).toLocaleString() })}</div>
-      </div>}
-      {status.codeExpired && <div className="daw-warning" role="alert" style={{ marginTop: 8 }}>{t('rendezvousCodeExpired')}</div>}
       <div className="daw-list-meta" style={{ marginTop: 6 }}>
         {status.lastPublishedAt > 0 ? t('rendezvousPublishedAt', { time: new Date(status.lastPublishedAt).toLocaleString() }) : t('rendezvousNeverPublished')}
         {' · '}{t('rendezvousSeq', { seq: status.seq })}
