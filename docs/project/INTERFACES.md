@@ -629,6 +629,7 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export class GiteeError` | `src/host/rendezvous/gitee.ts` | class |
 | `export function seal` | `src/host/rendezvous/crypto.ts` | function |
 | `export function open` | `src/host/rendezvous/crypto.ts` | function |
+| `export function stableDeviceId` | `src/host/rendezvous/crypto.ts` | function |
 | `export function buildQr` | `src/host/rendezvous/crypto.ts` | function |
 | `export function buildConfigCode` | `src/host/rendezvous/crypto.ts` | function |
 | `export function parseConfigCode` | `src/host/rendezvous/crypto.ts` | function |

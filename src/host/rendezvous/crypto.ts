@@ -90,6 +90,25 @@ export function deviceFile(deviceId: string): string {
 }
 
 /**
+ * 稳定的会合设备 id（issue IL3GQE）：由机器名 + 桥监听端口确定性派生。
+ *
+ * 旧实现在 `index.ts` 用 `randomUUID()`，撞库 / 重装 / 清 setting 后会换一个随机值，
+ * 于是同一台机器在 Gitee 会合仓库的 `hosts/` 下堆出多份清单、手机端看到同一条桥多条。
+ * 这里改成 sha256(机器名|端口) 派生的 v5 形状 UUID：
+ * - 同机同端口恒定，重复上报只覆盖同一份文件，不再新增条目；
+ * - 换端口（另一个桥实例）才换名，保留「同账号多桥各占一份」的隔离语义；
+ * - 外观与旧 `randomUUID()` 一致（36 位带横线），不惊动把 deviceId 当 UUID 看的下游。
+ */
+export function stableDeviceId(hostName: string, port: number): string {
+  const key = `${String(hostName).trim().toLowerCase()}|${port}`
+  const bytes = Buffer.from(createHash('sha256').update(key, 'utf8').digest().subarray(0, 16))
+  bytes[6] = (bytes[6]! & 0x0f) | 0x50 // version 5
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80 // RFC 4122 variant (10xx)
+  const hex = bytes.toString('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+/**
  * 明文清单文件：与 `deviceFile` 同 digest，但落在 `hosts/` 下。
  *
  * 私有仓库里同账号客户端要「列出这台账号下所有桥」——`state.json` 只有一份、

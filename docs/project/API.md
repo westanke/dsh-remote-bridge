@@ -293,6 +293,11 @@ Gitee 权限本身就是访问控制，同账号客户端（手机登录同一�
 `state.json` 只是「最近发布的一台」，会被后发布的覆盖，仅用于兼容老客户端。发现多台时
 由客户端列出让用户选一台配对（dsh-Chat 的 `discoverRendezvousHosts`）。
 
+`deviceId` 是桥按「机器名 + 桥监听端口」确定性派生的 v5 形状 UUID
+（`stableDeviceId(hostname, port)`，issue IL3GQE），同一台机器同一个端口恒定，
+重复上报只覆盖同一份文件；换端口即视作另一个桥实例。配置码里的 `path` 指向
+该 id 派生的 `devices/<hash>.json`，因此升级前后 id 变化会使旧配置码失效，需在客户端重新导入一次。
+
 `create` 会先下载缺省的 `cloudflared`（版本 `CLOUDFLARED_VERSION` = `2026.12.0`；
 默认国内 AtomGit 镜像 `https://api.atomgit.com/api/v5/repos/westanke163/cloudflared-mirror/releases/mirror/attach_files/cloudflared-`，
 失败依次回退官方 GitHub Release 与 Linux 官方 deb；可用环境变量 `CLOUDFLARED_MIRROR` 强制指定源），随后

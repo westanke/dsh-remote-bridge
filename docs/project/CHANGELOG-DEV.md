@@ -1,6 +1,16 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 未发布 · 会合上报名称按机器名 + 端口固定（issue IL3GQE）
+
+- 现象：重新输入令牌 / 撞库 / 清 setting 后，同一台机器在会合仓库 `hosts/` 下多出多份清单
+  （实测同机两份、deviceId 不同但地址相同），手机端看到同一条桥多条。
+- 修复：`deviceId` 从 `randomUUID()` 改为 `stableDeviceId(hostname, port)` 确定性派生
+  （v5 形状 UUID，同机同端口恒定、换端口换机器才换名）；不再从 setting 读旧随机值。
+- 取舍：已导入的旧配置码因 `path` 指向旧 `devices/<hash>.json` 而失效，需在客户端重新导入一次
+  （用户已确认）。同账号多桥隔离语义不变。
+- 回归：`tests/rendezvous.spec.ts` 新增同机同端口恒定、大小写归一化、换端口/机器换名、UUID 形状与文件名派生。
+
 ## 3.0.2 · Timeline 只读投影面（2026-12-16 发布，issue IL00L4）
 
 - 新增能力位 `mobile-timeline-v1` 与两帧：`timeline`（读帧应答，读 `session/projections`

@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto'
 import path from 'node:path'
+import { hostname } from 'node:os'
 import { stat } from 'node:fs/promises'
 import { AuthService } from './host/auth.ts'
 import { IrohTunnelManager } from './host/iroh.ts'
@@ -38,6 +38,7 @@ import { wireRelative } from './host/path-policy.ts'
 import { candidateUrlsFor, defaultDisplayName, type CandidateScope } from './host/config-text.ts'
 import { defaultRemoteHost, normalizeListenerPort, resolveListenerHost } from './host/listener-config.ts'
 import { rendezvousAddresses } from './host/rendezvous/addresses.ts'
+import { stableDeviceId } from './host/rendezvous/crypto.ts'
 import { RendezvousService } from './host/rendezvous/service.ts'
 import { ApiRouter } from './host/router.ts'
 import { attachEmbeddedRoutes, RemoteApiServer } from './host/server.ts'
@@ -513,9 +514,13 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   }
   // 会合服务：把当前可达地址加密后上报到公开 Gitee 文件，App 扫码后凭仓库坐标 + 房间密钥
   // 自动跟随地址（隧道重启也不用手动重配）。账号令牌只在本机 SQLite，密码不落盘。
+  // 会合设备 id 按「机器名 + 桥监听端口」确定性派生（issue IL3GQE）：同一台机器同一个
+  // 端口永远落在同一个 hosts/<hash>.json，重装/清 setting 后不再多出一份清单。
+  // 换端口即视作另一个桥实例，保留同账号多桥各占一份的隔离语义。
+  // 不再从 setting 读旧随机值——那正是同机多份的根因；写回仅供观测。
   const rendezvousDeviceKey = 'rendezvous.deviceId'
-  const rendezvousDeviceId = database.getSetting(rendezvousDeviceKey) ?? randomUUID()
-  if (database.getSetting(rendezvousDeviceKey) === undefined) database.setSetting(rendezvousDeviceKey, rendezvousDeviceId)
+  const rendezvousDeviceId = stableDeviceId(hostname(), port)
+  if (database.getSetting(rendezvousDeviceKey) !== rendezvousDeviceId) database.setSetting(rendezvousDeviceKey, rendezvousDeviceId)
   const cloudflaredBinDir = path.join(dataDir, 'cloudflared-bin')
   // 会合模式默认拉起隧道：只报局域网/IPv6 时，手机在外网未必连得上。
   // 复用 /manage/cloudflare 同一条下载 + startQuick 路径，失败只记在服务状态里。

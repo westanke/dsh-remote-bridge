@@ -1,11 +1,32 @@
 import { describe, expect, it } from 'vitest'
-import { buildConfigCode, buildQr, createBridgeIdentity, createRoomKey, hostManifestFile, open, parseConfigCode, parseQr, parseRoomKey, roomHash, seal, signSnapshot, verifySnapshot } from '../src/host/rendezvous/crypto.ts'
+import { buildConfigCode, buildQr, createBridgeIdentity, createRoomKey, deviceFile, hostManifestFile, open, parseConfigCode, parseQr, parseRoomKey, roomHash, seal, signSnapshot, stableDeviceId, verifySnapshot } from '../src/host/rendezvous/crypto.ts'
 import { buildPayload, openFile, parsePayload, sealFile, type RendezvousFile } from '../src/host/rendezvous/payload.ts'
 import { GiteeClient, GiteeError } from '../src/host/rendezvous/gitee.ts'
 import { RendezvousService, RendezvousUnavailableError } from '../src/host/rendezvous/service.ts'
 import type { WorkspaceDatabase } from '../src/host/database.ts'
 
 describe('会合点信封加密', () => {
+  describe('stableDeviceId（上报名称按机器名 + 端口固定）', () => {
+    const UUID_V5 = /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
+    it('同机器同端口恒定，换端口或换机器才换名', () => {
+      const id = stableDeviceId('wangke-PC', 3090)
+      expect(stableDeviceId('wangke-PC', 3090)).toBe(id)
+      expect(stableDeviceId('WANGKE-PC ', 3090)).toBe(id) // 大小写与空白归一化
+      expect(stableDeviceId('wangke-PC', 3091)).not.toBe(id)
+      expect(stableDeviceId('other-PC', 3090)).not.toBe(id)
+    })
+
+    it('形状与旧 randomUUID 外观一致，且直接决定清单文件名', () => {
+      const id = stableDeviceId('wangke-PC', 3090)
+      expect(id).toMatch(UUID_V5)
+      // 同机同端口 → 同一份 devices/hosts 文件，重复上报只覆盖不新增。
+      expect(deviceFile(id)).toBe(deviceFile(stableDeviceId('wangke-PC', 3090)))
+      expect(hostManifestFile(id)).toBe(hostManifestFile(stableDeviceId('wangke-PC', 3090)))
+      expect(deviceFile(stableDeviceId('wangke-PC', 3090))).not.toBe(deviceFile(stableDeviceId('wangke-PC', 3091)))
+    })
+  })
+
   it('房间密钥与房间哈希稳定', () => {
     const key = createRoomKey()
     expect(key).toMatch(/^[A-Za-z0-9_-]{22}$/)
