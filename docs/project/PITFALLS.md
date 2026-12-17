@@ -2267,3 +2267,23 @@ Linux 目标（`linux-amd64` / `linux-arm64`）一律改 `*-unknown-linux-musl`�
 **铁律**：Linux 发布产物一律 musl 静态；发版前对 linux-amd64 跑
 `ldd | grep 'not found'` 必须为空、`strings | grep GLIBC_` 最高版本不得超过基线 2.28。
 不要再用 ubuntu-latest 的 gnu 动态产物当通用 Linux 包。
+
+### AtomGit issue 关闭用 state=close（不是 closed / state_event）
+
+**踩坑**（2026-12-17，关 AtomGit issue #9 / #10）：照 GitHub 的语义传
+`{"state":"closed"}` → 400 `'state_event': input must in [reopen, close]`；
+改传 Gitee 风格的 `{"state_event":"close", "title":…}` → **HTTP 200 但回读 state 仍是 open**，
+评论写进去了、issue 没关。三种写法里只有一种真生效。
+
+**根因**：AtomGit v5 的 issue 状态字段取值是 `close` / `reopen`（GitLab 风格），
+既不是 GitHub 的 `closed` / `open`，也不是 Gitee 那套 `state_event`。
+`state_event` 虽然被接受为合法参数、返回 200，但对 `state` 没有转换作用。
+
+**现在怎么办**：`PATCH https://api.atomgit.com/api/v5/repos/{owner}/{repo}/issues/{number}`，
+Bearer token，body `{"state":"close","title":"<回声当前标题>"}`（全量覆盖语义，别漏 title）。
+写完**必须回读 `GET .../issues/{number}` 确认 `state == "closed"`** —— 这条 API 的 200
+只表示请求被接受，不等于状态已变。
+
+**铁律**：Gitee 关单用 `PATCH /repos/{owner}/issues/{n}` + `state=closed`（无 repo 段，见前条坑位）；
+AtomGit 用 `state=close` 且带 repo 段；GitHub 用 `PATCH /repos/{owner}/{repo}/issues/{n}` +
+`state=closed`（部分更新，无需回声 title）。三家写法互不相同，关完一律回读确认。

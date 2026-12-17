@@ -399,6 +399,7 @@ minor、`openapi.yaml` 里 `deprecated` 已存在至少一个 minor、`dsh-Chat`
 - `e2e 样式契约跟着面板收敛一起漂（CI 连红数天）`
 - `Windows 不能 spawn .sh：测试替身要写 .mjs`
 - `AtomGit Release 没有 id：上传走 upload_url + PUT`
+- `AtomGit issue 关闭用 state=close（不是 closed / state_event）`
 - `macos-13 runner 已下线：挂上去的 job 永远 queued`
 - `本机到 github.com:443 被阻断时，裸 curl 会挂到 TCP 超时`
 - `iroh-serve 的 glibc 版本兼容：Linux 目标必须 musl 静态编`
