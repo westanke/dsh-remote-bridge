@@ -71,7 +71,14 @@ export function makeEventAuthorizer(chat: DshChatAdapter): EventAuthorizer {
  */
 export class MobileEventBridge<TConn> {
   private readonly unsubscribe: () => void
-  private readonly conns = new Map<TConn, Principal>()
+  /**
+   * 每条连接存的是**实时主体 getter**，不是建连快照。
+   *
+   * 设备在线降权（scope/rootIds/allowAllPaths 变更）只更新连接的 state.principal，
+   * 不重连。若这里存快照，降权后事件面仍用旧授权把已收回的会话事件推给该设备，
+   * 与 REST/帧面形成「一严一松」（见 PITFALLS「隧道让回环判据失效」同类的双判据问题）。
+   */
+  private readonly conns = new Map<TConn, () => Principal>()
   private readonly filters = new Map<TConn, EventFilter>()
   /** 每条连接声明的通道（分信道）：事件按通道分流，见 mobile-channel.ts。 */
   private readonly channels = new Map<TConn, MobileChannel>()
@@ -97,8 +104,12 @@ export class MobileEventBridge<TConn> {
   }
 
   /** 登记一条已鉴权连接，开始接收事件。 */
-  attach(conn: TConn, principal: Principal, channel: MobileChannel = 'legacy'): void {
-    this.conns.set(conn, principal)
+  attach(conn: TConn, principal: Principal | (() => Principal), channel: MobileChannel = 'legacy'): void {
+    // 生产传 getter（在线降权读实时值）；测试/管理面传快照对象也接受。
+    this.conns.set(
+      conn,
+      typeof principal === 'function' ? principal : () => principal,
+    )
     this.channels.set(conn, channel)
   }
 
@@ -149,7 +160,7 @@ export class MobileEventBridge<TConn> {
   }
 
   private fanOut(event: WorkspaceEvent): void {
-    for (const [conn, principal] of this.conns) {
+    for (const [conn, principalOf] of this.conns) {
       // 分信道：事件按类型分流 —— 会话流事件只发 conversation/legacy，
       // 控制面事件只发 control/legacy。legacy（老客户端）两条都收。
       const channel = this.channels.get(conn) ?? 'legacy'
@@ -157,7 +168,7 @@ export class MobileEventBridge<TConn> {
       const filter = this.filters.get(conn)
       if (filter !== undefined && !filter(event)) continue
       // 每条连接独立判定、独立入队：一条慢连接的授权 RPC 不拖累其它连接。
-      void this.authorize(principal, event)
+      void this.authorize(principalOf(), event)
         .then(allowed => {
           if (!allowed || !this.conns.has(conn)) return
           // 授权期间连接可能被 unsubscribe：再查一次最新过滤谓词。

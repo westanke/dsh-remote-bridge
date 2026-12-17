@@ -50,7 +50,18 @@ export class MobileBasicFrames {
      */
     private readonly clientProfile?: import('./client-brief.ts').ClientProfile | undefined,
     private readonly clientLocale: import('./i18n.ts').HostLocale = 'zh',
+    /**
+     * 实时主体 getter（可选）：设备**在线降权**只更新连接的 state.principal，不重连。
+     * 生产连接传入后，每个帧处理都读最新授权，而不是用建连时快照。
+     * 测试可省略（传对象快照即可），行为不变。
+     */
+    private readonly principalOf?: () => Principal,
   ) {}
+
+  /** 当前授权主体：有实时 getter 就用它，否则用构造时的快照。 */
+  private get currentPrincipal(): Principal {
+    return this.principalOf?.() ?? this.principal
+  }
 
   /**
    * 处理 `message` 帧：若未带 sessionId，先在用户首个授权根目录下建一个空会话；
@@ -61,9 +72,13 @@ export class MobileBasicFrames {
     let sessionId = (frame as { sessionId?: string }).sessionId
     if (sessionId === undefined || sessionId === '') {
       // 自动建会话：在用户首个授权根目录下新建空会话。
-      const rootIds = this.device?.rootIds ?? [...this.principal.rootIds]
+      // 降权后 first-root 也必须跟着变：优先读实时 principal 的 rootIds（device 主体
+      // 是 Set），不再用建连时 deviceView 的快照；admin（rootIds='all'）沿用旧路径。
+      const cp = this.currentPrincipal
+      const liveRoots = cp.kind === 'device' ? [...cp.rootIds] : undefined
+      const rootIds = liveRoots ?? this.device?.rootIds ?? [...cp.rootIds]
       const rootId = rootIds[0] ?? ''
-      const created = await this.chat.createSession(this.principal, rootId, '', { reuseBlank: false })
+      const created = await this.chat.createSession(this.currentPrincipal, rootId, '', { reuseBlank: false })
       sessionId = created.id
     }
 
@@ -75,7 +90,7 @@ export class MobileBasicFrames {
     // 帧里的 `locale` 优先（客户端自己最清楚），否则用连接头的 Accept-Language。
     const turnLocale = locale === undefined ? this.clientLocale : localeOf(locale)
     const { accepted, command } = await this.chat.prompt(
-      this.principal,
+      this.currentPrincipal,
       sessionId,
       withClientBrief(
         sessionId,
@@ -104,7 +119,7 @@ export class MobileBasicFrames {
   async workspaces(): Promise<void> {
     // 工作区与置顶集合来自同一次 `workspace/follow` baseline（见 listWorkspaceState）；
     // `pinnedSessionIds` 恒为数组（无置顶 / 老内核没有字段时是 `[]`），客户端不必判空。
-    const { workspaces, pinnedSessionIds } = await this.chat.listWorkspaceState(this.principal)
+    const { workspaces, pinnedSessionIds } = await this.chat.listWorkspaceState(this.currentPrincipal)
     this.send({ kind: 'workspaces', data: { workspaces, pinnedSessionIds } })
   }
 
@@ -112,7 +127,7 @@ export class MobileBasicFrames {
     const archived = (frame as Record<string, unknown>).archived === true
     // `cached`：抽屉可以连点、宿主预热也会打这条，3s 内的重复请求直接复用
     // （1292 个会话整包 300 KB，见 session-cache.ts 的说明）。
-    const sessions = await this.chat.listSessions(this.principal, { archived, cached: true })
+    const sessions = await this.chat.listSessions(this.currentPrincipal, { archived, cached: true })
     this.send({ kind: 'sessions', data: { sessions } })
   }
 
@@ -129,7 +144,7 @@ export class MobileBasicFrames {
     if (beforeSeq !== undefined) opts.beforeSeq = beforeSeq
     if (maxMessages !== undefined) opts.maxMessages = maxMessages
     if (compact) opts.compact = true
-    const { events, hasMore, projections } = await this.chat.history(this.principal, sessionId, opts)
+    const { events, hasMore, projections } = await this.chat.history(this.currentPrincipal, sessionId, opts)
     // 队列首屏（issue IKX1ZM）：队列的数据源就是投影里的 `inbox`，history 首屏既然已经
     // 带了整份投影，就顺手归一成 `queue: QueueEntry[]` —— 客户端不必先发一次
     // `session-queues` 才能画出排队气泡（真机上那是「打开会话先闪一下空队列」）。
@@ -177,14 +192,14 @@ export class MobileBasicFrames {
       })
       return
     }
-    if (!this.principal.scopes.has('chat.read')) {
+    if (!this.currentPrincipal.scopes.has('chat.read')) {
       throw new ApiError(403, 'FORBIDDEN_SCOPE', 'history-questions needs chat.read scope.')
     }
 
     const raw = frame as { beforeSeq?: unknown; maxQuestions?: unknown; maxPages?: unknown }
     const result = await scanUserQuestions(
       async cursor => {
-        const page = await this.chat.history(this.principal, sessionId, {
+        const page = await this.chat.history(this.currentPrincipal, sessionId, {
           ...(cursor === undefined ? {} : { beforeSeq: cursor }),
           maxMessages: QUESTIONS_PAGE_SIZE,
           // 摘要投影：只为抽前 200 个字，没必要把工具输出整段读进内存再丢掉。
@@ -217,7 +232,7 @@ export class MobileBasicFrames {
       this.send({ kind: 'error', data: { code: 'MISSING_PARAMS', message: 'attachment frame needs sessionId and data (base64).' } })
       return
     }
-    const result = await this.chat.uploadAttachment(this.principal, sessionId, data, name)
+    const result = await this.chat.uploadAttachment(this.currentPrincipal, sessionId, data, name)
     this.send({ kind: 'attachment', data: { receiptId: result.receiptId, name: result.name } })
   }
 }

@@ -785,7 +785,11 @@ export class MobileGatewayWsHandler {
     )
     // 推送句柄在 state 之前建：`subscribed()` 现查 sockets 表（state 一登记就能读到）。
     const pushTarget: PushTarget = {
-      principal,
+      // 实时主体：设备在线降权只更新 sockets 里的 state.principal，不重连。
+      // push 的会话可见性判定必须读最新值（否则降权后仍能收已收回会话的投影）。
+      get principal() {
+        return currentState()?.principal ?? principal
+      },
       channel: () => this.sockets.get(webSocket)?.channel ?? 'legacy',
       subscribed: () => this.sockets.get(webSocket)?.subscribed,
       send: frame => {
@@ -794,6 +798,8 @@ export class MobileGatewayWsHandler {
         this.sendFrame(webSocket, frame)
       },
     }
+    // getter 闭包：pushTarget 先于 state 构造，用函数延迟解引用。
+    const currentState = (): MobileSocketState | undefined => this.sockets.get(webSocket)
     const connectionKey = randomUUID()
     const state: MobileSocketState = {
       principal,
@@ -822,6 +828,8 @@ export class MobileGatewayWsHandler {
           // 升级头里的客户端画像与界面语言：环境简报与图片交接共用这份判据。
           parseClientBrief(req.headers[CLIENT_BRIEF_HEADER]),
           localeOf(req.headers['accept-language']),
+          // 实时主体：在线降权只改 sockets 里的 state.principal，基础帧必须读最新值。
+          () => currentState()?.principal ?? principal,
         ),
         sessions: new SessionHandler(this.chat, (frame) => this.sendFrame(webSocket, frame), this.database),
         hitl: new HitlHandler(this.chat, (frame) => this.sendFrame(webSocket, frame)),
@@ -892,7 +900,7 @@ export class MobileGatewayWsHandler {
     if (state.principal.kind === 'device') state.handlers.deviceTools.attach(state.principal.id)
 
     this.sockets.set(webSocket, state)
-    this.eventBridge.attach(webSocket, state.principal, state.channel)
+    this.eventBridge.attach(webSocket, () => state.principal, state.channel)
     // 心跳惰性启动：没有连接时不留定时器（`unref()` 之外的第二道保险）。
     this.connectionPolicy.startHeartbeat()
 

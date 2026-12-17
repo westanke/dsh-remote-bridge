@@ -2008,6 +2008,29 @@ deepseek-harness discussion #7142 的结论：分页与缓存是两件事，只�
 **回归**：`tests/mobile-ws.spec.ts` › `subscribe narrows the event stream to one session…`
 （订阅可见会话得到一条 `running:false`；订阅不可见会话一条都不推）。
 
+### 在线降权只改快照：三处消费者仍用建连时的旧 principal
+
+**踩坑**（2026-12-17，业务完整性审查）：设备已连着 WS 时，桌面端收回 scope/rootIds/
+allowAllPaths，`refreshDevicePrincipal` 会替换 `state.principal`（降权不需要重连）——
+但 basic 帧（`MobileBasicFrames`）、事件桥（`MobileEventBridge.conns`）、push
+（`PushTarget.principal`）三处持有的是**建连那一刻的 principal 对象**，不跟着换。
+结果：收回 `chat.read`/`chat.write` 后仍能读历史、发消息，收回 rootId 后事件桥还把
+那个根的 `chat.*` 事件推过来、push 还给它会话投影。与 REST 面（每事件 refreshPrincipal）
+形成「一严一松」，审计 M4「撤销即时生效」不可信。
+
+**根因**：principal 是认证时从设备行取出的**授权事实快照**（见 `DevicePrincipal` 注释），
+本意就是所有判据读它不查库；但降权时只更新了 `state.principal` 一个对象，另外三处各存了
+自己的引用。整体替换 `state.principal` 不会同步这些引用。
+
+**现在怎么办**：三处都改读**实时 getter**——`MobileBasicFrames` 加可选 `principalOf`、
+`MobileEventBridge.attach` 收 `Principal | (() => Principal)`、`PushTarget.principal` 改 getter
+读 sockets 表里的最新 state。自动建会话的 first-root 也读实时 rootIds（否则收回 rootId 后
+仍在旧根下建会话）。测试传对象快照的老调用方保持兼容。
+
+**铁律**：凡「在线降权/改授权位」的路径，先数清有几处持有 principal 快照——
+帧、事件桥、push、REST 是四个独立判据点，改一处不算改完。回归锚：
+`tests/online-downgrade.spec.ts`。
+
 ### 重注册槽位换文案：整节重复
 
 **症状**：设置页里「📱 手机设置」**整节出现两次**（同一份面板并排两份，设备卡、根目录卡各

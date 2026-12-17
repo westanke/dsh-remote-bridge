@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Dsh02HostServices } from '../src/host/dsh-0.2-bridge.ts'
 import { createDsh02ApiProxy } from '../src/host/dsh-0.2-bridge.ts'
+import { FrameHub, FRAME_HUB_QUEUE_LIMIT } from '../src/host/bridge/frame-hub.ts'
 
 /**
  * `FrameHub` 的**有界队列**与 resync 提示（PERF-6 ①）。
@@ -205,5 +206,34 @@ describe('frame hub backpressure', () => {
     } finally {
       console.warn = warn
     }
+  })
+
+  it('真实形状的流式 chunk 被认作可重建：队列满时丢 chunk、保住状态帧', async () => {
+    // 这是 `chunkFrame()` 第一次真正被驱动：旧 isRebuildableFrame 只认顶层
+    // `type === 'assistant/chunk'`，而真实帧是 session/event 内嵌 assistant/chunk，
+    // 于是 chunk 被当不可重建，溢出时反而丢掉队首的审批状态帧。
+    const hub = new FrameHub()
+    const controller = new AbortController()
+    const iterator = hub.subscribe(controller.signal)[Symbol.asyncIterator]()
+
+    // 一条状态帧先入队（队首），随后灌满真实形状的 chunk。
+    hub.push(approvalFrame(0))
+    for (let index = 1; index < FRAME_HUB_QUEUE_LIMIT + 50; index += 1) {
+      hub.push(chunkFrame(index))
+    }
+
+    const received: string[] = []
+    for (let index = 0; index < 4; index += 1) {
+      const result = await iterator.next()
+      if (result.done === true) break
+      const payload = result.value.payload
+      received.push(String(payload['type'] ?? ''))
+    }
+
+    // 队首那条状态帧必须活下来（旧实现在这里会被 chunk 挤掉）。
+    expect(received).toContain('approval/requested')
+    // 真实 chunk 是可重建的：溢出时优先丢它，所以 resync 提示应当出现。
+    expect(received).toContain('bridge/resync-required')
+    controller.abort()
   })
 })

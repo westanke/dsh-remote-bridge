@@ -1,6 +1,22 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 2026-12-17 · 在线降权失效 + 背压丢状态帧（业务完整性审查，未发布）
+
+- **在线降权只更新 principal 快照**（security 维度高危）：设备已连接时桌面端收回
+  scope/rootIds/allowAllPaths，`refreshDevicePrincipal` 只替换 `state.principal`，
+  但 basic 帧 / 事件桥 / push 三处消费者持有建连时的旧 principal —— 降权后仍能读历史、
+  发消息、收已收回会话的事件，与 REST 面「一严一松」。改：三处都读实时 getter
+  （`MobileBasicFrames` 加可选 `principalOf`、`MobileEventBridge.conns` 存 getter、
+  `PushTarget.principal` 改 getter），并让自动建会话的 first-root 也读实时 rootIds。
+- **FrameHub 背压判据判错层级**（frames 维度 HIGH）：`isRebuildableFrame` 只认顶层
+  `type === 'assistant/chunk'`，但真实流式增量是 `session/event` 内嵌 `assistant/chunk`，
+  于是 chunk 被当不可重建；队列满时反而优先牺牲队首的审批/提问/snapshot 状态帧
+  （「审批卡全灭」类症状）。改判据识别真实形状并兼容归一化后的 `chat.message.delta`。
+- 回归：`tests/online-downgrade.spec.ts`（新增，事件桥 + basic 帧实时读）+ 2 条；
+  `tests/frame-hub-backpressure.spec.ts` 首次真正驱动 `chunkFrame()` +1 条。
+  三条均做过「回退源码复验失败」。验证：`pnpm check` 全绿。
+
 ## 2026-12-17 · 会合发布完整性：配对码丢失 + 部分写失败 seq 回退（未发布）
 
 - 两个都是业务完整性审查发现的真实缺陷（config/persistence 维度）：

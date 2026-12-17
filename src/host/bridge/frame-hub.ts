@@ -129,13 +129,21 @@ export const FRAME_HUB_QUEUE_LIMIT = 1000
 /**
  * 这一帧丢了能不能重建。
  *
- * 只有流式文本增量可以（客户端重拉历史即得）。判据看**归一化后的 payload.type**：
- * `assistant/chunk` 会经 `normalizeDshEvent` 变成 `chat.message.delta`，
- * 而 `FrameHub` 处在归一化**之前**，所以两边都要认。
+ * 只有流式文本增量可以（客户端重拉历史即得）。判据必须认**本层实际的帧形状**：
+ * 本类处在归一化之前，`SessionEventRelay.pump` 把流式块推成
+ * `{ type: 'session/event', event: { type: 'assistant/chunk', ... } }`（见 :389），
+ * 不是顶层的 `assistant/chunk`。旧实现只认 `payload.type === 'assistant/chunk'`，
+ * 于是所有真实流式增量都被当「不可重建」——队列满时反而优先牺牲队首的
+ * 审批/提问/snapshot 状态帧，正是「审批卡全灭」的那类症状。
+ * 兼容裸 `assistant/chunk`（若有别的写入端直推）与归一化后的 `chat.message.delta`。
  */
 function isRebuildableFrame(frame: Frame): boolean {
   const type = frame.payload['type']
-  return type === 'assistant/chunk'
+  if (type === 'assistant/chunk' || type === 'chat.message.delta') return true
+  if (type !== 'session/event') return false
+  const event = frame.payload['event']
+  if (event === null || typeof event !== 'object') return false
+  return (event as Record<string, unknown>)['type'] === 'assistant/chunk'
 }
 
 
@@ -458,4 +466,3 @@ export function wireSessionRegistryRelay(
     hostFrames.push({ type: 'host/remote-event', event: 'llm/models-updated', args: [provider] })
   })
 }
-
