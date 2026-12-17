@@ -234,28 +234,41 @@ export class SessionHandler {
 
   private async handleWorkspaceCreate(principal: Principal, frame: ClientFrame): Promise<boolean> {
     const requestedPath = typeof frame.path === 'string' ? frame.path : undefined
+    const rootIdHint = typeof frame.rootId === 'string' ? frame.rootId : undefined
     if (requestedPath === undefined || this.database === undefined) {
       this.sendFrame({ kind: 'error', data: { code: 'MISSING_PARAMS', message: 'workspace-create needs path.' } })
       return true
     }
     try {
-      // 与 router.ts REST 路径一致：先在授权根内解析绝对路径（双侧 realpath 归一）。
-      const allRoots = this.database.listRoots()
       const roots = rootsForPrincipal(this.database, principal)
-      const match = await matchAuthorizedRootResolved(resolvePath(requestedPath), roots)
-      if (match === undefined) {
-        throw new ApiError(403, 'PATH_OUTSIDE_ROOTS', 'The workspace path is outside the authorized roots.')
+      let rootId: string
+      let relative: string
+      if (rootIdHint !== undefined) {
+        // 3.0：客户端只持 rootId + 根内相对路径（与 directory-create 同模型）。
+        // 按 id 选根，路径按根内相对处理，FileService 侧逐段 realpath 复核防逃逸。
+        const selected = roots.find(item => item.id === rootIdHint)
+        if (selected === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'No authorized root with that id.')
+        rootId = selected.id
+        relative = requestedPath.replace(/^\/+/, '')
+      } else {
+        // 向后兼容：老客户端传宿主绝对路径（双侧 realpath 归一后取最长匹配根）。
+        const match = await matchAuthorizedRootResolved(resolvePath(requestedPath), roots)
+        if (match === undefined) {
+          throw new ApiError(403, 'PATH_OUTSIDE_ROOTS', 'The workspace path is outside the authorized roots.')
+        }
+        rootId = match.rootId
+        relative = match.path
       }
 
       // 幂等：已归属同一目录时返回既有工作区，created:false。
       const existing = await this.chat.listWorkspaces(principal)
-      const found = existing.find(workspace => workspace.rootId === match.rootId && workspace.path === match.path)
+      const found = existing.find(workspace => workspace.rootId === rootId && workspace.path === relative)
       if (found !== undefined) {
         this.sendFrame({ kind: 'workspace-create', data: { workspace: found, created: false } })
         return true
       }
 
-      const workspace = await this.chat.createWorkspace(principal, match.rootId, match.path)
+      const workspace = await this.chat.createWorkspace(principal, rootId, relative)
       this.sendFrame({ kind: 'workspace-create', data: { workspace, created: true } })
     } catch (error) {
       this.reportError(error, 'Failed to create workspace.')
