@@ -166,7 +166,7 @@ function adminRequest(port: number, pathname: string, options: { method?: string
       headers: {
         host: `127.0.0.1:${port}`,
         origin: `http://127.0.0.1:${port}`,
-        'x-dsh-workspace-admin': '1',
+        'x-dsh-remote-bridge-admin': '1',
         ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       timeout: 8000,

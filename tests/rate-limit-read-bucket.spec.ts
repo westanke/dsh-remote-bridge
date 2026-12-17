@@ -38,7 +38,7 @@ const make = (headers: Record<string, string> = {}, remote = '127.0.0.1'): Incom
   socket: { remoteAddress: remote },
 } as unknown as IncomingMessage)
 
-/** 本机管理员请求：带 `x-dsh-workspace-admin: 1` 之外一律走 Bearer；这里只要配额，用错 token 即可。 */
+/** 本机管理员请求：带 `x-dsh-remote-bridge-admin: 1` 之外一律走 Bearer；这里只要配额，用错 token 即可。 */
 const withBearer = (token: string, remote = '127.0.0.1'): IncomingMessage =>
   make({ authorization: `Bearer ${token}` }, remote)
 

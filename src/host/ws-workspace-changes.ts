@@ -5,7 +5,7 @@
  * - `workspace-changes-summary`：按 (sessionId, seq) 取会话轮次改动摘要；
  * - `workspace-changes-diff`：按摘要内的文件下标取单文件行级差异。
  *
- * 数据源是内核可选服务 `workspaceChanges`（dsh-workspace-changes 插件，
+ * 数据源是内核可选服务 `workspaceChanges`（dsh-remote-bridge-changes 插件，
  * 随内核版本提供，不在 cordis.patch.yml 的 inject 里——可选服务纪律，
  * 经 `ctx.reflect.get('workspaceChanges', false)` 运行时读取）。处理器始终
  * 挂载，服务缺席时回 `workspace-changes-unavailable`，而不是 UNKNOWN_TYPE。
@@ -46,7 +46,7 @@ export interface WorkspaceChangedFile {
   oversized?: boolean
 }
 
-/** 内核摘要结构（字段与 dsh-workspace-changes 一致）。 */
+/** 内核摘要结构（字段与 dsh-remote-bridge-changes 一致）。 */
 export interface WorkspaceChangesSummary {
   turn: number
   cwd: string

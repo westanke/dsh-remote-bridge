@@ -431,7 +431,7 @@ function isLoopbackOriginValue(origin: string): boolean {
  * ## 修复前
  *
  * 只要请求带 `Origin` 就原样回显 `Access-Control-Allow-Origin: <它>`，
- * 且 `Allow-Headers` 里含 `X-Dsh-Workspace-Admin`。那等于在**协议层**对任意网站宣告：
+ * 且 `Allow-Headers` 里含 `X-Dsh-Remote-Bridge-Admin`。那等于在**协议层**对任意网站宣告：
  * 「你可以跨站调这个服务，连管理头都可以带」。
  *
  * 当时没有立刻变成提权，是因为 `adminRefusal` 的判据 3 会看 `Origin` 并 403 ——
@@ -443,7 +443,7 @@ function isLoopbackOriginValue(origin: string): boolean {
  * - 回环 Origin → 回显它（桌面 WebUI 在 `127.0.0.1:3080` 起，同源或跨端口都照常）；
  * - 非回环 Origin → **不发** ACAO（浏览器自然拒绝跨站读取，不需要服务端 403 也算安全）；
  * - 无 Origin → 不发（本机 `curl` 不需要 CORS）；
- * - `Allow-Headers` **去掉** `X-Dsh-Workspace-Admin`：桌面面板是同源的，
+ * - `Allow-Headers` **去掉** `X-Dsh-Remote-Bridge-Admin`：桌面面板是同源的，
  *   它带这个头根本不需要预检许可，把它写进协议只会误导后人。
  *
  * `Cache-Control: no-store` 仍在这里设默认值；少数可缓存的三条端点

@@ -9,9 +9,13 @@
     `src/index.ts` 的 dataDir 兜底 `.dsh-workspace` → `.dsh-remote-bridge`。
   - 内部键：`src/client/styles.ts` 的 style id / `dataset.plugin`、
     `src/client/i18n.tsx` 的 locale storage key 同步改为新名。
-- **唯一保留旧名**：内核注入头 `x-dsh-workspace-admin`（DSH WebUI 管理面写入，改它管理面失效，
-  不在插件改名范围）。独立页 `/dsh-workspace` 与浏览器键 `dsh-workspace-device-token`
-  早已随 2.2.0 退役，本次不动。
+- 用户随后补充（同日）：管理头 `x-dsh-workspace-admin` → `x-dsh-remote-bridge-admin`
+  （本仓 `src/client/api.ts` 写入、`src/host/auth.ts` 读取、隧道监听器丢弃、全部相关测试同步）；
+  注释中的内核插件名 `dsh-workspace-changes` → `dsh-remote-bridge-changes`（实际内核服务名
+  `workspaceChanges` 不含旧字样、未动）。独立页 `/dsh-workspace` 与浏览器键
+  `dsh-workspace-device-token` 早已随 2.2.0 退役，本次不动。
+- 上游 `Hakunm/dsh-workspace` 已基本无关联：AGENTS.md §1「上游」改为「起源」；CHANGELOG
+  历史条目、TESTING 的 CI run 链接、DSH-0.2-COMPAT 历史文档保留（是当时事实，改链接会失效）。
 - 文档同步：AGENTS.md 三条契约表、README 双站契约表与"预期行为"段、源码内注释。
 - 影响：已配对旧客户端须同步升级（配套改动在 dsh-Chat 仓）；旧状态目录数据不自动迁移，
   升级前自行备份。验证：`pnpm check` 全绿。

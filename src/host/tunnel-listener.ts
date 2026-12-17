@@ -24,7 +24,7 @@
 // - `/dsh-remote-bridge-api/**`：宿主 webServer 挂载前缀（桌面端面板用），只有主端口有。
 // - `/api/v1/events`：桥自己的广播 WS 通道（桌面/浏览器用），手机端走 `/ws/mobile`。
 //
-// 另外：隧道端口**永远不产生「回环管理员」身份** —— `x-dsh-workspace-admin` 头在这里被丢弃。
+// 另外：隧道端口**永远不产生「回环管理员」身份** —— `x-dsh-remote-bridge-admin` 头在这里被丢弃。
 // 今天本端口没有 `/manage` 路由能走到，但留着它等于给「以后有人加了管理路由」留后门。
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -147,7 +147,7 @@ export class TunnelListener {
       return
     }
     // 隧道端口永不产生「回环管理员」身份。
-    delete req.headers['x-dsh-workspace-admin']
+    delete req.headers['x-dsh-remote-bridge-admin']
     void Promise.resolve()
       .then(() => this.options.handle(req, res))
       .catch((error: unknown) => {

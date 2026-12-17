@@ -61,7 +61,7 @@ describe('approval REST contract', () => {
     const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`
     const headers = {
       Origin: 'http://127.0.0.1:3080',
-      'X-Dsh-Workspace-Admin': '1',
+      'X-Dsh-Remote-Bridge-Admin': '1',
       'Content-Type': 'application/json',
     }
     try {

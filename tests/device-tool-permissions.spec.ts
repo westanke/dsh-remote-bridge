@@ -103,7 +103,7 @@ function call(
       host: options.host ?? `127.0.0.1:${harness.port}`,
       ...options.headers,
     }
-    if (options.admin === true) headers['x-dsh-workspace-admin'] = '1'
+    if (options.admin === true) headers['x-dsh-remote-bridge-admin'] = '1'
     const payload = options.body === undefined ? undefined : JSON.stringify(options.body)
     if (payload !== undefined) headers['content-type'] = 'application/json'
     const req = http.request({

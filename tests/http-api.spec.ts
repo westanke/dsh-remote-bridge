@@ -106,7 +106,7 @@ describe('remote HTTP API', () => {
       const forwardedAdmin = await fetch(`${baseUrl}/api/v1/roots`, {
         headers: {
           Origin: 'https://untrusted.example',
-          'X-Dsh-Workspace-Admin': '1',
+          'X-Dsh-Remote-Bridge-Admin': '1',
           // `X-Forwarded-For: 127.0.0.1` 是最典型的「洗白」写法：声称自己是本机。
           // 2.5.1 起「出现任何转发头」本身就等于「前面有一层代理」，直接按
           // ADMIN_PROXY_FORWARDED 拒（403）。修复前这里靠那个坏 Origin 才落到 401 ——
@@ -203,7 +203,7 @@ describe('remote HTTP API', () => {
       handle: (req, res) => router.handle(req, res),
     })
     router = new ApiRouter({ database, auth, files, chat, settings, remote, maxUploadBytes: 1024 * 1024 })
-    const headers = { Origin: 'http://127.0.0.1:3080', 'X-Dsh-Workspace-Admin': '1', 'Content-Type': 'application/json' }
+    const headers = { Origin: 'http://127.0.0.1:3080', 'X-Dsh-Remote-Bridge-Admin': '1', 'Content-Type': 'application/json' }
     try {
       await remote.start()
       const baseUrl = `http://127.0.0.1:${remote.status().port}/api/v1`

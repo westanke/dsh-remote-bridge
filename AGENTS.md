@@ -39,8 +39,8 @@
   同时在 DSH WebUI 设置里提供「📱 手机设置」面板（**只做设置**：主列表 3 张卡
   —— 远程访问 / iroh 隧道 / 设备，加默认收起的「高级设置」组 1 张（根目录），
   见 `docs/project/STRUCTURE.md` 的 `client/cards/` 一节）。
-- **上游**：`Hakunm/dsh-workspace` v1.0.0（AGPL-3.0），本仓库是它的延续与改名
-  （`dsh-workspace` → `dsh-remote-bridge`）。
+- **起源**：历史上 fork 自 `Hakunm/dsh-workspace` v1.0.0（AGPL-3.0），现已独立演进、
+  与该项目基本无关联；`dsh-workspace` → `dsh-remote-bridge` 是完成已久的改名。
 - **与谁配**：当前唯一在更新的客户端是 `dsh-Chat`。历史 Android 客户端 `dsh-companion`
   （**已停止更新**）曾要求 bridge ≥ 2.3.7；客户端会解析 `connection.ready` 的能力位做**运行时**探测
   （见 `src/host/capabilities.ts`），因此「最低版本」是**安装门槛**，不是功能判据。
@@ -59,9 +59,8 @@
 | 端口默认 `3090` | `src/host/config-text.ts` | 客户端示例与 DSHA 生态都认它；改要双站文档同步 |
 
 > 用户 2026-12-17 定：插件改名多个版本后仍留旧名，3.x 起**不再保留** `/dsh-workspace-api`
-> 与状态目录 `dsh-workspace` 旧名。唯一保留旧名的是内核注入头 `x-dsh-workspace-admin`
-> （由 DSH WebUI 写入，改它管理面失效，不在插件改名范围）。页面 `/dsh-workspace`（2.2.0 已删）
-> 与 REST 前缀是两回事。
+> 与状态目录 `dsh-workspace` 旧名。管理头 `x-dsh-remote-bridge-admin` 由本仓 client 写入、
+> 桥 host 读取，已同批改名。页面 `/dsh-workspace`（2.2.0 已删）与 REST 前缀是两回事。
 
 ### 1.1 两个协议面：帧是唯一落点，REST 只减不增（2026-11-20 用户定）
 

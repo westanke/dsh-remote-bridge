@@ -561,7 +561,7 @@ export class WorkspaceApi {
 
   private async manageJson<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers)
-    if (this.admin) headers.set('X-Dsh-Workspace-Admin', '1')
+    if (this.admin) headers.set('X-Dsh-Remote-Bridge-Admin', '1')
     if (init.body !== undefined && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
     const response = await fetch(`${this.manageBase}${path}`, { ...init, headers })
     await ensureOk(response)
@@ -572,7 +572,7 @@ export class WorkspaceApi {
   private fetch(path: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers)
     if (this.token !== undefined) headers.set('Authorization', `Bearer ${this.token}`)
-    if (this.admin) headers.set('X-Dsh-Workspace-Admin', '1')
+    if (this.admin) headers.set('X-Dsh-Remote-Bridge-Admin', '1')
     if (typeof init.body === 'string' && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
     return fetch(`${this.apiBase}${path}`, { ...init, headers })
   }

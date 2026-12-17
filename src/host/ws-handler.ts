@@ -524,7 +524,7 @@ export class MobileGatewayWsHandler {
   private jobsAdapter: JobAdapter | undefined
   /**
    * 工作区变更服务（attachHostServices 注入；可选服务，随内核
-   * dsh-workspace-changes 提供）。缺席时 workspace-changes-* 帧回
+   * dsh-remote-bridge-changes 提供）。缺席时 workspace-changes-* 帧回
    * workspace-changes-unavailable，处理器仍挂载。
    */
   private workspaceChanges: WorkspaceChangesService | undefined

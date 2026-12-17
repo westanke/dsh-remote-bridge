@@ -116,7 +116,7 @@ function call(
       headers: {
         host: `127.0.0.1:${harness.port}`,
         origin: `http://127.0.0.1:${harness.port}`,
-        'x-dsh-workspace-admin': '1',
+        'x-dsh-remote-bridge-admin': '1',
         ...(options.requestId === undefined ? {} : { 'x-request-id': options.requestId }),
         ...(payload === undefined ? {} : { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(payload)) }),
       },

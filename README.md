@@ -64,7 +64,7 @@
 - **独立页路径 `/dsh-workspace`**：该页面（文件树 + CodeMirror 编辑器）已删除，路径随之下线。注意它与 REST 前缀 `/dsh-remote-bridge-api` 是两回事 —— **前缀仍在，是 App 的对外契约；页面没了，不再承诺任何东西**。
 - **浏览器存储键 `dsh-workspace-device-token`**：它只被那个已删的页面读写过，现在全仓库（含 App）已无任何读写方。一个没人读的键不构成契约，所以不列入上表；键名本身也不回收，以免日后排查时多一个迷惑项。
 
-3.x 起 REST 前缀与状态目录都按新名 `dsh-remote-bridge` 重做，不再识别旧名 `dsh-workspace`；升级前请备份旧状态目录。唯一保留旧名的是 DSH WebUI 注入的管理头 `x-dsh-workspace-admin`（改它会使管理面失效）。
+3.x 起 REST 前缀与状态目录都按新名 `dsh-remote-bridge` 重做，不再识别旧名 `dsh-workspace`；升级前请备份旧状态目录。管理头也由 `x-dsh-workspace-admin` 改为 `x-dsh-remote-bridge-admin`，本仓 client 与桥 host 同批改名。
 
 ## 快速安装
 

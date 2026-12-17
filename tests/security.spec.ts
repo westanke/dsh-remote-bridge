@@ -55,7 +55,7 @@ describe('回环管理身份的判定条件（SECURITY.md §信任边界）', ()
 
     // 四条齐 → 管理员。这是唯一该放行的组合。
     const admin = auth.principal(
-      request({ 'x-dsh-workspace-admin': '1', origin: 'http://127.0.0.1:3080' }, '127.0.0.1'),
+      request({ 'x-dsh-remote-bridge-admin': '1', origin: 'http://127.0.0.1:3080' }, '127.0.0.1'),
       { allowAdmin: true },
     )
     expect(admin).toBe(ADMIN_PRINCIPAL)
@@ -64,12 +64,12 @@ describe('回环管理身份的判定条件（SECURITY.md §信任边界）', ()
     // 「没有 allowAdmin」「没有 admin 头」这两条**根本不进管理员分支**，于是退到
     // Bearer 校验并抛 401；其余几条进了分支但判据不过，抛 403（判据自己给的码）。
     const cases: Array<[string, IncomingMessage, { allowAdmin?: boolean }]> = [
-      ['没有 allowAdmin', request({ 'x-dsh-workspace-admin': '1', origin: 'http://127.0.0.1' }, '127.0.0.1'), {}],
+      ['没有 allowAdmin', request({ 'x-dsh-remote-bridge-admin': '1', origin: 'http://127.0.0.1' }, '127.0.0.1'), {}],
       ['没有 admin 头', request({ origin: 'http://127.0.0.1' }, '127.0.0.1'), { allowAdmin: true }],
-      ['admin 头不是 1', request({ 'x-dsh-workspace-admin': 'true', origin: 'http://127.0.0.1' }, '127.0.0.1'), { allowAdmin: true }],
-      ['非回环来源', request({ 'x-dsh-workspace-admin': '1', origin: 'http://127.0.0.1' }, '192.168.1.50'), { allowAdmin: true }],
-      ['跨站 Origin', request({ 'x-dsh-workspace-admin': '1', origin: 'https://evil.example' }, '127.0.0.1'), { allowAdmin: true }],
-      ['不透明 Origin', request({ 'x-dsh-workspace-admin': '1', origin: 'null' }, '127.0.0.1'), { allowAdmin: true }],
+      ['admin 头不是 1', request({ 'x-dsh-remote-bridge-admin': 'true', origin: 'http://127.0.0.1' }, '127.0.0.1'), { allowAdmin: true }],
+      ['非回环来源', request({ 'x-dsh-remote-bridge-admin': '1', origin: 'http://127.0.0.1' }, '192.168.1.50'), { allowAdmin: true }],
+      ['跨站 Origin', request({ 'x-dsh-remote-bridge-admin': '1', origin: 'https://evil.example' }, '127.0.0.1'), { allowAdmin: true }],
+      ['不透明 Origin', request({ 'x-dsh-remote-bridge-admin': '1', origin: 'null' }, '127.0.0.1'), { allowAdmin: true }],
     ]
     for (const [label, input, options] of cases) {
       expect(() => auth.principal(input, options), label).toThrowError(ApiError)
@@ -83,18 +83,18 @@ describe('回环管理身份的判定条件（SECURITY.md §信任边界）', ()
     // 四层已经先判过了。所以这里用「一条原本会被放行的本机请求」证明：
     // 它依然能当管理员（缺 Origin 不构成额外门槛）……
     const auth = new AuthService({} as never)
-    const principal = auth.principal(request({ 'x-dsh-workspace-admin': '1' }, '127.0.0.1'), { allowAdmin: true })
+    const principal = auth.principal(request({ 'x-dsh-remote-bridge-admin': '1' }, '127.0.0.1'), { allowAdmin: true })
     expect(principal).toBe(ADMIN_PRINCIPAL)
 
     // ……而「缺 Origin」不再能救回一条本来就该被拒的请求：
     // 非回环来源 + 缺 Origin，修复前这正是隧道提权的完整配方。
     expect(() => auth.principal(
-      request({ 'x-dsh-workspace-admin': '1' }, '192.168.1.50'),
+      request({ 'x-dsh-remote-bridge-admin': '1' }, '192.168.1.50'),
       { allowAdmin: true },
     )).toThrowError(ApiError)
     // 非回环 Host + 缺 Origin 同样不行。
     expect(() => auth.principal(
-      request({ 'x-dsh-workspace-admin': '1' }, '127.0.0.1', 'bridge.example.com'),
+      request({ 'x-dsh-remote-bridge-admin': '1' }, '127.0.0.1', 'bridge.example.com'),
       { allowAdmin: true },
     )).toThrowError(ApiError)
   })
@@ -110,12 +110,12 @@ describe('回环管理身份的判定条件（SECURITY.md §信任边界）', ()
   })
 
   it('requireAdmin never looks at the admin header at all', () => {
-    // /manage 走的是 requireAdmin（router.ts:213）——它不读 `x-dsh-workspace-admin`：
+    // /manage 走的是 requireAdmin（router.ts:213）——它不读 `x-dsh-remote-bridge-admin`：
     // 加这个头既不能提权、也不改变结果。这条防的是「有人误以为头能放行」。
     const auth = new AuthService({} as never)
     expect(auth.requireAdmin(request({}, '127.0.0.1'))).toBe(ADMIN_PRINCIPAL)
-    expect(auth.requireAdmin(request({ 'x-dsh-workspace-admin': '1' }, '127.0.0.1'))).toBe(ADMIN_PRINCIPAL)
-    expect(() => auth.requireAdmin(request({ 'x-dsh-workspace-admin': '1' }, '192.168.1.50'))).toThrowError(ApiError)
+    expect(auth.requireAdmin(request({ 'x-dsh-remote-bridge-admin': '1' }, '127.0.0.1'))).toBe(ADMIN_PRINCIPAL)
+    expect(() => auth.requireAdmin(request({ 'x-dsh-remote-bridge-admin': '1' }, '192.168.1.50'))).toThrowError(ApiError)
     // 没有这个头也一样拒 —— 判据与头无关。
     expect(() => auth.requireAdmin(request({}, '192.168.1.50'))).toThrowError(ApiError)
   })

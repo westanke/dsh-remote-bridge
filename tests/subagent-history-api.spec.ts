@@ -60,7 +60,7 @@ describe('subagent history REST contract', () => {
     const server = createServer((req, res) => { void router.handle(req, res) })
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`
-    const headers = { Origin: 'http://127.0.0.1:3080', 'X-Dsh-Workspace-Admin': '1' }
+    const headers = { Origin: 'http://127.0.0.1:3080', 'X-Dsh-Remote-Bridge-Admin': '1' }
 
     try {
       const response = await fetch(
@@ -101,7 +101,7 @@ describe('subagent history REST contract', () => {
     const server = createServer((req, res) => { void router.handle(req, res) })
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`
-    const headers = { Origin: 'http://127.0.0.1:3080', 'X-Dsh-Workspace-Admin': '1' }
+    const headers = { Origin: 'http://127.0.0.1:3080', 'X-Dsh-Remote-Bridge-Admin': '1' }
 
     try {
       const response = await fetch(`${baseUrl}/chat/sessions/lead-1/subagents/sub-1/messages`, {

@@ -302,7 +302,7 @@ export interface CapabilityFlags {
    * 「这两个端点本机在不在」。
    */
   translation?: boolean
-  /** 内核可选服务 workspaceChanges（dsh-workspace-changes）在场时 workspace-changes-v1 才有效。 */
+  /** 内核可选服务 workspaceChanges（dsh-remote-bridge-changes）在场时 workspace-changes-v1 才有效。 */
   workspaceChanges?: boolean
   /**
    * 内核可选服务 `sessionStatus`（dsh-client-ui-session-status，0.3.0-rc.1 起）在场时

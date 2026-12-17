@@ -70,8 +70,9 @@ import { PLUGIN_VERSION } from './shared/version.ts'
  * 独立页路径 `/dsh-workspace` 与浏览器存储键 `dsh-workspace-device-token` 已随 2.2.0
  * 删除独立页退役，不再是契约。
  *
- * 有一项**内核注入的头保留旧名**：`x-dsh-workspace-admin` 由 DSH WebUI 管理面写入，
- * 改它会使管理面失效（不在插件改名范围内，见 `auth.ts`）。
+ * 管理头 `x-dsh-remote-bridge-admin` 由本仓 client（`src/client/api.ts`）写入、
+ * 桥 host（`src/host/auth.ts`）读取，已随本次改名从 `x-dsh-workspace-admin` 改来，
+ * 两端同批，不存在失配。
  */
 export const name = 'dsh-remote-bridge'
 
@@ -357,7 +358,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     ? new JobAdapter({ jobController: reflect.get('jobController', false) as never })
     : undefined
   // 工作区变更服务（issue IKZX7G）：内核可选服务 workspaceChanges，
-  // 不进 inject（随内核 dsh-workspace-changes 插件提供，缺失时帧回
+  // 不进 inject（随内核 dsh-remote-bridge-changes 插件提供，缺失时帧回
   // workspace-changes-unavailable）。结构面只需 summary/diff 两个方法。
   const workspaceChanges = reflect?.get?.('workspaceChanges', false) as WorkspaceChangesService | undefined
   // 会话已读/未读（issue IL2FG6）：内核 0.3.0-rc.1 起提供 `sessionStatus` 可选服务。

@@ -191,7 +191,7 @@ describe('【真 bug｜高危｜信息泄露】debug/host-services 的鉴权（S
       // 判据与 /manage 同源：admin 头 + 非回环来源必须 403，不能因为这是
       // 「数据面端点」就放宽。这里用 Host 非回环来触发判据 2（判据按顺序短路）。
       const response = await request(harness, {
-        headers: { 'x-dsh-workspace-admin': '1', host: 'bridge.example.com' },
+        headers: { 'x-dsh-remote-bridge-admin': '1', host: 'bridge.example.com' },
       })
       expect(response.status).toBe(403)
       expect(errorCode(response.body)).toBe('ADMIN_HOST_NOT_LOOPBACK')
@@ -207,7 +207,7 @@ describe('【真 bug｜高危｜信息泄露】debug/host-services 的鉴权（S
       // 桌面端面板的活路：回环 Host + 回环 socket + admin 头 → 200。
       // 这条是兼容性红线：修好鉴权不能把面板自己的诊断能力也堵死。
       const response = await request(harness, {
-        headers: { 'x-dsh-workspace-admin': '1', origin: `http://127.0.0.1:${harness.port}` },
+        headers: { 'x-dsh-remote-bridge-admin': '1', origin: `http://127.0.0.1:${harness.port}` },
       })
       expect(response.status).toBe(200)
       const parsed = JSON.parse(response.body) as { pluginVersion?: string; injected?: unknown[] }

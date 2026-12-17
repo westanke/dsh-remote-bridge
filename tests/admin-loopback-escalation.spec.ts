@@ -21,7 +21,7 @@ import { RemoteApiServer } from '../src/host/server.ts'
  *
  * ## 被锁死的性质
  *
- * 管理面（`/manage/**`）与「回环管理员」身份（`x-dsh-workspace-admin: 1`）**必须**只在
+ * 管理面（`/manage/**`）与「回环管理员」身份（`x-dsh-remote-bridge-admin: 1`）**必须**只在
  * 真实的本地进程来源下成立。判定依据不能只是「TCP 来源地址是 127.0.0.1」——
  * 任何把外部请求转到本机回环的代理（首当其冲是插件自带的 cloudflared Quick Tunnel，
  * `src/host/cloudflared.ts` 用 `--url http://127.0.0.1:PORT`）都会让
@@ -32,7 +32,7 @@ import { RemoteApiServer } from '../src/host/server.ts'
  *   - `GET  /manage/audit`        读审计
  *   - `POST /manage/roots`        把任意本机目录登记成授权根
  *   - `POST /manage/config/text`  直接签发一枚**任意 scope 的设备令牌**
- *   - `GET  /api/v1/roots`        带 `x-dsh-workspace-admin: 1` 即免 token
+ *   - `GET  /api/v1/roots`        带 `x-dsh-remote-bridge-admin: 1` 即免 token
  *
  * ## 修复后的状态（本文件即回归断言）
  *
@@ -47,7 +47,7 @@ import { RemoteApiServer } from '../src/host/server.ts'
  *
  * ## 兼容性红线（桌面端的活路）
  *
- * 桌面端面板（`src/client/api.ts`）通过 `/dsh-remote-bridge-api/manage` + `X-Dsh-Workspace-Admin: 1`
+ * 桌面端面板（`src/client/api.ts`）通过 `/dsh-remote-bridge-api/manage` + `X-Dsh-Remote-Bridge-Admin: 1`
  * 访问管理面，它跑在只绑 `127.0.0.1` 的 DSH WebUI 里 —— 浏览器发出的 Origin 与 Host
  * **必然都是回环**。本文件专设一条用例钉住「这个组合仍然放行」，切断它就是重大回归。
  *
@@ -247,7 +247,7 @@ function viaTunnelPort(harness: Harness, pathname: string, options: {
 
 /**
  * 从**本机浏览器**发一个请求：直连 bridge 的回环端口，Host 与 Origin 都是回环，
- * 且带桌面端的 `X-Dsh-Workspace-Admin: 1`。这是桌面端面板的真实形态。
+ * 且带桌面端的 `X-Dsh-Remote-Bridge-Admin: 1`。这是桌面端面板的真实形态。
  */
 function asDesktopBrowser(harness: Harness, pathname: string, options: {
   method?: string
@@ -264,7 +264,7 @@ function asDesktopBrowser(harness: Harness, pathname: string, options: {
       headers: {
         host: `127.0.0.1:${harness.port}`,
         origin,
-        'x-dsh-workspace-admin': '1',
+        'x-dsh-remote-bridge-admin': '1',
         ...options.headers,
       },
       timeout: 5000,
@@ -335,12 +335,12 @@ describe('【真 bug｜高危｜远程提权】隧道拓扑下的管理面越权
     }
   })
 
-  it('ignores x-dsh-workspace-admin on /api/v1 when the request arrives through a proxy', async () => {
+  it('ignores x-dsh-remote-bridge-admin on /api/v1 when the request arrives through a proxy', async () => {
     const harness = await startTunnelTopology()
     try {
       // 这条路连 token 都不用：只加一个头，就是 loopback-admin。
       const response = await viaTunnel(harness, '/api/v1/roots', {
-        headers: { 'x-dsh-workspace-admin': '1' },
+        headers: { 'x-dsh-remote-bridge-admin': '1' },
       })
       // 判据不过时**明确 403**（而不是悄悄退回 Bearer 给 401）——
       // 客户端要靠码给「这是本机才有」的提示，401 会把它引向「令牌错了」。
@@ -435,7 +435,7 @@ describe('【真 bug｜高危｜远程提权】隧道拓扑下的管理面越权
           method,
           // 即便公网请求自称「本机管理员」，这条链路也不认。
           headers: {
-            'x-dsh-workspace-admin': '1',
+            'x-dsh-remote-bridge-admin': '1',
             ...(body === undefined ? {} : { 'content-type': 'application/json' }),
           },
           ...(body === undefined ? {} : { body }),
@@ -445,7 +445,7 @@ describe('【真 bug｜高危｜远程提权】隧道拓扑下的管理面越权
       }
       // 顺带钉住「隧道端口不产生回环管理员身份」：数据面上带 admin 头也拿不到 200。
       const apiRoots = await viaTunnelPort(harness, '/api/v1/roots', {
-        headers: { 'x-dsh-workspace-admin': '1' },
+        headers: { 'x-dsh-remote-bridge-admin': '1' },
       })
       expect(apiRoots.status).toBe(401)
     } finally {
@@ -701,7 +701,7 @@ describe('【真 bug｜高危｜远程提权】隧道拓扑下的管理面越权
       ]
       for (const item of cases) {
         const fake = {
-          headers: { host: '127.0.0.1:3090', 'x-dsh-workspace-admin': '1', ...item.headers },
+          headers: { host: '127.0.0.1:3090', 'x-dsh-remote-bridge-admin': '1', ...item.headers },
           socket: { remoteAddress: item.remote },
         } as unknown as IncomingMessage
         const adminVerdict = verdictOf(() => auth.requireAdmin(fake))
@@ -715,7 +715,7 @@ describe('【真 bug｜高危｜远程提权】隧道拓扑下的管理面越权
 
   it('does not let a bare Host-less request through (missing Host is a refusal)', () => {
     const auth = new AuthService({} as never)
-    const noHost = { headers: { 'x-dsh-workspace-admin': '1' }, socket: { remoteAddress: '127.0.0.1' } } as unknown as IncomingMessage
+    const noHost = { headers: { 'x-dsh-remote-bridge-admin': '1' }, socket: { remoteAddress: '127.0.0.1' } } as unknown as IncomingMessage
     expect(verdictOf(() => auth.requireAdmin(noHost))).toBe('refused')
   })
 })
@@ -752,7 +752,7 @@ describe('对照组：真实非回环来源已被挡住', () => {
       }
       // 服务此刻已绑 0.0.0.0，从 LAN 地址连自己：remoteAddress 就是 LAN 地址。
       const manage = await requestFrom(lan, harness.boundPort, '/manage/roots')
-      const adminHeader = await requestFrom(lan, harness.boundPort, '/api/v1/roots', { 'x-dsh-workspace-admin': '1' })
+      const adminHeader = await requestFrom(lan, harness.boundPort, '/api/v1/roots', { 'x-dsh-remote-bridge-admin': '1' })
       // 这两条是**本来就正确**的行为，不能被修复改动弄坏。
       expect(manage.status).toBe(403)
       // 判据不过 → 明确 403（不再是「靠没有 Bearer 顺带落到 401」）。

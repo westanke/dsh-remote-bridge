@@ -49,7 +49,7 @@ describe('attachment REST contract', () => {
     const server = createServer((req, res) => { void router.handle(req, res) })
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`
-    const headers = { Origin: 'http://127.0.0.1:3080', 'X-Dsh-Workspace-Admin': '1' }
+    const headers = { Origin: 'http://127.0.0.1:3080', 'X-Dsh-Remote-Bridge-Admin': '1' }
 
     try {
       // 冒号必须编码成 %3A（服务端 decodeURIComponent 还原）；sessionId 走 query。
@@ -83,7 +83,7 @@ describe('attachment REST contract', () => {
     const server = createServer((req, res) => { void router.handle(req, res) })
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`
-    const headers = { Origin: 'http://127.0.0.1:3080', 'X-Dsh-Workspace-Admin': '1' }
+    const headers = { Origin: 'http://127.0.0.1:3080', 'X-Dsh-Remote-Bridge-Admin': '1' }
 
     try {
       const response = await fetch(`${baseUrl}/attachments/sha256%3Aabc`, { headers })
@@ -117,7 +117,7 @@ describe('attachment REST contract', () => {
     const server = createServer((req, res) => { void router.handle(req, res) })
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`
-    const headers = { Origin: 'http://127.0.0.1:3080', 'X-Dsh-Workspace-Admin': '1' }
+    const headers = { Origin: 'http://127.0.0.1:3080', 'X-Dsh-Remote-Bridge-Admin': '1' }
 
     try {
       const response = await fetch(`${baseUrl}/attachments/sha256%3Aabc?sessionId=session-1`, { headers })

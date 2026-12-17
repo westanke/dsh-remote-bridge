@@ -374,7 +374,7 @@ export class AuthService {
     // 缺省必须是主桶 —— 忘记传、传错、或以后新增路由没登记，都只是「更严」。
     const limiter = options.bucket === 'read' ? this.readsByPeer[peer] : this.requestsByPeer[peer]
     limiter.consume(key)
-    if (options.allowAdmin === true && req.headers['x-dsh-workspace-admin'] === '1') {
+    if (options.allowAdmin === true && req.headers['x-dsh-remote-bridge-admin'] === '1') {
       // 声明了「我是回环管理员」的请求：判据不过**就明确拒绝**，而不是悄悄退回
       // Bearer 流程给一个 401。两者必须给同一个码 —— 否则 `/manage` 与 `/api/v1`
       // 会出现一严一松（见 tests/admin-loopback-escalation.spec.ts 的一致性用例）。

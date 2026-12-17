@@ -19,7 +19,7 @@ import { RemoteApiServer } from '../src/host/server.ts'
  * ## 2.5.1 的行为
  *
  * `setCors` 只要请求带 `Origin` 就回显 `Access-Control-Allow-Origin: <它>`，
- * 且允许头清单里含 `X-Dsh-Workspace-Admin`。于是**协议层**对任意网站宣告：
+ * 且允许头清单里含 `X-Dsh-Remote-Bridge-Admin`。于是**协议层**对任意网站宣告：
  * 「你可以跨站调这个服务，连管理头都可以带」。
  *
  * ## 为什么当时没有立刻变成提权
@@ -33,7 +33,7 @@ import { RemoteApiServer } from '../src/host/server.ts'
  * 1. **纵深只剩一层**：CORS 本该是浏览器侧的第一道闸，把它交给服务端判据兜底，
  *    意味着以后任何一次「为兼容放宽判据 3」的改动（例如允许 `Origin: null`）
  *    都会立刻变成 CSRF 敞口。
- * 2. `X-Dsh-Workspace-Admin` 出现在 `Allow-Headers` 里，等于把「这个头可被跨站带」
+ * 2. `X-Dsh-Remote-Bridge-Admin` 出现在 `Allow-Headers` 里，等于把「这个头可被跨站带」
  *    写进了协议 —— 而桌面面板是同源的，**根本不需要** CORS 允许它。
  * 3. 预检 `OPTIONS` 对**任何** Origin 都 204（`setCors` 先跑、然后直接返回），
  *    连路径都不看 —— 一个不存在的路由也会「预检通过」。
@@ -43,7 +43,7 @@ import { RemoteApiServer } from '../src/host/server.ts'
  * - 非回环 Origin → **不发** `Access-Control-Allow-Origin`（浏览器自然拒绝跨站读取）；
  * - 回环 Origin → 回显，且等于该 Origin；
  * - 无 `Origin` → 不发 ACAO（本机 `curl` 不需要它）；
- * - `Access-Control-Allow-Headers` **不含** `X-Dsh-Workspace-Admin`；
+ * - `Access-Control-Allow-Headers` **不含** `X-Dsh-Remote-Bridge-Admin`；
  * - 预检（`OPTIONS`）带非回环 Origin → **403**。
  *
  * 注意：这些断言测的是**响应头**，与「鉴权是否拒绝」是两件事 —— 后者在
@@ -201,14 +201,14 @@ describe('CORS：只对回环 Origin 回显（2.5.2）', () => {
   it('never advertises the management header as cross-origin allowed', async () => {
     const harness = await startHarness()
     try {
-      // 桌面面板是同源的 —— 它带 X-Dsh-Workspace-Admin 根本不需要预检许可。
+      // 桌面面板是同源的 —— 它带 X-Dsh-Remote-Bridge-Admin 根本不需要预检许可。
       // 把这个头写进 Allow-Headers，等于在协议层宣告「它可以被跨站带」。
       const response = await call(harness, 'GET', '/api/v1/roots', {
         origin: 'http://127.0.0.1:3080',
         authorization: `Bearer ${harness.token}`,
       })
       const allowed = String(response.headers['access-control-allow-headers'] ?? '')
-      expect(allowed.toLowerCase()).not.toContain('x-dsh-workspace-admin')
+      expect(allowed.toLowerCase()).not.toContain('x-dsh-remote-bridge-admin')
       // 但它仍然允许真正需要的那些（Authorization 必须留）。
       expect(allowed.toLowerCase()).toContain('authorization')
     } finally {
@@ -223,7 +223,7 @@ describe('CORS：只对回环 Origin 回显（2.5.2）', () => {
       const response = await call(harness, 'OPTIONS', '/api/v1/roots', {
         origin: 'https://evil.example',
         'access-control-request-method': 'GET',
-        'access-control-request-headers': 'x-dsh-workspace-admin',
+        'access-control-request-headers': 'x-dsh-remote-bridge-admin',
       })
       expect(response.status).toBe(403)
       expect(response.headers['access-control-allow-origin']).toBeUndefined()

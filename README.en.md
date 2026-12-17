@@ -61,7 +61,7 @@ The plugin was renamed from `dsh-workspace` to `dsh-remote-bridge`. The old name
 - **The standalone page path `/dsh-workspace`**: that page (file tree + CodeMirror editor) was deleted, so the path went with it. It is a different thing from the REST prefix `/dsh-remote-bridge-api` — **the prefix stays and remains the app's contract; the page is gone and promises nothing**.
 - **The browser storage key `dsh-workspace-device-token`**: only that deleted page ever read or wrote it; nothing in this repo or in the app touches it now. A key nobody reads is not a contract, so it is not listed above. The name itself is not recycled, to avoid adding a red herring when debugging later.
 
-From 3.x the REST prefix and state directory both use the new `dsh-remote-bridge` name; the old `dsh-workspace` name is no longer recognized. Back up the old state directory before upgrading. The only name kept from before the rename is the DSH WebUI-injected admin header `x-dsh-workspace-admin` (changing it breaks the management surface).
+From 3.x the REST prefix and state directory both use the new `dsh-remote-bridge` name; the old `dsh-workspace` name is no longer recognized. Back up the old state directory before upgrading. The admin header was also renamed from `x-dsh-workspace-admin` to `x-dsh-remote-bridge-admin`, with the in-repo client and bridge host changed together.
 
 ## Quick install
 
