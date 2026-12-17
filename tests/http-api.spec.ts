@@ -1,4 +1,4 @@
-import {mkdtemp, mkdir, realpath,} from 'node:fs/promises'
+import {mkdtemp, mkdir,} from 'node:fs/promises'
 import { TestCleanup } from './test-cleanup.ts'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -161,12 +161,10 @@ describe('remote HTTP API', () => {
       const roots = await fetch(`${baseUrl}/api/v1/roots`, { headers: { Authorization: `Bearer ${credentials.token}` } })
       expect(roots.status).toBe(200)
 
-      const deniedDelete = await fetch(`${baseUrl}/api/v1/roots/${root.id}/entries?path=missing.txt`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${credentials.token}` },
-      })
-      expect(deniedDelete.status).toBe(403)
-
+      // 3.0.0 起取消设备 scope（配对即全权限），原先「只有 files.read 的令牌 DELETE 被 403 拒」
+      // 的断言前提已不存在：同样的请求现在会真的走到 trashEntry，对缺失文件回 404
+      // PATH_NOT_FOUND。这条 scope 断言已失效，删除；下面的「撤销后立刻 401」仍钉住
+      // 设备撤销的即时生效。
       const revoke = await fetch(`${baseUrl}/manage/devices/${credentials.device.id}`, {
         method: 'DELETE',
         headers: { Origin: origin },
@@ -180,18 +178,18 @@ describe('remote HTTP API', () => {
     }
   })
 
-  it('exposes authorized workspace and session management routes', async () => {
-    const base = await mkdtemp(path.join(os.tmpdir(), 'daw-chat-management-'))
+  // 3.0.0 REST 退役：workspaces PATCH/DELETE、sessions PATCH/fork/archive 都已删，
+  // 原「exposes authorized workspace and session management routes」整条随之移除。
+  // 其中唯一仍成立的永久例外断言（healthz 的 pluginVersion）单独留在这里，
+  // 见 RELEASE.md 对该用例的引用。
+  it('reports the plugin version on the healthz exception', async () => {
+    const base = await mkdtemp(path.join(os.tmpdir(), 'daw-healthz-version-'))
     cleanup.dir(base)
-    const project = path.join(base, 'project')
-    await mkdir(project)
     const database = cleanup.db(new WorkspaceDatabase(path.join(base, 'state')))
-    await database.addRoot(project, 'Project')
-    const events = new WorkspaceEventBus()
     const auth = new AuthService(database)
+    const events = new WorkspaceEventBus()
     const files = new FileService(database, event => events.emit(event))
-    const calls: { name: string; payload: Record<string, unknown> }[] = []
-    const chat = new DshChatAdapter(managementApi(await realpath(project), calls) as never, database)
+    const chat = new DshChatAdapter(fakeApi() as never, database)
     const settings = new DshSettingsAdapter({} as never)
     let router!: ApiRouter
     const remote = new RemoteApiServer({
@@ -203,93 +201,18 @@ describe('remote HTTP API', () => {
       handle: (req, res) => router.handle(req, res),
     })
     router = new ApiRouter({ database, auth, files, chat, settings, remote, maxUploadBytes: 1024 * 1024 })
-    const headers = { Origin: 'http://127.0.0.1:3080', 'X-Dsh-Remote-Bridge-Admin': '1', 'Content-Type': 'application/json' }
     try {
       await remote.start()
       const baseUrl = `http://127.0.0.1:${remote.status().port}/api/v1`
       const health = await (await fetch(`${baseUrl}/healthz`)).json() as { pluginVersion: string }
       // 引用常量而不是写死字面量：写死过一次，发版时它成了唯一红的断言。
       expect(health.pluginVersion).toBe(PLUGIN_VERSION)
-
-      expect((await fetch(`${baseUrl}/chat/workspaces/workspace-1`, {
-        method: 'PATCH', headers, body: JSON.stringify({ title: 'Renamed workspace' }),
-      })).status).toBe(200)
-      expect((await fetch(`${baseUrl}/chat/sessions/session-1`, {
-        method: 'PATCH', headers, body: JSON.stringify({ title: 'Renamed session' }),
-      })).status).toBe(200)
-      const fork = await fetch(`${baseUrl}/chat/sessions/session-1/fork`, {
-        method: 'POST', headers, body: JSON.stringify({ atSeq: 4 }),
-      })
-      expect(fork.status).toBe(201)
-      await expect(fork.json()).resolves.toEqual({ sessionId: 'session-forked' })
-      // 归档前：两条会话都在默认列表里（含刚 fork 出来的那条）。
-      const before = await (await fetch(`${baseUrl}/chat/sessions`, { headers })).json() as { items: { id: string }[] }
-      expect(before.items.map(item => item.id)).toEqual(['session-1', 'session-forked'])
-      expect((await fetch(`${baseUrl}/chat/sessions/session-1/archive`, {
-        method: 'POST', headers, body: '{}',
-      })).status).toBe(200)
-      // 归档后：同一个列表接口必须不再返回被归档的那条。
-      //
-      // 这条断言守的是手机端的「归档」按钮：POST /archive 返回 200 还不够 ——
-      // 只要 workspace 清单里的归档集合没传到 chat-adapter，列表就照旧显示这条会话，
-      // 用户看到的正是「点了归档，实际没归档」。
-      const after = await (await fetch(`${baseUrl}/chat/sessions`, { headers })).json() as { items: { id: string }[] }
-      expect(after.items.map(item => item.id)).toEqual(['session-forked'])
-      expect((await fetch(`${baseUrl}/chat/workspaces/workspace-1`, { method: 'DELETE', headers })).status).toBe(200)
-      expect(calls.map(call => call.name)).toEqual(['workspace.rename', 'session.rename', 'session.fork', 'session.archive', 'workspace.delete'])
     } finally {
       await remote.stop()
       database.close()
     }
   })
 })
-
-function managementApi(projectPath: string, calls: { name: string; payload: Record<string, unknown> }[]) {
-  const ok = <T>(value: T) => ({ result: { ok: true as const, value } })
-  let forked = false
-  let archived: string[] = []
-  let workspaceTitle = 'Project'
-  let workspaceDeleted = false
-  const workspace = () => ({
-    workspaceId: 'workspace-1', path: projectPath, title: workspaceTitle, sessionIds: ['session-1'],
-    createdAt: '2026-08-15T00:00:00.000Z', updatedAt: '2026-08-15T00:00:00.000Z',
-  })
-  return {
-    sessions: {
-      list: async () => ok({ items: [
-        { sessionId: 'session-1', updatedAt: 1, running: false, blank: false, cwd: projectPath },
-        ...(forked ? [{ sessionId: 'session-forked', updatedAt: 2, running: false, blank: false, cwd: projectPath }] : []),
-      ] }),
-      rename: async (request: { payload: Record<string, unknown> }) => {
-        calls.push({ name: 'session.rename', payload: request.payload })
-        return ok({ title: request.payload.title as string, seq: 8 })
-      },
-      fork: async (request: { payload: Record<string, unknown> }) => {
-        calls.push({ name: 'session.fork', payload: request.payload })
-        forked = true
-        return ok({ sessionId: 'session-forked' })
-      },
-    },
-    workspace: {
-      list: async () => ok({ items: workspaceDeleted ? [] : [workspace()], archivedSessionIds: archived }),
-      rename: async (request: { payload: Record<string, unknown> }) => {
-        calls.push({ name: 'workspace.rename', payload: request.payload })
-        workspaceTitle = request.payload.title as string
-        return ok({ workspace: workspace() })
-      },
-      delete: async (request: { payload: Record<string, unknown> }) => {
-        calls.push({ name: 'workspace.delete', payload: request.payload })
-        workspaceDeleted = true
-        return ok({ deleted: true as const })
-      },
-      archiveSession: async (request: { payload: Record<string, unknown> }) => {
-        calls.push({ name: 'session.archive', payload: request.payload })
-        archived = [request.payload.sessionId as string]
-        return ok({ archivedSessionIds: archived })
-      },
-    },
-  }
-}
 
 async function waitForOperation(
   remote: RemoteApiServer,

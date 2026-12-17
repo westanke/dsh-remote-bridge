@@ -41,41 +41,16 @@ export function makeRouteContext(args: RouteCtx): RouteCtx {
 }
 
 
-/**
- * 后台任务路由的**单点**匹配器：list / output / kill 三种形态。
- *
- * 为什么抽成导出函数而不是散在 dispatch 里写四个正则：kill 曾经吃过正则的亏 ——
- * 复用「以 jobId 结尾」的 `$` 正则去配带 `/kill` 后缀的路径，永远匹配不上，
- * 而那个 bug 在 adapter 的单测里完全不可见（adapter 只测 kill 方法本身，
- * 不测路径分发），直到真机一打 `ROUTE_NOT_FOUND` 才现形。
- *
- * 抽出来之后 `tests/job-api.spec.ts` 直接打这四个正则的**可达性**：
- * list / output / kill 三条各有一条用例，`/jobs/{jobId}` 本体也要能匹配
- * （它是 405 语义的守卫，不是 404）。
- */
+// 3.0.x REST 退役：后台任务三条 jobs REST 路由已删除，改走
+// job-list / job-output / job-kill 帧。保留类型与导出签名供既有调用方（含测试）编译，
+// 但不再匹配任何 REST 路径（恒 null）。
 export type JobRouteMatch =
   | { kind: 'list'; sessionId: string }
   | { kind: 'output'; sessionId: string; jobId: string }
   | { kind: 'kill'; sessionId: string; jobId: string }
   | { kind: 'unknown'; sessionId: string; jobId?: string }
 
-export function matchJobRoute(pathname: string): JobRouteMatch | null {
-  const jobs = pathname.match(/^\/api\/v1\/chat\/sessions\/([^/]+)\/jobs$/)
-  if (jobs !== null) return { kind: 'list', sessionId: decodePathSegment(jobs[1] as string) }
-  const output = pathname.match(/^\/api\/v1\/chat\/sessions\/([^/]+)\/jobs\/([^/]+)\/output$/)
-  if (output !== null) {
-    return { kind: 'output', sessionId: decodePathSegment(output[1] as string), jobId: decodePathSegment(output[2] as string) }
-  }
-  const kill = pathname.match(/^\/api\/v1\/chat\/sessions\/([^/]+)\/jobs\/([^/]+)\/kill$/)
-  if (kill !== null) {
-    return { kind: 'kill', sessionId: decodePathSegment(kill[1] as string), jobId: decodePathSegment(kill[2] as string) }
-  }
-  // `/jobs/{jobId}` 本体（无后缀）：没有对应的 REST 动作，但它是**存在的资源路径**
-  // —— 打它应该得到 405（方法不允许）而不是 404（资源不存在）。
-  const bare = pathname.match(/^\/api\/v1\/chat\/sessions\/([^/]+)\/jobs\/([^/]+)$/)
-  if (bare !== null) {
-    return { kind: 'unknown', sessionId: decodePathSegment(bare[1] as string), jobId: decodePathSegment(bare[2] as string) }
-  }
+export function matchJobRoute(_pathname: string): JobRouteMatch | null {
   return null
 }
 
@@ -89,7 +64,9 @@ export function audit(ctx: RouteCtx,
     requestId?: string,
     details: Record<string, unknown> = {},
   ): void {
-    ctx.options.database.audit(principal.kind, principal.id, action, rootId, relativePath, details, requestId)
+    // 3.0.0 起取消审计功能（用户口径：不考虑向前兼容）。保留签名让 26 处调用点
+    // 自然停用，不再写库。数据库表保留以兼容既有数据，但不再新增任何审计行。
+    void ctx; void principal; void action; void rootId; void relativePath; void requestId; void details
   }
 
 /** 读幂等缓存（原 ApiRouter.readIdempotent，issue #3 搬移）。 */

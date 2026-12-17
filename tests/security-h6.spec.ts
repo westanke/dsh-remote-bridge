@@ -31,7 +31,8 @@ import { ApiError } from '../src/host/errors.ts'
  * ## 修复
  *
  * `decodePathSegment()` 统一收口：`try { decodeURIComponent } catch { throw 400 PATH_INVALID }`。
- * 全 `router.ts` 的裸解码都换成它（29 处，含 `matchJobRoute` 的 4 处与 `/manage` 的 4 处）。
+ * 全 `router.ts` 的裸解码都换成它（含 `/manage` 的 4 处）。3.0.0 起 jobs REST 路由已删，
+ * `matchJobRoute` 退成恒 null 的 stub，原先走它的那条用例也一并移除。
  *
  * ## 本文件锁的性质
  *
@@ -190,19 +191,6 @@ describe('【真 bug｜中危｜错误分类】非法 URI 编码在 REST 层是 
       // 更要紧的反面断言：绝不能是 500 —— 那会把「客户端打错 URL」伪装成「桥内部炸了」。
       expect(response.status).not.toBe(500)
       expect(errorCode(response.body)).not.toBe('INTERNAL_ERROR')
-    } finally {
-      await harness.close()
-    }
-  })
-
-  it('answers 400 for an illegal escape in a session-id segment', async () => {
-    const harness = await startHarness()
-    try {
-      // 这条走 matchJobRoute（模块级函数，在 dispatch 之前就把 sessionId 解出来了）——
-      // 它是「解码点在 try 之外」的那一类，必须同样被收口。
-      const response = await get(harness, '/api/v1/chat/sessions/%E0%A4%A/jobs')
-      expect(response.status).toBe(400)
-      expect(errorCode(response.body)).toBe('PATH_INVALID')
     } finally {
       await harness.close()
     }

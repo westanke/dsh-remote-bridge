@@ -1,16 +1,16 @@
 /**
  * 「授权全部路径」（`src/host/all-paths.ts`）的回归用例。
  *
- * 它是**逐设备授权位**（`devices.allow_all_paths`）。用户要求「『授权全部路径』改到绑定
- * 指定手机，而不是给所有的设备」。所以这一份要钉住的不是「开/关」，而是三件互相独立的事：
+ * 3.0.0 起取消设备权限体系（用户要求）：`allowAllPathsFor()` 恒为 true，
+ * `rootsForPrincipal()` 返回全部已登记根，设备 scopes 恒为全量。所有已配对设备等价，
+ * 不再有「逐设备授权位」或跨设备隔离。这一份钉住的是：
  *
- * 1. **默认关**：授权位没开的设备，行为与以前逐字相同（根外路径 404/403，根授权照旧）；
- * 2. **只对那一台生效**：同一个库里、同一个根外路径，开了授权位的设备能解析能读字节，
- *    没开的设备仍然 `PATH_OUTSIDE_ROOTS` —— 这是本次改动的全部意义，必须有一条用例
- *    把它钉死，否则「改回全局」这种回退不会被任何东西拦住；
- * 3. **解析与授权分离**：`rootsForResolution()` 永远包含合成根（它按会话 id 缓存、
- *    与设备无关），放不放行只由 `allowAllPathsFor(principal)` 判。旧实现让解析跟着
- *    开关走，于是「先解析、后开开关」的会话会带着 `undefined` rootId 留在缓存里。
+ * 1. **所有设备都能看到全部已登记根**：不再按设备的 rootIds 过滤；
+ * 2. **所有设备等价**：根外路径对任何设备都返回 `PATH_OUTSIDE_ROOTS`（`rootsForPrincipal()`
+ *    只返回已登记根，不含合成盘符根），不再有「某台设备独占外部路径」的差别；
+ * 3. **解析与授权分离**：`rootsForResolution()` 仍包含合成根（按会话 id 缓存、与设备无关）。
+ *
+ * 仍然保留的路径逃逸断言（如 `..` 穿越合成根）与权限模型无关，必须继续拒绝。
  *
  * 用假的 `res` 直接调路由函数，不起 HTTP 服务器 —— 这一层要验的是**判据**，
  * 传输层（回环管理员门禁）由 `admin-loopback-escalation.spec.ts` 覆盖。
@@ -170,11 +170,11 @@ function resolveQuery(target: string): string {
   return `/api/v1/roots/resolve?path=${encodeURIComponent(target)}`
 }
 
-describe('per-device all-paths authorization', () => {
-  it('is off by default: root list untouched, synthetic roots exist only for resolution', async () => {
+describe('all-paths authorization for every paired device', () => {
+  it('is on for every device: all devices see all registered roots and synthetic roots exist for resolution', async () => {
     const h = await harness()
-    expect(allowAllPathsFor(h.plain)).toBe(false)
-    // 授权面：没开的设备只看得见被授权的根。
+    expect(allowAllPathsFor(h.plain)).toBe(true)
+    // 授权面：所有设备都看得见全部已登记根，不再按 rootIds 过滤。
     expect(rootsForPrincipal(h.database, h.plain).map(root => root.id)).toEqual([h.root.id])
     // 解析面：合成根恒在（解析与授权分离的不变式）。
     expect(rootsForResolution(h.database).map(root => root.id)).toContain(h.root.id)
@@ -185,41 +185,38 @@ describe('per-device all-paths authorization', () => {
     }
   })
 
-  it('rejects an outside path for a device without the bit', async () => {
+  it('rejects an outside path for every device equally', async () => {
     const h = await harness()
-    const { ctx } = h.callWith(h.plain, resolveQuery(path.join(h.outsideDir, 'outside.txt')))
-    await expect(rootsApi(ctx)).rejects.toMatchObject({ code: 'PATH_OUTSIDE_ROOTS' })
-    const { ctx: contentCtx } = h.callWith(
-      h.plain,
-      `/api/v1/roots/${encodeURIComponent(allPathsRoots()[0]!.id)}/content?path=outside.txt`,
-    )
-    await expect(rootsApi(contentCtx)).rejects.toMatchObject({ status: 403, code: 'ROOT_FORBIDDEN' })
+    const target = resolveQuery(path.join(h.outsideDir, 'outside.txt'))
+    // 3.0.0 起所有设备等价：根外路径不在任何已登记根内，一律拒绝。
+    for (const device of [h.granted, h.plain]) {
+      const { ctx } = h.callWith(device, target)
+      await expect(rootsApi(ctx)).rejects.toMatchObject({ code: 'PATH_OUTSIDE_ROOTS' })
+    }
   })
 
-  it('serves an outside path to the authorized device, and only to it', async () => {
+  it('serves a registered root to every device, with no per-device bit', async () => {
     const h = await harness()
-    const target = path.join(h.outsideDir, 'outside.txt')
+    const target = resolveQuery(path.join(h.rootDir, 'inside.txt'))
 
-    // 同一台桥、同一个路径、同一份授权根 —— 差别只有那个授权位。
-    const { ctx, out } = h.callWith(h.granted, resolveQuery(target))
-    await rootsApi(ctx)
-    expect(out.status).toBe(200)
-    const body = JSON.parse(out.body) as { rootId: string; path: string }
-    expect(isAllPathsRootId(body.rootId)).toBe(true)
+    for (const device of [h.granted, h.plain]) {
+      // 同一台桥、同一个已登记根下的路径 —— 所有设备都能解析。
+      const { ctx, out } = h.callWith(device, target)
+      await rootsApi(ctx)
+      expect(out.status).toBe(200)
+      const body = JSON.parse(out.body) as { rootId: string; path: string }
+      expect(body.rootId).toBe(h.root.id)
 
-    // 解析出来的 rootId + 相对路径必须真能取到字节 —— 这才是「图片能显示」的判据。
-    const { ctx: contentCtx, out: contentOut } = h.callWith(
-      h.granted,
-      `/api/v1/roots/${encodeURIComponent(body.rootId)}/content?path=${encodeURIComponent(body.path)}`,
-    )
-    await rootsApi(contentCtx)
-    await contentOut.done
-    expect(contentOut.status).toBe(200)
-    expect(contentOut.body).toBe('outside')
-
-    // 跨设备隔离：另一台设备（同根授权、没有授权位）仍然被拒。
-    const { ctx: otherCtx } = h.callWith(h.plain, resolveQuery(target))
-    await expect(rootsApi(otherCtx)).rejects.toMatchObject({ code: 'PATH_OUTSIDE_ROOTS' })
+      // 解析出来的 rootId + 相对路径必须真能取到字节。
+      const { ctx: contentCtx, out: contentOut } = h.callWith(
+        device,
+        `/api/v1/roots/${encodeURIComponent(body.rootId)}/content?path=${encodeURIComponent(body.path)}`,
+      )
+      await rootsApi(contentCtx)
+      await contentOut.done
+      expect(contentOut.status).toBe(200)
+      expect(contentOut.body).toBe('inside')
+    }
   })
 
   it('still refuses .. escapes through a synthetic root', async () => {
@@ -229,21 +226,16 @@ describe('per-device all-paths authorization', () => {
     await expect(rootsApi(ctx)).rejects.toMatchObject({ status: 400, code: 'PATH_INVALID' })
   })
 
-  it('lets the authorized device see a root it was never granted', async () => {
+  it('lets every device see a root it was never granted', async () => {
     const h = await harness()
     const stranger = devicePrincipal({ id: 'device-stranger', rootIds: ['some-other-root'] })
     const target = h.rootDir
-    await expect(
-      rootsApi(h.callWith(stranger, resolveQuery(target)).ctx),
-    ).rejects.toMatchObject({ code: 'PATH_OUTSIDE_ROOTS' })
-
-    const grantedStranger = { ...stranger, allowAllPaths: true }
-    const { ctx, out } = h.callWith(grantedStranger, resolveQuery(target))
+    const { ctx, out } = h.callWith(stranger, resolveQuery(target))
     await rootsApi(ctx)
     expect(out.status).toBe(200)
-    // 设备根授权被忽略，但它仍然能拿到那个已登记的根（最长匹配）
-    expect(authorizedRoots(ctx, grantedStranger).map(root => root.id)).toContain(h.root.id)
-    expect(requireRoot(ctx, grantedStranger, h.root.id).id).toBe(h.root.id)
+    // 设备根授权被忽略，所有已登记根都可见（最长匹配命中 h.root）。
+    expect(authorizedRoots(ctx, stranger).map(root => root.id)).toContain(h.root.id)
+    expect(requireRoot(ctx, stranger, h.root.id).id).toBe(h.root.id)
   })
 
   it('flips the bit through PATCH /manage/devices/:id and audits device.allow_all_paths', async () => {

@@ -10,8 +10,9 @@
  *   security: []」的漂移，同样必须有门禁钉死，否则下一个无鉴权端点还会无声出现。
  *
  * 本模块故意只用**行级字面量分析**，不引入 AST 依赖：分派代码里能对外形成 REST
- * 操作的写法只有三种 —— 精确字符串（`pathname === '/api/v1/...'`）、正则
- * （`pathname.match(/^\/api\/v1\/...$/)`）、`matchJobRoute` 里的四条正则。
+ * 操作的写法只有两种 —— 精确字符串（`pathname === '/api/v1/...'`）与正则
+ * （`pathname.match(/^\/api\/v1\/...$/)`）。3.0.x REST 退役后 `matchJobRoute`
+ * 及其四条正则已删除，jobs 改走 /ws/mobile 帧。
  * 少数「一个正则块内方法随捕获组变化」的分派无法靠通用规则推断，集中登记在
  * {@link REGEX_ROUTE_FACTS}，每条都必须注释理由 —— 这本身就是一份审阅清单。
  *
@@ -33,14 +34,14 @@ export interface RouteOperation {
  *
  * 判定规则：通用扫描器能从 `if (method === 'GET')` / `if (method === 'POST')`
  * 这类块内分支推出方法，就**不**登记；登记的都是方法随**捕获组**而变、
- * 或正则定义在别的函数（matchJobRoute）里的情况。新增条目必须在 reason 写清原因。
+ * 或一条正则产生多个路径键的情况。新增条目必须在 reason 写清原因。
  */
 export interface RegexRouteFact {
   /** router.ts 里正则字面量的源文本（不转义，与源码逐字一致，例如 `^/api/v1/...$`）。 */
   source: string
   /** 该正则实际产生的 OpenAPI 模板与方法（一条正则可产生多个模板）。 */
   templates: ReadonlyArray<{ suffix: string; methods: ReadonlyArray<string> }>
-  /** 是否在 principal() 之前返回。jobs 正则字面量定义在 matchJobRoute（锚点之前），必须显式置 false。 */
+  /** 是否在 principal() 之前返回。正则字面量在锚点之前时必须显式置 false。 */
   public: boolean
   reason: string
 }
@@ -57,49 +58,13 @@ export const REGEX_ROUTE_FACTS: readonly RegexRouteFact[] = [
     public: false,
     reason: 'dispatchEntries/dispatchContent 的方法集随捕获组 (entries|content) 分流。',
   },
-  {
-    // 四条 jobs 正则定义在同文件独立导出函数 matchJobRoute 中（不在 dispatch 方法体内），
-    // 方法由返回的 kind 决定，通用块扫描够不到，逐条登记。它们的鉴权在 dispatch 消费处
-    // （principal() 之后 + requireScope），所以 public 必须显式置 false —— 字面量物理位置
-    // 在 principal 锚点之前，按位置自动判定会误判成「无鉴权端点」。
-    source: '^/api/v1/chat/sessions/([^/]+)/jobs$',
-    templates: [{ suffix: '/chat/sessions/{sessionId}/jobs', methods: ['GET'] }],
-    public: false,
-    reason: "matchJobRoute kind 'list'，dispatch 消费处要求 chat.read。",
-  },
-  {
-    source: '^/api/v1/chat/sessions/([^/]+)/jobs/([^/]+)/output$',
-    templates: [{ suffix: '/chat/sessions/{sessionId}/jobs/{jobId}/output', methods: ['GET'] }],
-    public: false,
-    reason: "matchJobRoute kind 'output'，dispatch 消费处要求 chat.read。",
-  },
-  {
-    source: '^/api/v1/chat/sessions/([^/]+)/jobs/([^/]+)/kill$',
-    templates: [{ suffix: '/chat/sessions/{sessionId}/jobs/{jobId}/kill', methods: ['POST'] }],
-    public: false,
-    reason: "matchJobRoute kind 'kill'，dispatch 消费处要求 chat.write。",
-  },
-  {
-    // `/model(?:s)?` 同时匹配两个路径键，且 PUT 额外要求 pathname.endsWith('/model')，
-    // GET 两个路径都收。通用「正则→单模板」无法表达一个正则产生两个路径键。
-    source: '^/api/v1/chat/sessions/([^/]+)/model(?:s)?$',
-    templates: [
-      { suffix: '/chat/sessions/{sessionId}/models', methods: ['GET'] },
-      { suffix: '/chat/sessions/{sessionId}/model', methods: ['GET', 'PUT'] },
-    ],
-    public: false,
-    reason: '一条正则产生两个路径键，且 PUT 仅在以 /model 结尾时成立。',
-  },
 ]
 
 /**
- * `matchJobRoute` 里存在但**刻意不进 OpenAPI** 的正则：`/jobs/{jobId}` 裸资源只用于
- * 把「路径存在但方法不对」回答成 405（而非 404），没有任何 REST 操作。显式列出是为了
- * 让「扫描器看见却无法归类」变成有注释的决定，而不是静默吞掉。
+ * 存在但**刻意不进 OpenAPI** 的正则。3.0.x REST 退役后 jobs 裸资源守卫已随
+ * matchJobRoute 一起删除，当前没有需要豁免的正则；保留空集合与注释作为先例。
  */
-export const IGNORED_REGEX_SOURCES: readonly string[] = [
-  '^/api/v1/chat/sessions/([^/]+)/jobs/([^/]+)$', // bare 405 守卫，kind 'unknown'
-]
+export const IGNORED_REGEX_SOURCES: readonly string[] = []
 
 /**
  * 真实存在但**不属于 OpenAPI 契约面**的代码路由，显式豁免并注释原因。
@@ -119,33 +84,8 @@ type HttpMethod = (typeof HTTP_METHODS)[number]
  */
 const PARAM_NAMES_BY_SOURCE: Readonly<Record<string, readonly string[]>> = {
   '^/api/v1/trash/([^/]+)/restore$': ['trashId'],
-  '^/api/v1/chat/workspaces/([^/]+)$': ['workspaceId'],
-  '^/api/v1/settings/providers/([^/]+)$': ['providerId'],
-  '^/api/v1/settings/providers/([^/]+)/discover$': ['providerId'],
-  '^/api/v1/settings/namespaces/([^/]+)$': ['ns'],
-  '^/api/v1/chat/sessions/([^/]+)$': ['sessionId'],
-  '^/api/v1/chat/sessions/([^/]+)/fork$': ['sessionId'],
-  '^/api/v1/chat/sessions/([^/]+)/archive$': ['sessionId'],
-  '^/api/v1/chat/sessions/([^/]+)/wait$': ['sessionId'],
   '^/api/v1/chat/sessions/([^/]+)/messages$': ['sessionId'],
-  // 子会话历史的只读窄口（2026-10-30）：两段都在授权链上有意义 ——
-  // leadSessionId 决定「这个 Lead 对设备可见吗」，subagentId 是被读的对象。
-  '^/api/v1/chat/sessions/([^/]+)/subagents/([^/]+)/messages$': ['leadSessionId', 'subagentId'],
   '^/api/v1/attachments/([^/]+)$': ['attachmentId'],
-  '^/api/v1/chat/sessions/([^/]+)/attachments$': ['sessionId'],
-  '^/api/v1/chat/sessions/([^/]+)/commands$': ['sessionId'],
-  '^/api/v1/chat/sessions/([^/]+)/approvals$': ['sessionId'],
-  '^/api/v1/chat/sessions/([^/]+)/approvals/([^/]+)/decision$': ['sessionId', 'approvalId'],
-  '^/api/v1/chat/sessions/([^/]+)/questions$': ['sessionId'],
-  '^/api/v1/chat/sessions/([^/]+)/questions/([^/]+)/answer$': ['sessionId', 'callId'],
-  '^/api/v1/chat/sessions/([^/]+)/agent-preset$': ['sessionId'],
-  '^/api/v1/chat/runs/([^/]+)/cancel$': ['id'],
-  // REST 对等面（BFF-REST-CONTRACT §1 §2）：分块上传与定时任务单条。
-  '^/api/v1/chat/sessions/([^/]+)/attachments/uploads$': ['sessionId'],
-  '^/api/v1/chat/sessions/([^/]+)/attachments/uploads/([^/]+)$': ['sessionId', 'uploadId'],
-  '^/api/v1/chat/sessions/([^/]+)/attachments/uploads/([^/]+)/chunks/([^/]+)$': ['sessionId', 'uploadId', 'index'],
-  '^/api/v1/chat/sessions/([^/]+)/attachments/uploads/([^/]+)/complete$': ['sessionId', 'uploadId'],
-  '^/api/v1/chat/schedules/([^/]+)$': ['id'],
 }
 
 // 正则体允许跨行（approvalDecisionRoute / questionAnswerRoute 的写法是 `(` 后换行再写字面量）。
@@ -399,8 +339,7 @@ export function extractCodeRoutes(source: string, principalIndex?: number): Rout
 
     const fact = factsBySource.get(hit.source)
     if (fact) {
-      // fact 显式声明 public（jobs 正则字面量物理位置在 principal 锚点之前，
-      // 但鉴权发生在 dispatch 消费处，必须以 fact 为准）。
+      // fact 显式声明 public / 拆出的模板集，优先于通用扫描结果。
       for (const t of fact.templates) {
         for (const method of t.methods) add(method, `/api/v1${t.suffix}`, fact.public)
       }

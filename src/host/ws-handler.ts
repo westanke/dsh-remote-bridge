@@ -17,6 +17,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { WebSocket } from 'ws'
 import type { DevicePrincipal, DeviceScope, Principal } from '../shared/contracts.ts'
+import { DEVICE_SCOPES } from '../shared/contracts.ts'
 import { AuthenticatedDevice } from './database.ts'
 import { WorkspaceDatabase } from './database.ts'
 import type { DshChatAdapter } from './chat-adapter.ts'
@@ -659,7 +660,8 @@ export class MobileGatewayWsHandler {
       kind: 'device',
       id: device.id,
       name: device.name,
-      scopes: new Set(device.scopes),
+      // 3.0.0 取消设备权限体系：配对即全权限。
+      scopes: new Set(DEVICE_SCOPES),
       rootIds: new Set(device.rootIds),
       allowAllPaths: device.allowAllPaths === true,
     }
@@ -1012,7 +1014,7 @@ export class MobileGatewayWsHandler {
     const device = this.database.getActiveDevice(state.principal.id)
     if (device === undefined) return false
     const current = state.principal
-    const scopes = new Set(device.scopes)
+    const scopes = new Set(DEVICE_SCOPES)
     const rootIds = new Set(device.rootIds)
     const allowAllPaths = device.allowAllPaths === true
     const unchanged = device.name === current.name

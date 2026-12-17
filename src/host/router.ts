@@ -17,7 +17,7 @@ import { closeRemoteForCommand, openRemoteForCommand, type RemoteCommandResult }
 import { openTunnelForCommand } from './routes/cloudflare.ts'
 import { imageFallbackDir } from './routes/files.ts'
 import { API_ROUTE_BLOCKS, MANAGE_ROUTE_BLOCKS } from './routes/registry.ts'
-import { DEFAULT_CONFIG_SCOPES, readJson, readBytes, sendJson, header, decodePathSegment, makeRouteContext, matchJobRoute, type JobRouteMatch, type ApiRouteCtx } from './routes/shared.ts'
+import { DEFAULT_CONFIG_SCOPES, readJson, readBytes, sendJson, header, decodePathSegment, makeRouteContext, type ApiRouteCtx } from './routes/shared.ts'
 import { type RendezvousService } from './rendezvous/service.ts'
 import { type DshSettingsAdapter } from './settings-adapter.ts'
 import { type HostRemoteHandle } from './ws-host-services.ts'
@@ -406,6 +406,7 @@ export class ApiRouter {
 }
 
 export { matchJobRoute, decodePathSegment } from './routes/shared.ts'
+// 3.0.x 起 matchJobRoute 恒 null（jobs REST 已删，改走帧）；签名与类型保留供旧调用方编译。
 export type { JobRouteMatch } from './routes/shared.ts'
 
 /**

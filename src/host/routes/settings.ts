@@ -1,9 +1,9 @@
-// settings/host-services/providers/namespaces 路由块 —— 从 router.ts 纯搬移（issue #3）。
+// settings/host-services/namespaces 路由块 —— 从 router.ts 纯搬移（issue #3）。
 // URL、方法、状态码、错误码、响应体逐字未动；鉴权调用贴着原 handler。
+// 3.0.x 起 providers/plugins/models 与 namespaces PATCH 已随 REST 退役删除，
+// 通用内核调用改走 dshrb-v1 的 kernel-call 帧；namespaces GET 暂缓删除。
 import { ApiError } from '../errors.ts'
-import { type CustomProviderCreate, type ProviderPatch } from '../settings-adapter.ts'
-import { parseSettingsNamespaceOps, settingsNamespaceCredentialChanged, settingsNamespaceOpFields } from '../settings-namespace.ts'
-import { readJson, sendJson, optionalInteger, settingsExpectedRevision, readMetricsSnapshot, decodePathSegment, audit, type ApiRouteCtx } from './shared.ts'
+import { sendJson, readMetricsSnapshot, type ApiRouteCtx } from './shared.ts'
 
 // hostServiceProbe：/api/v1/debug/host-services（原 router.ts dispatch 块，issue #3 纯搬移）
 export async function hostServiceProbe(ctx: ApiRouteCtx): Promise<boolean> {
@@ -41,50 +41,9 @@ export async function hostServiceProbe(ctx: ApiRouteCtx): Promise<boolean> {
 }
 
 
-// providersAndNamespaces：/api/v1/settings/providers, /api/v1/settings/models, /api/v1/settings/namespaces（原 router.ts dispatch 块，issue #3 纯搬移）
+// providersAndNamespaces：只剩 GET /api/v1/settings/namespaces（暂缓删除）。
 export async function providersAndNamespaces(ctx: ApiRouteCtx): Promise<boolean> {
-  const { method, pathname, principal, req, res, url, requestId, options, bff } = ctx
-
-  if (pathname === '/api/v1/settings/providers') {
-    if (method === 'GET') {
-      options.auth.requireScope(principal, 'settings.read')
-      sendJson(res, 200, await options.settings.listProviders())
-      return true
-    }
-    if (method === 'POST') {
-      options.auth.requireScope(principal, 'settings.write')
-      const body = await readJson(req, 1_000_000) as Record<string, unknown>
-      if (typeof body.id !== 'string' || typeof body.baseURL !== 'string' || typeof body.api !== 'string' || !Array.isArray(body.models)) {
-        throw new ApiError(400, 'BODY_INVALID', 'id, baseURL, api, and models are required.')
-      }
-      const input: CustomProviderCreate = {
-        id: body.id,
-        baseURL: body.baseURL,
-        api: body.api,
-        models: body.models as CustomProviderCreate['models'],
-        ...(typeof body.displayName === 'string' ? { displayName: body.displayName } : {}),
-        ...(typeof body.apiKey === 'string' ? { apiKey: body.apiKey } : {}),
-        ...(Number.isSafeInteger(body.expectedRevision) ? { expectedRevision: body.expectedRevision as number } : {}),
-      }
-      const created = await options.settings.createProvider(input)
-      audit(ctx, principal, 'settings.provider.create', undefined, undefined, requestId, {
-        providerId: input.id,
-        credentialChanged: typeof input.apiKey === 'string' && input.apiKey.trim() !== '',
-        // 记 host 不记完整 URL：path/query 可能带凭据，审计表不该成为新的泄露点。
-        baseURLHost: created.baseURLHost,
-      })
-      sendJson(res, 201, await options.settings.listProviders())
-      return true
-    }
-  }
-
-
-  if (method === 'GET' && pathname === '/api/v1/settings/models') {
-    options.auth.requireScope(principal, 'settings.read')
-    sendJson(res, 200, await options.settings.catalog())
-    return true
-  }
-
+  const { method, pathname, principal, res, options } = ctx
 
   // 通用设置命名空间面（2.6.0）：手机端不必为每个插件写专用端点，就能读到、
   // 改到本机 DSH 按插件划分的设置（ui-chat 的 transcriptView、ui-theme 的 fontSize…）。
@@ -92,91 +51,6 @@ export async function providersAndNamespaces(ctx: ApiRouteCtx): Promise<boolean>
   if (method === 'GET' && pathname === '/api/v1/settings/namespaces') {
     options.auth.requireScope(principal, 'settings.read')
     sendJson(res, 200, await options.settings.describeNamespaces())
-    return true
-  }
-
-
-  const settingsNamespaceRoute = pathname.match(/^\/api\/v1\/settings\/namespaces\/([^/]+)$/)
-
-  if (settingsNamespaceRoute !== null && method === 'PATCH') {
-    options.auth.requireScope(principal, 'settings.write')
-    const ns = decodePathSegment(settingsNamespaceRoute[1] as string)
-    const body = await readJson(req, 256_000)
-    const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {}
-    // 先在这里规范化一遍：adapter 需要它，审计的 fields 也需要；adapter 内部仍会再验一次
-    // （它也可能被别的调用方直接使用），两次都是纯内存操作。
-    const ops = parseSettingsNamespaceOps(record.ops)
-    const entry = await options.settings.mutateNamespace(
-      ns,
-      ops,
-      settingsExpectedRevision(record.expectedRevision),
-    )
-    // 审计只落字段路径，**绝不落值**；credentialChanged 用内核给的 secrets 路径判定。
-    audit(ctx, principal, 'settings.namespace.mutate', undefined, undefined, requestId, {
-      ns,
-      fields: settingsNamespaceOpFields(ops),
-      credentialChanged: settingsNamespaceCredentialChanged(ops, entry.secrets),
-    })
-    sendJson(res, 200, entry)
-    return true
-  }
-  return false
-}
-
-
-// providerItemRoutes：（内部辅助路径见块内）（原 router.ts dispatch 块，issue #3 纯搬移）
-export async function providerItemRoutes(ctx: ApiRouteCtx): Promise<boolean> {
-  const { method, pathname, principal, req, res, url, requestId, options, bff } = ctx
-
-  const providerRoute = pathname.match(/^\/api\/v1\/settings\/providers\/([^/]+)$/)
-
-  if (providerRoute !== null) {
-    const providerId = decodePathSegment(providerRoute[1] as string)
-    if (method === 'PATCH') {
-      options.auth.requireScope(principal, 'settings.write')
-      const body = await readJson(req, 1_000_000) as ProviderPatch
-      const updated = await options.settings.updateProvider(providerId, body)
-      audit(ctx, principal, 'settings.provider.update', undefined, undefined, requestId, {
-        providerId,
-        fields: Object.keys(body).filter(field => field !== 'apiKey'),
-        credentialChanged: Object.hasOwn(body as object, 'apiKey'),
-        // 只记 host：改了 baseURL 之后模型请求会持续打到新地址，必须可追溯。
-        ...(updated.baseURLHost === undefined ? {} : { baseURLHost: updated.baseURLHost }),
-      })
-      sendJson(res, 200, await options.settings.listProviders())
-      return true
-    }
-    if (method === 'DELETE') {
-      options.auth.requireScope(principal, 'settings.write')
-      const expectedRevision = optionalInteger(url.searchParams.get('expectedRevision'))
-      await options.settings.removeProvider(providerId, expectedRevision)
-      audit(ctx, principal, 'settings.provider.remove', undefined, undefined, requestId, { providerId })
-      res.writeHead(204)
-      res.end()
-      return true
-    }
-  }
-
-
-  const discoverProviderRoute = pathname.match(/^\/api\/v1\/settings\/providers\/([^/]+)\/discover$/)
-
-  if (method === 'POST' && discoverProviderRoute !== null) {
-    options.auth.requireScope(principal, 'settings.write')
-    const providerId = decodePathSegment(discoverProviderRoute[1] as string)
-    const body = await readJson(req, 64_000) as { baseURL?: unknown; api?: unknown; apiKey?: unknown }
-    const draft = {
-      ...(typeof body.baseURL === 'string' ? { baseURL: body.baseURL } : {}),
-      ...(typeof body.api === 'string' ? { api: body.api } : {}),
-      ...(typeof body.apiKey === 'string' ? { apiKey: body.apiKey } : {}),
-    }
-    const discovered = await options.settings.discover(providerId, draft)
-    audit(ctx, principal, 'settings.provider.discover', undefined, undefined, requestId, {
-      providerId,
-      // discover 的 baseURL 是临时覆盖、不写配置；不记 host 的话事后无法知道
-      // 「凭据被打到哪个地址」—— 这正是 SEC-H11 的取证盲区。
-      ...(discovered.baseURLHost === undefined ? {} : { baseURLHost: discovered.baseURLHost }),
-    })
-    sendJson(res, 200, { models: discovered.models })
     return true
   }
   return false

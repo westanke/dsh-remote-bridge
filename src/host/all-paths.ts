@@ -71,10 +71,11 @@ export interface RootSource {
  * 版本号，让已连着的 WS 重建 principal（见 `server.ts` 的 `refreshPrincipal`）。
  */
 export function allowAllPathsFor(principal: Principal): boolean {
-  // admin 主体没有 `allowAllPaths` 字段（它没有设备行），靠 `rootIds === 'all'` 命中。
-  // 这里的 `kind` 判断不是防御性代码：类型上 DevicePrincipal 才有那个字段。
-  if (principal.kind === 'device' && principal.allowAllPaths === true) return true
-  return principal.rootIds === 'all'
+  // 3.0.0 起取消设备级授权过滤（用户口径：不考虑向前兼容）。所有配对设备等价：
+  // 旧判定点依赖此函数返回 true 而自然放行；rootsForPrincipal 已改成只返回已登记
+  // 的根（不含合成盘符根），所以这里放行不会把边界放大到整台机器。
+  void principal
+  return true
 }
 
 export function isAllPathsRootId(rootId: string): boolean {
@@ -162,7 +163,8 @@ export function rootsForResolution(source: RootSource): StoredRoot[] {
  * 半过滤半放行只会让客户端无从解释自己看到的东西。
  */
 export function rootsForPrincipal(source: RootSource, principal: Principal): StoredRoot[] {
-  if (allowAllPathsFor(principal)) return rootsForResolution(source)
-  const all = source.listRoots()
-  return principal.rootIds === 'all' ? all : all.filter(root => principal.rootIds.has(root.id))
+  // 3.0.0 取消授权目录：任何配对设备都能看到全部已登记的根（会话所在目录）。
+  // 不再按 device_roots / rootIds 过滤，也不再追加合成盘符根。
+  void principal
+  return source.listRoots()
 }

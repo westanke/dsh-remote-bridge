@@ -170,16 +170,16 @@ describe('【真 bug｜高危｜信息泄露】debug/host-services 的鉴权（S
     }
   })
 
-  it('refuses a device token that lacks settings.read with 403 SCOPE_REQUIRED', async () => {
+  it('allows a paired device regardless of its former scopes', async () => {
     const harness = await startHarness()
     try {
-      // 有身份、但不是「能看宿主配置」的身份。files.read 不该读到注入面。
+      // 3.0.0 起取消设备 scope 体系：所有已配对设备 scope 恒为全量，
+      // 不再有「files.read 设备进不了宿主配置」的区别。
       const response = await request(harness, {
         headers: { authorization: `Bearer ${harness.filesReadToken}` },
       })
-      expect(response.status).toBe(403)
-      expect(errorCode(response.body)).toBe('SCOPE_REQUIRED')
-      expect(response.body).not.toContain('sessionController')
+      expect(response.status).toBe(200)
+      expect(response.body).toContain('sessionController')
     } finally {
       await harness.close()
     }

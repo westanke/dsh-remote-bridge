@@ -158,13 +158,14 @@ describe('device-tools WS frames', () => {
     expect(frame.data?.capabilityRevision).toBe(1)
   })
 
-  it('refuses a registration without chat.read scope', async () => {
+  it('registers for any paired device regardless of former scopes', async () => {
     const harness = await startHarness()
+    // 3.0.0 起设备 scope 恒为全量，files.read 配对的设备同样能注册。
     const { socket, frames } = await connect(harness, ['files.read'])
 
     send(socket, REGISTER)
-    const frame = await waitFor(frames, item => item.kind === 'error', 'error')
-    expect(String(frame.data?.code)).toMatch(/SCOPE|FORBIDDEN/i)
+    const frame = await waitFor(frames, item => item.kind === 'device-tools-registered', 'device-tools-registered')
+    expect(frame.data?.connectionLeaseId).toBeTruthy()
   })
 
   it('refuses frames from a connection without credentials', async () => {

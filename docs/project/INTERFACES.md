@@ -33,7 +33,7 @@
 1. `docs/project/API.md`（文字说明）
 2. `docs/api/openapi.yaml` / `docs/api/asyncapi.yaml`（机器契约，`docs:check` 核对路径与版本）
 3. `kotlin-sdk/`（给 App 的 SDK）
-4. `tests/` 的合约测试（`http-api` / `approval-api` / `command-api` / `job-api` 等）
+4. `tests/` 的合约测试（`http-api` / `job-api` / `plugin-inventory-api` 等；3.0 已删 approval-api / command-api 等 REST 合约测试）
 5. 本文 [INTERFACES.md](INTERFACES.md) 的正文与文末锚点
 
 ---
@@ -82,12 +82,16 @@
 `auth` 列的取值：`—` 无鉴权 · `token` 设备 token · `admin` 回环 admin ·
 `scope:<x>` 需要该 scope · `root` 还需请求的 rootId 在该设备授权范围内。
 
+> **3.0.x REST 退役后本表只剩 18 条**：永久例外（healthz / debug / 配对与 auto-pair /
+> roots 全套 / trash / image-handoff / attachments 字节）加两条**暂缓删除**的端点。
+> 其余 52 条已删除，替代帧与逐条清单见 [API.md](API.md) 的「协议面状态与弃用表」§1。
+
 | 方法 | 路径 | auth | 说明 | handler |
 | --- | --- | --- | --- | --- |
 | GET | `/api/v1/healthz` | — | 存活探针，只回 `{ok,version,pluginVersion}` | `router.ts` dispatch 健康探针分支 |
 | GET | `/api/v1/debug/host-services` | `scope:settings.read` | 宿主服务注入面报告（不可用时 404）。2.5.2 起移到鉴权之后（SEC-H1） | `router.ts` dispatch host-services 分支 |
 | POST | `/api/v1/pairings/exchange` | — | 配对码换设备 token（按对端限流） | `router.ts` dispatch pairing 分支 |
-| GET | `/api/v1/devices/self` | token | 当前设备身份与 scope（admin 得 `rootIds:'all'`）；设备另有 `platform` / `model` / `nameSource` | `router.ts` dispatch devices 分支 |
+| POST | `/api/v1/devices/auto-pair` | — | 会合服务 autoPairKey 换设备令牌（与配对兑换共限流桶） | `router.ts` dispatch auto-pair 分支 |
 | GET | `/api/v1/roots` | `scope:files.read` | **只含 id/label/createdAt**，刻意不返回绝对路径 | `router.ts` dispatch roots 分支 |
 | GET | `/api/v1/roots/resolve?path=` | `scope:files.read` | 绝对路径 → `{rootId,path,kind,size,modifiedAt,contentType}`；非绝对路径 400，越界 404 | `router.ts` dispatch resolve 分支 |
 | GET | `/api/v1/roots/{rootId}/entries?path=&limit=&cursor=` | `scope:files.read`+root | 列目录（分页） | `dispatchEntries` |
@@ -100,30 +104,7 @@
 | POST | `/api/v1/trash/{trashId}/restore` | `scope:files.delete` | 恢复 | `router.ts` dispatch restore 分支 |
 | GET | `/api/v1/image-handoff?sessionId=&name=` | `scope:files.read` | 取交接图片字节（`name` 为裸文件名，哈希+扩展白名单） | `router.ts` dispatch image-handoff 分支 |
 | GET | `/api/v1/attachments/{attachmentId}?sessionId=` | `scope:files.read` | 取会话附件字节。attachmentId 通常是 `sha256:<hex>`，冒号必须 percent-encode（`sha256%3A…`） | `router.ts` dispatch attachment 分支 |
-| POST | `/api/v1/chat/sessions/{sessionId}/attachments` | `scope:chat.write` | 上传附件：body `{data: base64, name?}`（≤24 MiB），回 `{receiptId,name, attachment?}`（0.2.2 起 `attachment` 在内核回出 `file` 元数据时透出，P2-D） | `router.ts` dispatch attachments 分支 |
-| GET | `/api/v1/chat/workspaces` | `scope:chat.read` | 工作区列表（按设备可见范围） | `router.ts` dispatch workspaces 分支 |
-| POST | `/api/v1/chat/workspaces` | `scope:chat.write` | 新建工作区 `{rootId, path}` | 同上 |
-| PATCH | `/api/v1/chat/workspaces/{workspaceId}` | `scope:chat.write` | 改名 `{title}` | `router.ts` workspaceRoute 块 |
-| DELETE | `/api/v1/chat/workspaces/{workspaceId}` | `scope:chat.write` | 删除工作区 | 同上 |
-| GET | `/api/v1/chat/agent-presets` | `scope:chat.read` | 智能体预设清单 | `router.ts` dispatch agent-presets 分支 |
-| GET | `/api/v1/chat/permission-presets` | `scope:chat.read` | 权限档位清单 + 默认档 | `router.ts` dispatch permission-presets 分支 |
-| GET | `/api/v1/chat/sessions` | `scope:chat.read` | 会话列表（`archived=true` 列出归档） | `router.ts` dispatch sessions 分支 |
-| POST | `/api/v1/chat/sessions` | `scope:chat.write` | 新建会话（`clientRequestId` 幂等） | 同上 |
-| PATCH | `/api/v1/chat/sessions/{sessionId}` | `scope:chat.write` | 改名 `{title}` | `router.ts` sessionRoute 块 |
-| POST | `/api/v1/chat/sessions/{sessionId}/fork` | `scope:chat.write` | 从 `atSeq` 分叉 | `router.ts` fork 分支 |
-| POST | `/api/v1/chat/sessions/{sessionId}/archive` | `scope:chat.write` | 归档 | `router.ts` archive 分支 |
-| POST | `/api/v1/chat/sessions/{sessionId}/wait` | `scope:chat.read` | 长轮询会话状态（0.2.2 `session/wait`，P2-C）：`{timeoutMs?, afterSeq?, maxMessages?}` → `{wait:{reason,state,output}}`；timeoutMs 钳 1–120000（缺省 30000）、maxMessages 1–200；内核无该方法 503 | `router.ts` chatSessionWaitRoute 块 → `chat-adapter.ts` |
-| GET | `/api/v1/chat/sessions/{sessionId}/jobs` | `scope:chat.read` | 后台任务 roster | `matchJobRoute` 消费处 |
-| GET | `/api/v1/chat/sessions/{sessionId}/jobs/{jobId}/output` | `scope:chat.read` | 任务输出（增量） | 同上 |
-| POST | `/api/v1/chat/sessions/{sessionId}/jobs/{jobId}/kill` | `scope:chat.write` | 人类取消 | 同上 |
-| GET | `/api/v1/chat/sessions/{sessionId}/messages` | `scope:chat.read` | 历史（`beforeSeq` 分页、字节预算） | `router.ts` messagesRoute 块 |
-| POST | `/api/v1/chat/sessions/{sessionId}/messages` | `scope:chat.write` | 发消息 / prompt（`queue` 或 `steer`） | 同上 |
-| GET | `/api/v1/chat/sessions/{sessionId}/approvals` | `scope:chat.read` | 待处理审批 | `router.ts` approvalsRoute 块 |
-| POST | `/api/v1/chat/sessions/{sessionId}/approvals/{approvalId}/decision` | `scope:chat.write` | 审批决定（`allowed-once` / `rejected`） | `router.ts` approvalDecisionRoute 块 |
-| GET | `/api/v1/chat/sessions/{sessionId}/questions` | `scope:chat.read` | 待答问题 | `router.ts` questionsRoute 块 |
-| POST | `/api/v1/chat/sessions/{sessionId}/questions/{callId}/answer` | `scope:chat.write` | 提交答案 | `router.ts` questionAnswerRoute 块 |
-| GET | `/api/v1/chat/sessions/{sessionId}/commands` | `scope:chat.read` | 斜杠命令清单 | `router.ts` commandsRoute 块 |
-| POST | `/api/v1/chat/sessions/{sessionId}/commands` | `scope:chat.write` | 执行命令 | 同上 |
+| POST | `/api/v1/chat/sessions/{sessionId}/messages` | `scope:chat.write` | **暂缓删除**：发消息 / prompt（`queue` 或 `steer`），大消息客户端主路径仍依赖 | `routes/chat.ts` messagesRoute 块 |
 
 **隧道入口（2.6.0 起，2026-12-10 起并入 `/remote tunnel`）** 与工具 `open_tunnel_config` 都不在上表里：它不是 REST 路由，而是注册进内核命令表
 （`ctx.commands.register`，全局层）的一条人类命令，供 IM 适配器（`@xmanrui/dsh-im`）在聊天窗口里直接执行。
@@ -147,34 +128,7 @@
 实现 `src/host/remote-command.ts`，宿主侧入口 `ApiRouter.openRemoteForCommand(scope, via?)` / `closeRemoteForCommand()`；
 `via` 进审计（默认 `im-command`，dsh-Go 面板传 `dsh-go-panel`，见 issue #7）。
 **身份校验不在这里**：由 IM 插件的访问策略（allowlist + `canExecuteCommands`）在派发前完成，见 SECURITY.md。
-| GET | `/api/v1/chat/sessions/{sessionId}/models` | `scope:chat.read` | 会话可选模型 | `router.ts` sessionModelsRoute 块 |
-| GET | `/api/v1/chat/sessions/{sessionId}/model` | `scope:chat.read` | 同上的别名（路由正则 `model(?:s)?$` 同时收两种拼法，新客户端请用 `/models`） | 同上 |
-| PUT | `/api/v1/chat/sessions/{sessionId}/model` | `scope:chat.write` | 选择模型 `{provider, model, reasoningEffort?}` | 同上 |
-| PUT | `/api/v1/chat/sessions/{sessionId}/agent-preset` | `scope:chat.write` | 选择智能体预设（仅空白会话可改） | `router.ts` sessionAgentPresetRoute 块 |
-| POST | `/api/v1/chat/runs/{id}/cancel` | `scope:chat.write` | 取消当前轮（路径段语义为 sessionId） | `router.ts` cancelRoute 块 |
-| POST | `/api/v1/chat/sessions/{sessionId}/attachments/uploads` | `scope:chat.write` | 开/续分块上传票据：`{name,size,contentType?}` → `{uploadId,chunkSize,expiresAt,alreadyReceived}`；同 name+size 未过期即复用（断点续传）；size >256 MiB → 413 | `router.ts` bff uploads 分支 → `bff-rest.ts` |
-| GET | `/api/v1/chat/sessions/{sessionId}/attachments/uploads` | `scope:chat.read` | 本会话未完成票据列表 `{items:[…]}`（过期即隐去） | 同上 |
-| GET | `/api/v1/chat/sessions/{sessionId}/attachments/uploads/{uploadId}` | `scope:chat.read` | 上传进度 `{receivedCount,count,missing[]}`；未知/过期/跨会话一律 404 | 同上 |
-| PUT | `/api/v1/chat/sessions/{sessionId}/attachments/uploads/{uploadId}/chunks/{index}` | `scope:chat.write` | 写一块（`application/octet-stream`，≤`chunkSize`；重复 PUT 幂等；长度不符 400、超块 413、index 越界 400） | 同上 |
-| POST | `/api/v1/chat/sessions/{sessionId}/attachments/uploads/{uploadId}/complete` | `scope:chat.write` | 合并落库成附件 → 201（缺块 409 + `details.missing`；成功后票据作废） | 同上 |
-| DELETE | `/api/v1/chat/sessions/{sessionId}/attachments/uploads/{uploadId}` | `scope:chat.write` | 丢弃票据与 spool → 204 | 同上 |
-| GET | `/api/v1/chat/schedules?sessionId=` | `scope:chat.read` | 定时任务列表（P2-E 起全 kind 回：`kind` 必带，daily/weekly 折算 cron，其余 `cron:null`+规则字段；0.2.2 起 `createdAt` 为真实 epoch；内核无 schedule Remote → 503） | `router.ts` bff schedules 分支 → `bff-rest.ts` |
-| POST | `/api/v1/chat/schedules` | `scope:chat.write` | 新建：经典 `{sessionId,text,cron,timezone}` 或 P2-E 新形态 `{text,timing,target?}`（timing 七种原样，target new_once/new 内核建会话；两组互斥 400；0.2.2 起走远程 `schedule/create`，网关缺席 503） | 同上 |
-| PATCH | `/api/v1/chat/schedules/{id}` | `scope:chat.write` | 只改传入字段（`enabled`/`text`/`cron`/`timezone`/`timing`）；`enabled:false` 暂停 / `true` 恢复（0.2.2 起 `patch.active`）；`timing` 与 `cron`/`timezone` 互斥 400；ended 恢复 409 `SCHEDULE_ENDED` | 同上 |
-| DELETE | `/api/v1/chat/schedules/{id}` | `scope:chat.write` | 删除 → 204（未知 id 404） | 同上 |
-| GET | `/api/v1/chat/speech/catalog` | `scope:chat.read` | 官方语音目录；内核无 speech 服务 → **200** `{available:false,providers:[],reason}`（不是 404） | `router.ts` bff speech 分支 → `bff-rest.ts` |
-| POST | `/api/v1/chat/speech/transcriptions` | `scope:chat.write` | 转写 `{audio:base64,language?,providerId?}`：解码 ≤4 MiB（超限 413）、180 s 超时、空识别 200 `{text:''}` | 同上 |
-| PUT | `/api/v1/chat/speech/config` | `scope:chat.write` | 改选中 `{providerId?,language?}`（至少一项）→ 回目录视图 | 同上 |
-| GET | `/api/v1/settings/providers` | `scope:settings.read` | 提供商配置 | `router.ts` dispatch providers 分支 |
-| POST | `/api/v1/settings/providers` | `scope:settings.write` | 新建自定义提供商 | 同上 |
-| PATCH | `/api/v1/settings/providers/{providerId}` | `scope:settings.write` | 改提供商 | `router.ts` providerRoute 块 |
-| DELETE | `/api/v1/settings/providers/{providerId}` | `scope:settings.write` | 删提供商 | 同上 |
-| POST | `/api/v1/settings/providers/{providerId}/discover` | `scope:settings.write` | 发现可用模型 | `router.ts` discoverProviderRoute 块 |
-| GET | `/api/v1/settings/models` | `scope:settings.read` | 模型目录 | `router.ts` dispatch settings/models 分支 |
-| GET | `/api/v1/settings/namespaces` | `scope:settings.read` | 全部插件设置命名空间（按 schema 生成表单） | `router.ts` dispatch settings/namespaces 分支 |
-| PATCH | `/api/v1/settings/namespaces/{ns}` | `scope:settings.write` | 按路径改一个命名空间（`ui-*` / `*locale` 默认可写） | `router.ts` settingsNamespaceRoute 块 |
-| GET | `/api/v1/settings/plugins` | `scope:settings.read` | 插件清单（`checkUpdates=1`） | `router.ts` dispatch settings/plugins 分支 |
-| PATCH | `/api/v1/settings/plugins` | `scope:settings.write` | 插件启停 `{name, loaded}` | 同上 |
+| GET | `/api/v1/settings/namespaces` | `scope:settings.read` | **暂缓删除**：全部插件设置命名空间（按 schema 生成表单），客户端主路径仍依赖 | `routes/settings.ts` providersAndNamespaces 块 |
 
 > handler 列只指分支名，不抄行号（行号随提交漂移，AGENTS.md §3.2）。
 > 路径与方法的机器真值：`docs/api/openapi.yaml` 的 `paths`，与 `src/host/router.ts`
@@ -303,7 +257,7 @@
   `kernel-call` 帧同源（同一份 `KernelCallService`）。这十帧在**任何**子协议下都收，但未协商
   `dshrb-v1` 或内核服务缺席时回 `NOT_IMPLEMENTED`。
 - 连接即推 `hello`：`{kind:'hello', protocol:3, capabilities, frames, authenticated, device, port, clients, maxFrameBytes}`；能力位与 §3.4 同源（`src/host/capabilities.ts`）。`frames`（2026-11-28）是**本连接实际能处理的客户端帧 type**，去重 + 字典序（`availableClientFrames()`；`dsh-mobile-v1` 连接不含 `kernel-call`/`kernel-call-cancel`），给客户端一个帧级可用性判据，不必拿能力位反推 REST 面。协商到 `dshrb-v1` 时，`hello` **之后**再推一帧 `kernel-endpoints`（白名单 ∩ 目录，含每个端点的 `scope`/`stream`/`wires`/`summary`）。
-- **帧面补齐（2026-11-28）**：`file-write` / `file-rename` / `file-delete`（能力位 `file-write-v1`）、`trash-list` / `trash-restore`（`file-trash-v1`）、`workspace-update` / `workspace-delete`（`workspace-manage-v1`）、`subagent-history`（`subagent-history-v1`）全部落在既有域处理器里（`ws-files.ts` / `ws-sessions.ts` / `ws-team.ts`，不新增文件），背后是 REST 同一套 `FileService`/`chat.*Workspace`/`chat.subagentHistory`。写类帧只收根内相对路径；`file-list` 以「`rootId` + 相对 `path`」为主，宿主绝对路径仅作兼容且仍过授权根 realpath 校验。`SHA256_MISMATCH` 是 `file-write` 的 `expectedSha256` 前置条件不满足码（`error-codes.ts` 的 state 组）。
+- **帧面补齐（2026-11-28）**：`file-write` / `file-rename` / `file-delete`（能力位 `file-write-v1`）、`trash-list` / `trash-restore`（`file-trash-v1`）、`workspace-update` / `workspace-delete`（`workspace-manage-v1`）、`subagent-history`（`subagent-history-v1`）全部落在既有域处理器里（`ws-files.ts` / `ws-sessions.ts` / `ws-team.ts`，不新增文件），背后与（现已删除的）REST 端点共用同一套 `FileService`/`chat.*Workspace`/`chat.subagentHistory`。写类帧只收根内相对路径；`file-list` 以「`rootId` + 相对 `path`」为主，宿主绝对路径仅作兼容且仍过授权根 realpath 校验。`SHA256_MISMATCH` 是 `file-write` 的 `expectedSha256` 前置条件不满足码（`error-codes.ts` 的 state 组）。
 - 客户端帧 `{type:…}`：**清单不在此抄第二份**（抄了必漂 —— 本行此前就漏过 file-upload-*、agent-team/subagents、speech-* 与 schedule-* 家族）。权威是
   `src/host/ws-protocol.ts` 的 `ClientFrameType` 联合类型，逐条说明见 [API.md](API.md) 的
   「客户端→服务端帧」表。只有两条子协议专属项需要在这里点名：`kernel-call` /
@@ -320,8 +274,8 @@
 - `message` 帧：`sessionId` 可选（省略自动建会话）、`mode:'queue'|'steer'`、`content`（PromptContentPart[]，图片 Base64 无 `data:` 前缀）、`clientTimeZone`、`locale?`（客户端语言，为空时桥按 `Accept-Language` 兜底，见 `API.md:351`）、`workspaceId`/`cwd`。
 - `history` 帧：`beforeSeq`/`maxMessages`（`maxBytes`/`view` 虽在类型里声明但**服务端不读**，字节上限是服务端固定的 2 MiB，见 `API.md` 的 `history` 帧脚注）；响应带 `hasMore`，**不带** `nextBeforeSeq`。
 - `history-questions` 帧（2026-12-02，能力位 `history-questions-v1`，`history-questions.ts`）：**只列每轮的用户提问**，回 `{sessionId, questions(升序), hasMore, nextBeforeSeq?, scannedPages}`，条目 `{seq,time,text,images?,truncated?}`。抽取判据（`source.kind` 缺省或 `user`、`{event:{…}}` 双层包装、parts 里的 `image`/`media` 只计数）与客户端 `dsh-Chat` 的正文目录逐字对齐；分页在桥内完成（内部每页 200 条 + `compact` 投影，默认 32 页 / 上限 200 页，默认 1000 条 / 上限 2000 条），要 `chat.read`。
-- HITL：`question-answer` / `question-cancel` / `approval-response` 由客户端发起；`questions`（只读，2026-11-27）拉会话待处理提问的**并集**（本桥前台接管 + 内核 `continued`），与 REST `GET /chat/sessions/{id}/questions` 同一实现，供重连后补齐、替掉那条 3.0.0 要删的 REST；**待处理项的推送走 `event` 帧**（`chat.userQuestions/*` / `chat.approval.*` 载荷），`outcome: 'allowed-once'|'rejected'`，**不支持始终允许**；重放待处理项 `replayed=true`，客户端按 `approvalId`/`callId` 去重。
-- 后台任务（2026-11-27，`ws-jobs.ts`）：`job-list` / `job-output` / `job-kill` 三条拉取帧，应答**与请求同名**：`{sessionId,jobs}`、`{jobId,output,nextCursor,truncated}`、`{jobId,killed}`。字段与 REST 三条 jobs 端点等价，但做了归一（`output`=REST `text`，`nextCursor`=REST `next`，`truncated`=REST `lossy`；`killed`=REST `requested`）。`job-list`/`job-output` 要 `chat.read`，`job-kill` 要 `chat.write`，三者都要 `isSessionAuthorized`；未注入 `jobController` 时回 `error NOT_FOUND`。**状态推送不新增 kind**：`subscribe` 后桥为该会话启动 `JobWatchers`（按连接引用计数），消费内核 `list` 流的后续帧，变化发 `event` 帧 `chat.job.updated` / `chat.job.finished`（载荷 `{sessionId,jobId,status,progress?,finishedAt?}`）；只对已订阅且授权通过的连接推送，无回放，重连后先 `job-list` 拉基线。
+- HITL：`question-answer` / `question-cancel` / `approval-response` 由客户端发起；`questions`（只读，2026-11-27）拉会话待处理提问的**并集**（本桥前台接管 + 内核 `continued`），与原 REST `GET /chat/sessions/{id}/questions` 同一实现（该 REST 已在 3.0.x 删除，帧是唯一读面），供重连后补齐；**待处理项的推送走 `event` 帧**（`chat.userQuestions/*` / `chat.approval.*` 载荷），`outcome: 'allowed-once'|'rejected'`，**不支持始终允许**；重放待处理项 `replayed=true`，客户端按 `approvalId`/`callId` 去重。
+- 后台任务（2026-11-27，`ws-jobs.ts`）：`job-list` / `job-output` / `job-kill` 三条拉取帧，应答**与请求同名**：`{sessionId,jobs}`、`{jobId,output,nextCursor,truncated}`、`{jobId,killed}`。字段与原 REST 三条 jobs 端点等价（REST 已在 3.0.x 删除），归一关系为 `output`=原 REST `text`，`nextCursor`=原 `next`，`truncated`=原 `lossy`；`killed`=原 `requested`。`job-list`/`job-output` 要 `chat.read`，`job-kill` 要 `chat.write`，三者都要 `isSessionAuthorized`；未注入 `jobController` 时回 `error NOT_FOUND`。**状态推送不新增 kind**：`subscribe` 后桥为该会话启动 `JobWatchers`（按连接引用计数），消费内核 `list` 流的后续帧，变化发 `event` 帧 `chat.job.updated` / `chat.job.finished`（载荷 `{sessionId,jobId,status,progress?,finishedAt?}`）；只对已订阅且授权通过的连接推送，无回放，重连后先 `job-list` 拉基线。
 - 背压与关闭：同 §3.1（单帧 1 MiB、发送队列 512 帧、30s ping、连续错过 2 周期 terminate、设备撤销 close(4001)）；`connection.resyncRequired` 通知客户端改走 REST 重取基线。
 - 鉴权与授权：复用 `principal()` 与 `eventAllowed`（scope/root/session 三层）；会话级操作再用 `isSessionAuthorized` 过滤；未带凭据 401，越权 scope 403，系统错误不回显绝对路径。
 

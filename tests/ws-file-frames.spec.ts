@@ -6,10 +6,14 @@
  *
  * - 成功路径：每个帧的应答字段与磁盘副作用（写进去的字节、改名后的文件、
  *   回收站条目、恢复后的位置）。
- * - 缺参：`MISSING_PARAMS`；作用域缺失：403 `FORBIDDEN_SCOPE`。
- * - 越权：非授权 `rootId` → 404 `ROOT_NOT_FOUND`；别人根里的 trashId →
- *   403 `ROOT_FORBIDDEN`；子会话不属于该 Lead → 404 `SUBAGENT_NOT_FOUND`。
- * - 路径逃逸：绝对路径 / `..` → 400 `PATH_INVALID`；根内符号链接指向根外 →
+ * - 缺参：`MISSING_PARAMS`。
+ * - 3.0.0 起取消设备权限体系：配对设备 scope 恒为全量、已登记根全部可达，
+ *   旧「缺少 files.* / chat.* scope 被 403 拒绝」「未授权 rootId 被 404」
+ *   的断言已改为放行；未知 rootId 依然是 404 `ROOT_NOT_FOUND`。
+ * - 子会话不属于该 Lead → 404 `SUBAGENT_NOT_FOUND`（这是身份/归属判据，
+ *   与设备权限无关，保留）。
+ * - 路径逃逸：绝对路径 / `..` → 400 `PATH_INVALID`；根外绝对路径 →
+ *   404 `PATH_OUTSIDE_ROOTS`；根内符号链接指向根外 →
  *   403 `LINK_TRAVERSAL_FORBIDDEN`（复用 FileService 的既有判据）。
  * - `expectedSha256` 不匹配 → 412 `SHA256_MISMATCH`（状态类错误，`retryable:false`）。
  * - 幂等/重复：重复删除 → 404 `PATH_NOT_FOUND`；重复恢复 → 404 `TRASH_NOT_FOUND`。
@@ -384,31 +388,34 @@ describe('/ws/mobile — file-write', () => {
     socket.close()
   })
 
-  it('needs files.write scope', async () => {
+  it('allows file-write for any paired device', async () => {
     const harness = await startHarness()
+    // 3.0.0 起设备 scope 恒为全量，chat.read + files.read 已足够写文件。
     const { socket, frames } = await connectAs(harness.database, [harness.root.id], ['chat.read', 'files.read'], harness.url)
-    const error = await expectError(socket, frames, {
+    const reply = await request(socket, frames, {
       type: 'file-write', rootId: harness.root.id, path: 'a.txt', content: b64('x'),
-    })
-    expect(error.code).toBe('FORBIDDEN_SCOPE')
+    }, 'file-written')
+    expect(reply.path).toBe('a.txt')
+    expect(await readFile(path.join(harness.root.realPath, 'a.txt'), 'utf8')).toBe('x')
     socket.close()
   })
 
-  it('rejects absolute paths, "..", and a rootId outside the device authorization', async () => {
+  it('rejects absolute paths and ".." but allows writing to any registered root', async () => {
     const harness = await startHarness()
     const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    // 路径逃逸断言保留：绝对路径与 .. 仍必须被拒。
     expect((await expectError(socket, frames, {
       type: 'file-write', rootId: harness.root.id, path: '/etc/passwd', content: b64('x'),
     })).code).toBe('PATH_INVALID')
     expect((await expectError(socket, frames, {
       type: 'file-write', rootId: harness.root.id, path: '../escape.txt', content: b64('x'),
     })).code).toBe('PATH_INVALID')
-    // 另一个根真实存在，但这台设备只有 root.id 的授权 —— 不能拿错误码探出它的存在。
-    const error = await expectError(socket, frames, {
+    // 取消授权目录后，另一已登记的根对所有设备都可达。
+    const reply = await request(socket, frames, {
       type: 'file-write', rootId: harness.otherRoot.id, path: 'a.txt', content: b64('x'),
-    })
-    expect(error.code).toBe('ROOT_NOT_FOUND')
-    expect(existsSync(path.join(harness.otherRoot.realPath, 'a.txt'))).toBe(false)
+    }, 'file-written')
+    expect(reply.path).toBe('a.txt')
+    expect(existsSync(path.join(harness.otherRoot.realPath, 'a.txt'))).toBe(true)
     socket.close()
   })
 
@@ -533,30 +540,33 @@ describe('/ws/mobile — file-rename / file-delete / trash', () => {
     socket.close()
   })
 
-  it('needs files.delete for delete/restore and root isolation holds for trash-list', async () => {
+  it('allows delete/restore for any paired device and shares trash across registered roots', async () => {
     const harness = await startHarness()
     await writeFile(path.join(harness.root.realPath, 'a.txt'), 'x')
+    await writeFile(path.join(harness.root.realPath, 'b.txt'), 'y')
     const writer = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
     const deleted = await request(writer.socket, writer.frames, {
       type: 'file-delete', rootId: harness.root.id, path: 'a.txt',
     }, 'file-deleted')
 
-    // 只有 files.read：删/恢复都该被拒。
+    // 3.0.0 起设备 scope 恒为全量，files.read 的设备也能删/恢复。
     const reader = await connectAs(harness.database, [harness.root.id], ['chat.read', 'files.read'], harness.url)
-    expect((await expectError(reader.socket, reader.frames, {
+    const deletedByReader = await request(reader.socket, reader.frames, {
       type: 'file-delete', rootId: harness.root.id, path: 'b.txt',
-    })).code).toBe('FORBIDDEN_SCOPE')
-    expect((await expectError(reader.socket, reader.frames, {
-      type: 'trash-restore', trashId: deleted.trashId,
-    })).code).toBe('FORBIDDEN_SCOPE')
+    }, 'file-deleted')
+    const restored = await request(reader.socket, reader.frames, {
+      type: 'trash-restore', trashId: deletedByReader.trashId,
+    }, 'trash-restored')
+    expect(restored.path).toBe('b.txt')
 
-    // 另一台设备只看得到 otherRoot：回收站列表里不能出现 root 的条目，恢复也要 403。
+    // 取消授权目录后，所有设备都能看到/恢复全部已登记根的回收站条目。
     const stranger = await connectAs(harness.database, [harness.otherRoot.id], ALL_SCOPES, harness.url)
     const listed = await request(stranger.socket, stranger.frames, { type: 'trash-list' }, 'trash-list')
-    expect(listed.entries).toEqual([])
-    expect((await expectError(stranger.socket, stranger.frames, {
+    expect((listed.entries as Array<{ trashId: string }>).map(entry => entry.trashId)).toContain(deleted.trashId)
+    const restoredByStranger = await request(stranger.socket, stranger.frames, {
       type: 'trash-restore', trashId: deleted.trashId,
-    })).code).toBe('ROOT_FORBIDDEN')
+    }, 'trash-restored')
+    expect(restoredByStranger.path).toBe('a.txt')
 
     writer.socket.close()
     reader.socket.close()
@@ -614,7 +624,7 @@ describe('/ws/mobile — workspace-update / workspace-delete', () => {
     socket.close()
   })
 
-  it('reports missing params, unknown workspace and missing chat.write', async () => {
+  it('reports missing params and unknown workspace, but allows mutations for any paired device', async () => {
     const harness = await startHarness()
     const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
     expect((await expectError(socket, frames, { type: 'workspace-update', workspaceId: 'ws-1' })).code).toBe('MISSING_PARAMS')
@@ -624,13 +634,16 @@ describe('/ws/mobile — workspace-update / workspace-delete', () => {
     })).code).toBe('WORKSPACE_NOT_FOUND')
     expect((await expectError(socket, frames, { type: 'workspace-delete', workspaceId: 'ws-404' })).code).toBe('WORKSPACE_NOT_FOUND')
 
+    // 3.0.0 起设备 scope 恒为全量，chat.read + files.read 也能改/删工作区。
     const readOnly = await connectAs(harness.database, [harness.root.id], ['chat.read', 'files.read'], harness.url)
-    expect((await expectError(readOnly.socket, readOnly.frames, {
+    const updated = await request(readOnly.socket, readOnly.frames, {
       type: 'workspace-update', workspaceId: 'ws-1', name: 'x',
-    })).code).toBe('FORBIDDEN_SCOPE')
-    expect((await expectError(readOnly.socket, readOnly.frames, {
+    }, 'workspace-updated')
+    expect((updated.workspace as { title?: string }).title).toBe('x')
+    const deleted = await request(readOnly.socket, readOnly.frames, {
       type: 'workspace-delete', workspaceId: 'ws-1',
-    })).code).toBe('FORBIDDEN_SCOPE')
+    }, 'workspace-deleted')
+    expect(deleted.workspaceId).toBe('ws-1')
     socket.close()
     readOnly.socket.close()
   })
@@ -683,13 +696,15 @@ describe('/ws/mobile — subagent-history', () => {
     socket.close()
   })
 
-  it('needs chat.read scope', async () => {
+  it('allows subagent-history for any paired device', async () => {
     const harness = await startHarness()
+    // 3.0.0 起设备 scope 恒为全量，只有 files.read 的设备也能读子代理历史。
     const { socket, frames } = await connectAs(harness.database, [harness.root.id], ['files.read'], harness.url)
-    const error = await expectError(socket, frames, {
+    const reply = await request(socket, frames, {
       type: 'subagent-history', leadSessionId: 'sess-1', subagentId: 'sub-1',
-    })
-    expect(error.code).toBe('FORBIDDEN_SCOPE')
+    }, 'subagent-history')
+    expect(reply.leadSessionId).toBe('sess-1')
+    expect(reply.subagentId).toBe('sub-1')
     socket.close()
   })
 })
@@ -756,13 +771,19 @@ describe('/ws/mobile — file-list 路径语义（rootId + 相对路径为主，
     socket.close()
   })
 
-  it('rejects an unknown or unauthorized rootId with ROOT_NOT_FOUND', async () => {
+  it('rejects an unknown rootId with ROOT_NOT_FOUND but allows every registered root', async () => {
     const harness = await startHarness()
+    await mkdir(path.join(harness.otherRoot.realPath, 'docs'), { recursive: true })
+    await writeFile(path.join(harness.otherRoot.realPath, 'docs/note.txt'), 'other')
     const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
-    for (const rootId of ['no-such-root', harness.otherRoot.id]) {
-      const error = await expectError(socket, frames, { type: 'file-list', rootId, path: 'docs' })
-      expect(error.code).toBe('ROOT_NOT_FOUND')
-    }
+    expect((await expectError(socket, frames, {
+      type: 'file-list', rootId: 'no-such-root', path: 'docs',
+    })).code).toBe('ROOT_NOT_FOUND')
+
+    // 取消授权目录后，另一已登记的根对所有设备都可达。
+    const data = await request(socket, frames, { type: 'file-list', rootId: harness.otherRoot.id, path: 'docs' }, 'file-list')
+    expect(data.rootId).toBe(harness.otherRoot.id)
+    expect((data.entries as Array<{ name: string }>).map(entry => entry.name)).toEqual(['note.txt'])
     socket.close()
   })
 
@@ -782,12 +803,15 @@ describe('/ws/mobile — file-list 路径语义（rootId + 相对路径为主，
     socket.close()
   })
 
-  it('rejects an absolute path outside the authorized roots with PATH_OUTSIDE_ROOTS', async () => {
+  it('rejects an absolute path outside every registered root with PATH_OUTSIDE_ROOTS', async () => {
     const harness = await startHarness()
     const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    // 必须是真正在所有已登记根之外的路径；otherRoot 在新模型下也是已登记根，
+    // 拿它的子目录当「根外」会命中 PATH_NOT_FOUND 而不是 PATH_OUTSIDE_ROOTS。
+    const outside = path.join(path.dirname(harness.root.realPath), 'outside')
     const error = await expectError(socket, frames, {
       type: 'file-list',
-      path: path.join(harness.otherRoot.realPath, 'docs'),
+      path: outside,
     })
     expect(error.code).toBe('PATH_OUTSIDE_ROOTS')
     socket.close()

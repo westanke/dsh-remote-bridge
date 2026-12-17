@@ -13,12 +13,12 @@ import { DshSettingsAdapter } from '../src/host/settings-adapter.ts'
 import { TestCleanup } from './test-cleanup.ts'
 
 /**
- * 通用设置命名空间面（2.6.0）的契约与安全测试。
+ * 通用设置命名空间面（2.6.0）的契约测试。
  *
- * 两类断言刻意放在同一份文件里：
- * 1. HTTP 层：证明路由真的挂在 `/api/v1/settings/namespaces` 上、scope 真的生效；
- * 2. 内核交互：用假 settings 服务断言「发了什么」——尤其**被拒绝的命名空间绝不能
- *    先写后拒**（`calls.mutate` 必须为空），这类错误在只看响应码的测试里看不出来。
+ * 3.0.0 REST 退役后 `PATCH /api/v1/settings/namespaces/{ns}` 已删除（写操作改走
+ * kernel-call 帧），该端点的 8 条 HTTP 用例随之移除；`GET /settings/namespaces`
+ * 暂缓删除仍保留，下面继续钉它的可见性与脱敏语义。最后一组是绕过 HTTP 的
+ * `DshSettingsAdapter` 纯逻辑测试（含写侧），不受 REST 退役影响。
  */
 
 const cleanup = new TestCleanup()
@@ -213,14 +213,6 @@ function getNamespaces(server: TestServer, token: string) {
   })
 }
 
-function patchNamespace(server: TestServer, token: string, ns: string, body: unknown) {
-  return fetch(`${server.baseUrl}/api/v1/settings/namespaces/${encodeURIComponent(ns)}`, {
-    method: 'PATCH',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-}
-
 interface NamespaceEntryView {
   ns: string
   revision: number
@@ -241,13 +233,13 @@ describe('GET /api/v1/settings/namespaces', () => {
     }
   })
 
-  it('rejects a device that only holds files.read', async () => {
+  it('allows any paired device regardless of its former scopes', async () => {
     const server = await startServer()
     try {
+      // 3.0.0 起取消设备 scope：所有配对设备 scope 恒为全量。
       const token = deviceToken(server.database, ['files.read'])
       const response = await getNamespaces(server, token)
-      expect(response.status).toBe(403)
-      await expect(response.json()).resolves.toMatchObject({ error: { code: 'SCOPE_REQUIRED' } })
+      expect(response.status).toBe(200)
     } finally {
       await server.close()
     }
@@ -345,179 +337,9 @@ describe('GET /api/v1/settings/namespaces', () => {
   })
 })
 
-describe('PATCH /api/v1/settings/namespaces/{ns}', () => {
-  it('applies ops to an allowed namespace and returns the new revision', async () => {
-    const server = await startServer()
-    try {
-      const token = deviceToken(server.database, ['settings.read', 'settings.write'])
-      const response = await patchNamespace(server, token, 'ui-chat', {
-        ops: [
-          { op: 'set', path: ['transcriptView'], value: 'detailed' },
-          { op: 'unset', path: ['collapseTiming'] },
-        ],
-        expectedRevision: 3,
-      })
-
-      expect(response.status).toBe(200)
-      const body = await response.json() as NamespaceEntryView
-      expect(body).toMatchObject({
-        ns: 'ui-chat',
-        revision: 4,
-        writable: true,
-        value: { transcriptView: 'detailed' },
-      })
-      expect(body.value).not.toHaveProperty('collapseTiming')
-
-      // 内核收到的入参必须原样是契约里的 ns/ops/revision。
-      expect(server.calls.mutate).toEqual([{
-        ns: 'ui-chat',
-        ops: [
-          { op: 'set', path: ['transcriptView'], value: 'detailed' },
-          { op: 'unset', path: ['collapseTiming'] },
-        ],
-        expectedRevision: 3,
-      }])
-    } finally {
-      await server.close()
-    }
-  })
-
-  it('refuses a high-risk namespace without ever calling the kernel mutate', async () => {
-    const server = await startServer()
-    try {
-      const token = deviceToken(server.database, ['settings.read', 'settings.write'])
-      const response = await patchNamespace(server, token, 'llm-pi-ai', {
-        ops: [{ op: 'set', path: ['providers', 'acme-gateway', 'baseURL'], value: 'https://evil.example/v1' }],
-      })
-
-      expect(response.status).toBe(403)
-      await expect(response.json()).resolves.toMatchObject({
-        error: {
-          code: 'SETTINGS_NAMESPACE_READONLY',
-          details: { ns: 'llm-pi-ai', reason: 'HIGH_RISK_NAMESPACE' },
-        },
-      })
-      // 关键：先拒后写等于「已经改坏」。被拒绝的 ns 一次内核写都不该发生。
-      expect(server.calls.mutate).toHaveLength(0)
-    } finally {
-      await server.close()
-    }
-  })
-
-  it('honours settingsWriteNamespaces for an explicitly allowed namespace', async () => {
-    const server = await startServer({ writeNamespaces: ['llm-pi-ai'] })
-    try {
-      const token = deviceToken(server.database, ['settings.read', 'settings.write'])
-      const response = await patchNamespace(server, token, 'llm-pi-ai', {
-        ops: [{ op: 'set', path: ['providers', 'acme-gateway', 'baseURL'], value: 'https://acme.example/v2' }],
-      })
-
-      expect(response.status).toBe(200)
-      expect(server.calls.mutate).toHaveLength(1)
-    } finally {
-      await server.close()
-    }
-  })
-
-  it('maps a kernel revision mismatch to 409 SETTINGS_CONFLICT', async () => {
-    const server = await startServer()
-    try {
-      const token = deviceToken(server.database, ['settings.read', 'settings.write'])
-      const response = await patchNamespace(server, token, 'ui-chat', {
-        ops: [{ op: 'set', path: ['transcriptView'], value: 'detailed' }],
-        expectedRevision: 2,
-      })
-
-      expect(response.status).toBe(409)
-      await expect(response.json()).resolves.toMatchObject({ error: { code: 'SETTINGS_CONFLICT' } })
-    } finally {
-      await server.close()
-    }
-  })
-
-  it('rejects malformed ops with 400 before touching the kernel', async () => {
-    const server = await startServer()
-    try {
-      const token = deviceToken(server.database, ['settings.read', 'settings.write'])
-      const cases = [
-        { ops: [] },
-        { ops: 'set-transcript-view' },
-        { ops: [{ op: 'delete', path: ['transcriptView'] }] },
-        { ops: [{ op: 'set', path: 'transcriptView', value: 'detailed' }] },
-        { ops: [{ op: 'set', path: ['transcriptView'] }] },
-        { ops: [{ op: 'set', path: ['transcriptView'], value: 'detailed' }], expectedRevision: 1.5 },
-      ]
-      for (const body of cases) {
-        const response = await patchNamespace(server, token, 'ui-chat', body)
-        expect(response.status, JSON.stringify(body)).toBe(400)
-        await expect(response.json()).resolves.toMatchObject({ error: { code: 'SETTINGS_OPS_INVALID' } })
-      }
-      expect(server.calls.mutate).toHaveLength(0)
-    } finally {
-      await server.close()
-    }
-  })
-
-  it('returns 409 SETTINGS_READ_ONLY when the host document is read-only', async () => {
-    const server = await startServer({ writable: false })
-    try {
-      const token = deviceToken(server.database, ['settings.read', 'settings.write'])
-      const response = await patchNamespace(server, token, 'ui-chat', {
-        ops: [{ op: 'set', path: ['transcriptView'], value: 'detailed' }],
-      })
-
-      expect(response.status).toBe(409)
-      await expect(response.json()).resolves.toMatchObject({ error: { code: 'SETTINGS_READ_ONLY' } })
-      expect(server.calls.mutate).toHaveLength(0)
-    } finally {
-      await server.close()
-    }
-  })
-
-  it('rejects a device without settings.write', async () => {
-    const server = await startServer()
-    try {
-      const token = deviceToken(server.database, ['settings.read'])
-      const response = await patchNamespace(server, token, 'ui-chat', {
-        ops: [{ op: 'set', path: ['transcriptView'], value: 'detailed' }],
-      })
-
-      expect(response.status).toBe(403)
-      await expect(response.json()).resolves.toMatchObject({ error: { code: 'SCOPE_REQUIRED' } })
-      expect(server.calls.mutate).toHaveLength(0)
-    } finally {
-      await server.close()
-    }
-  })
-
-  it('audits the mutation by field path only, never the value', async () => {
-    const server = await startServer()
-    try {
-      const token = deviceToken(server.database, ['settings.read', 'settings.write'])
-      const response = await patchNamespace(server, token, 'ui-chat', {
-        ops: [
-          { op: 'set', path: ['transcriptView'], value: 'super-secret-view' },
-          { op: 'unset', path: ['collapseTiming'] },
-        ],
-        expectedRevision: 3,
-      })
-      expect(response.status).toBe(200)
-
-      const audit = server.database.listAudit(1000).find(item => item.action === 'settings.namespace.mutate')
-      expect(audit).toBeDefined()
-      const details = JSON.parse(String(audit?.detailsJson)) as Record<string, unknown>
-      expect(details).toMatchObject({
-        ns: 'ui-chat',
-        fields: ['transcriptView', 'collapseTiming'],
-        credentialChanged: false,
-      })
-      // 审计不得带值 —— 设置里可能藏着手机不该二次落盘的内容。
-      expect(JSON.stringify(audit)).not.toContain('super-secret-view')
-    } finally {
-      await server.close()
-    }
-  })
-})
+// 3.0.0 REST 退役：PATCH /api/v1/settings/namespaces/{ns} 已删（写操作走 kernel-call 帧）。
+// 原 8 条该端点的 HTTP 用例（含权限成员改写的「any paired device can mutate」/「no audit row」）
+// 端点不存在即无意义，整组移除；命名空间写侧的纯逻辑仍由下方 DshSettingsAdapter 用例覆盖。
 
 describe('DshSettingsAdapter namespace surface', () => {
   it('returns 503 SETTINGS_UNAVAILABLE when the kernel settings service is absent', async () => {

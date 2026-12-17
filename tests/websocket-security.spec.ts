@@ -20,7 +20,7 @@ afterEach(async () => {
 })
 
 describe('WebSocket authorization', () => {
-  it('applies scopes and live root grants to every event', async () => {
+  it('delivers every event to any paired device and still enforces revocation', async () => {
     const base = await mkdtemp(path.join(os.tmpdir(), 'daw-ws-'))
     cleanup.dir(base)
     const project = path.join(base, 'project')
@@ -59,8 +59,9 @@ describe('WebSocket authorization', () => {
 
       events.emit({ id: 'chat', type: 'chat.delta', time: Date.now(), data: { rootId: root.id } })
       events.emit({ id: 'file', type: 'file.changed', time: Date.now(), data: { rootId: root.id, path: 'a.txt' } })
-      await waitFor(() => received.some(event => event.type === 'file.changed'))
-      expect(received.map(event => event.type)).not.toContain('chat.delta')
+      // 3.0.0 起设备 scope 恒为全量：chat.delta 也必须送达。
+      await waitFor(() => received.some(event => event.type === 'file.changed') && received.some(event => event.type === 'chat.delta'))
+      expect(received.map(event => event.type)).toContain('chat.delta')
 
       for (const id of ['ordered-1', 'ordered-2', 'ordered-3']) {
         events.emit({ id, type: 'file.changed', time: Date.now(), data: { rootId: root.id, path: `${id}.txt` } })
@@ -69,11 +70,12 @@ describe('WebSocket authorization', () => {
       expect(received.filter(event => event.id.startsWith('ordered-')).map(event => event.id))
         .toEqual(['ordered-1', 'ordered-2', 'ordered-3'])
 
+      // 取消授权目录后，改 rootIds 不再收窄设备可见范围；file 事件照常送达。
       database.updateDevice(credentials.device.id, ['files.read'], [])
       const fileEventCount = received.filter(event => event.type === 'file.changed').length
       events.emit({ id: 'removed', type: 'file.changed', time: Date.now(), data: { rootId: root.id, path: 'b.txt' } })
-      await new Promise(resolve => setTimeout(resolve, 75))
-      expect(received.filter(event => event.type === 'file.changed')).toHaveLength(fileEventCount)
+      await waitFor(() => received.filter(event => event.type === 'file.changed').length > fileEventCount)
+      expect(received.filter(event => event.type === 'file.changed').length).toBeGreaterThan(fileEventCount)
 
       const closed = new Promise<number>(resolve => socket.once('close', code => resolve(code)))
       database.revokeDevice(credentials.device.id)

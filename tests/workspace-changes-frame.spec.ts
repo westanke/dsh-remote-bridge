@@ -242,14 +242,15 @@ describe('workspace-changes WS frames', () => {
     expect(frame.data).toMatchObject({ code: 'bad-request' })
   })
 
-  it('refuses a device without chat.read scope', async () => {
+  it('allows a paired device regardless of its former scopes', async () => {
     const harness = await startHarness(fakeChanges())
     const { socket, frames } = await connect(harness, ['chat.write'])
 
+    // 3.0.0 起设备 scope 恒为全量，不再按 chat.read 拒绝。
     send(socket, { type: 'workspace-changes-summary', requestId: 'req-5', sessionId: 'sess-1', seq: 0 })
-    const frame = await waitFor(frames, item => item.kind === 'error', 'error')
+    const frame = await waitFor(frames, item => item.kind === 'workspace-changes-summary', 'workspace-changes-summary')
 
-    expect(frame.data).toMatchObject({ code: 'FORBIDDEN_SCOPE' })
+    expect(frame.data).toMatchObject({ requestId: 'req-5', sessionId: 'sess-1' })
   })
 
   it('hides a session the device cannot see', async () => {

@@ -19,79 +19,41 @@
 **新代码一律用帧。** 下面给出「哪条 REST 已被哪一帧替代」「最早什么时候移除」；
 帧本身的说明见 [移动端网关 WebSocket](#移动端网关-websocket-wsmobile)。
 
-### 1. 已弃用：REST → 帧（最早 3.0.0 移除）
+### 1. 已移除：REST → 帧（3.0.x 落地）
 
-这些 operation 在 [`openapi.yaml`](../api/openapi.yaml) 里已标 `deprecated: true`，并带
-`x-dsh-replaced-by`（替代帧）与 `x-dsh-removal-not-before: '3.0.0'`。它们**仍然可用**，
-但行为不再承诺，新代码不要调用；客户端迁移到帧之前的老版本继续工作。
+原先标 `deprecated: true` 的 47 个 operation，加上 5 个已有帧替代的活跃端点
+（`POST`/`PATCH`/`DELETE /chat/workspaces`、子会话历史、会话模型别名），已在 3.0.x
+从 `openapi.yaml`、路由 handler 与文档中**一并删除**。这些路径现在返回 404；
+客户端必须改用替代帧。弃用四件套与迁移窗口见 [AGENTS.md](../../AGENTS.md) §3.5。
 
-| REST（老） | 替代帧（新） | 说明 |
-| --- | --- | --- |
-| `GET /chat/workspaces` | `workspaces` | 工作区发现 |
-| `GET /chat/agent-presets` | `agent-presets` | Agent Preset 清单 |
-| `GET /chat/permission-presets` | `permission-options` | 权限/审批档位候选 |
-| `GET /chat/sessions` | `sessions` | 含 `archived` 归档列表 |
-| `POST /chat/sessions` | `session-create` | `reuseBlank` 语义一致 |
-| `PATCH /chat/sessions/{sessionId}` | `session-rename` | 改名 |
-| `POST /chat/sessions/{sessionId}/fork` | `fork` | 分叉 |
-| `POST /chat/sessions/{sessionId}/archive` | `session-archive` | 归档 |
-| `POST /chat/sessions/{sessionId}/wait` | `session-wait` | 长轮询改成一问一答 |
-| `GET /chat/sessions/{sessionId}/messages` | `history` | 首屏带 `projections` |
-| `POST /chat/sessions/{sessionId}/messages` | `message` | 自动建会话；`mode: queue \| steer` |
-| `GET /chat/sessions/{sessionId}/approvals` | `event` 重放 + `approval-resolved` | 连接即重放待处理审批 |
-| `POST …/approvals/{approvalId}/decision` | `approval-response` | 仅 `allowed-once` / `rejected` |
-| `GET /chat/sessions/{sessionId}/questions` | `event` 重放 + `question-response` | 待处理提问 |
-| `POST …/questions/{callId}/answer` | `question-answer` | |
-| `GET /chat/sessions/{sessionId}/commands` | `commands` | host 斜杠命令清单 |
-| `POST /chat/sessions/{sessionId}/commands` | `command-execute` | |
-| `GET /chat/sessions/{sessionId}/models` | `models` | 模型发现 |
-| `PUT /chat/sessions/{sessionId}/model` | `select-model` | 会话模型/推理等级 |
-| `PUT /chat/sessions/{sessionId}/agent-preset` | `select-agent-preset` | 首条消息前才可切 |
-| `POST /chat/runs/{id}/cancel` | `session-cancel` | 帧按会话取消当前 run |
-| `GET /chat/sessions/{sessionId}/jobs` | `job-list` | 后台任务清单 |
-| `GET …/jobs/{jobId}/output` | `job-output` | 任务输出回读 |
-| `POST …/jobs/{jobId}/kill` | `job-kill` | |
-| `POST /chat/sessions/{sessionId}/attachments` | `file-upload-open` | 单条 base64，大文件建议分块 |
-| `POST …/attachments/uploads` | `file-upload-open` | 分块上传（六条上传族） |
-| `GET …/attachments/uploads` | `file-upload-status` | |
-| `GET …/attachments/uploads/{uploadId}` | `file-upload-status` | |
-| `DELETE …/attachments/uploads/{uploadId}` | `file-upload-cancel` | |
-| `PUT …/attachments/uploads/{uploadId}/chunks/{index}` | `file-upload-chunk` | |
-| `POST …/attachments/uploads/{uploadId}/complete` | `file-upload-finish` | |
-| `GET /chat/schedules` | `schedule-list` | 定时任务（REST 只支持 cron 形态） |
-| `POST /chat/schedules` | `schedule-create` | |
-| `PATCH /chat/schedules/{id}` | `schedule-edit` | |
-| `DELETE /chat/schedules/{id}` | `schedule-delete` | |
-| `GET /chat/speech/catalog` | `speech-catalog` | 官方语音输入 |
-| `POST /chat/speech/transcriptions` | `speech-transcribe` | |
-| `PUT /chat/speech/config` | `speech-configure` | |
-| `GET /settings/providers` | `kernel-call` | 通用内核调用面（`dshrb-v1`） |
-| `POST /settings/providers` | `kernel-call` | |
-| `GET /settings/plugins` | `kernel-call` | |
-| `PATCH /settings/plugins` | `kernel-call` | 插件管理 |
-| `GET /settings/models` | `kernel-call` | |
-| `GET /settings/namespaces` | `kernel-call` | |
-| `PATCH /settings/namespaces/{ns}` | `kernel-call` | |
-| `PATCH /settings/providers/{providerId}` | `kernel-call` | |
-| `DELETE /settings/providers/{providerId}` | `kernel-call` | |
-| `POST /settings/providers/{providerId}/discover` | `kernel-call` | |
-| `GET /devices/self` | `hello` | hello 帧已携带设备档案（name/scopes/rootIds） |
+| 已移除的 REST | 替代帧（新） |
+| --- | --- |
+| `GET /chat/workspaces`（连同 `POST`/`PATCH`/`DELETE`） | `workspaces` / `workspace-update` / `workspace-delete` |
+| `GET /chat/agent-presets` | `agent-presets` |
+| `GET /chat/permission-presets` | `permission-options` |
+| `GET`/`POST /chat/sessions`、`PATCH /chat/sessions/{id}`、`POST …/fork`、`POST …/archive`、`POST …/wait` | `sessions` / `session-create` / `session-rename` / `fork` / `session-archive` / `session-wait` |
+| `GET /chat/sessions/{id}/messages` | `history` |
+| `GET …/approvals`、`POST …/approvals/{approvalId}/decision` | `event` 重放 + `approval-resolved` / `approval-response` |
+| `GET …/questions`、`POST …/questions/{callId}/answer` | `event` 重放 + `question-response` / `question-answer` |
+| `GET`/`POST /chat/sessions/{id}/commands` | `commands` / `command-execute` |
+| `GET …/models`、`GET …/model`（别名）、`PUT …/model`、`PUT …/agent-preset` | `models` / `select-model` / `select-agent-preset` |
+| `POST /chat/runs/{id}/cancel` | `session-cancel` |
+| `GET …/jobs`、`GET …/jobs/{jobId}/output`、`POST …/jobs/{jobId}/kill` | `job-list` / `job-output` / `job-kill` |
+| `GET /chat/sessions/{lead}/subagents/{subagentId}/messages` | `subagent-history` |
+| `POST …/attachments` 与 6 条 `…/attachments/uploads` 分块路由 | `file-upload-open` / `file-upload-chunk` / `file-upload-finish` / `file-upload-status` / `file-upload-cancel` |
+| `GET`/`POST /chat/schedules`、`PATCH`/`DELETE /chat/schedules/{id}` | `schedule-list` / `schedule-create` / `schedule-edit` / `schedule-delete` |
+| `GET /chat/speech/catalog`、`POST …/transcriptions`、`PUT …/config` | `speech-catalog` / `speech-transcribe` / `speech-configure` |
+| `GET`/`POST /settings/providers`、`PATCH`/`DELETE /settings/providers/{id}`、`POST …/discover`、`GET`/`PATCH /settings/plugins`、`GET /settings/models`、`PATCH /settings/namespaces/{ns}` | `kernel-call`（`dshrb-v1` 通用内核调用面） |
+| `GET /devices/self` | `hello`（已携带设备档案） |
 
-### 2. 迁移中：帧已就绪，客户端仍在用 REST
+### 2. 暂缓删除：仍有客户端主路径依赖
 
-前三域是 2026-10 为 App 补的 REST 对等面（见 [BFF-REST-CONTRACT.md](BFF-REST-CONTRACT.md)）；
-后四行是 2026-11-28 补的帧 —— 它们原先记在下面的「永久例外」里，桥侧 WS 补齐后移到这里。
-帧是主路径，REST 只作回落；3.0.0 前迁完后按上表规则降级为「已弃用」。
-
-> 2026-12-11：上传族（`…/attachments/uploads` 六条）、`/chat/schedules` 四条、
-> `/chat/speech/*` 三条、`POST …/attachments` 已确认无客户端消费方，移入表 1 标为已弃用。
+以下两条**仍保留**在 `openapi.yaml`（`deprecated: true`），待 `dsh-Chat` 补齐对应帧后再删：
 
 | REST（老） | 替代帧（新） | 说明 |
 | --- | --- | --- |
-| `/roots/{rootId}/entries` 的 `POST`/`PATCH`/`DELETE`、`PUT /roots/{rootId}/content` | `file-write` / `file-rename` / `file-delete` | 2026-11-28；同一套 `FileService` 与路径校验 |
-| `GET /trash`、`POST /trash/{trashId}/restore` | `trash-list` / `trash-restore` | 2026-11-28；同一套回收站实现 |
-| `PATCH/DELETE /chat/workspaces/{workspaceId}` | `workspace-update` / `workspace-delete` | 2026-11-28；与 REST 同一 `chat.*Workspace` 适配层 |
-| `GET /chat/sessions/{lead}/subagents/{subagentId}/messages` | `subagent-history` | 2026-11-28；同样两步授权（Lead 可见 + 投影成员背书） |
+| `POST /chat/sessions/{sessionId}/messages` | `message` | 大消息：图片/文件附件内联在 payload 里（12 MiB 上限），客户端主路径仍走 REST |
+| `GET /settings/namespaces` | `kernel-call` | 按 schema 生成设置表单的读面，客户端主路径仍走 REST |
 
 ### 3. 永久例外：没有帧等价物，不弃用
 
@@ -99,15 +61,16 @@
 | --- | --- |
 | `/manage/*`、`GET /image-handoff`、`GET /plugin/dsh-remote-bridge/raw` | 浏览器直连/免令牌只读，HTTP 语义本身就是需求 |
 | `GET /healthz`、`GET /debug/host-services` | 运维与排障探针 |
-| `POST /pairings/exchange` | 配对发生在 WS 握手之前 |
-| `GET /roots`、`GET /roots/resolve`、`GET /roots/{rootId}/content` | 授权根清单、**绝对路径 → 根内路径**解析、原始字节/流式读取（`ETag` 条件请求与 `<img>` 直连要 HTTP 语义）。目录浏览与写/改名/删/回收站已有帧 |
+| `POST /pairings/exchange`、`POST /devices/auto-pair` | 配对发生在 WS 握手之前 |
+| `GET /roots`、`GET /roots/resolve`、`GET /roots/{rootId}/entries`、`POST`/`PATCH`/`DELETE …/entries`、`GET`/`PUT /roots/{rootId}/content` | 授权根清单、绝对路径解析、目录浏览与原始字节读写（`ETag` 条件请求与 `<img>` 直连要 HTTP 语义） |
+| `GET /trash`、`POST /trash/{trashId}/restore` | 回收站读面与恢复（永久例外，`trash-list` / `trash-restore` 帧并存） |
 | `GET /attachments/{attachmentId}` | 附件字节；消息里以 `file` 部件引用 |
 
 ### 4. 给我的迁移指引
 
-1. 先连 `/ws/mobile`：用 `hello.frames`（2026-11-28 起，**本连接实际能处理的客户端帧 type，去重 + 字典序**）判断某个帧能不能发；老桥没有该字段时退回 `hello.capabilities`；
+1. 先连 `/ws/mobile`：用 `hello.frames`（本连接实际能处理的客户端帧 type）判断某个帧能不能发；老桥没有该字段时退回 `hello.capabilities`；
 2. 只有「连不上 WS」或「对端老桥回 `NOT_IMPLEMENTED`」才回落 REST —— 回落原因要能说清；
-3. 3.0.0 之前把表 1、表 2 的调用全部换成帧。表 3 不需要迁移。
+3. 表 1 的端点已删除，再调用会 404；表 2 的两条仍可用但不要新增调用；表 3 不需要迁移。
 
 ## 配对设备
 
@@ -486,7 +449,10 @@ id 形如 `all-paths:D` / `all-paths:root`。它们**不落 roots 表**、不能
 > 客户端必须容忍它不存在 —— 把「读不到投影」当成「没有权限这个功能」，
 > 就会做出一个永远不渲染的权限入口（v2.2.44 真机验收踩过，见 `PITFALLS.md` §桥的 history 不带 projections）。
 
-需要新的会话工作区时，客户端先用授权的 `rootId + relativePath` 调用 `POST /chat/workspaces`。服务端确认目标是现有目录且仍位于设备授权根内，再通过 DSH `workspace.create` 登记；响应只返回不透明工作区信息。该接口不会创建本地目录，目录应先通过文件 API 创建。
+> **3.0.x 起本节描述的 REST 端点大部分已删除**（见上文「协议面状态与弃用表」§1）；
+> 下面保留的是**帧语义的历史参考**，机器真值以 `openapi.yaml` 的 `paths` 为准。
+
+需要新的会话工作区时，客户端先用授权的 `rootId + relativePath` 调用 `POST /chat/workspaces`（已删除，改用 `workspace-create` / `workspaces` 帧）。服务端确认目标是现有目录且仍位于设备授权根内，再通过 DSH `workspace.create` 登记；响应只返回不透明工作区信息。该接口不会创建本地目录，目录应先通过文件 API 创建。
 
 `PATCH /chat/workspaces/{workspaceId}` 重命名可见工作区，`DELETE` 只移除 DSH 工作区登记，不删除目录、文件或会话日志。两者都要求 `chat.write`，并在调用宿主前重新验证工作区仍位于设备授权根内。
 
@@ -1409,7 +1375,7 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | `plugin-catalog` / `plugin-inspect` / `plugin-install` / `plugin-settings` | 插件管理（paired 控制连接） | — |
 | `agent-presets` / `session-agent-preset` / `select-agent-preset` | Agent 预设 | `agent-presets` 列清单；`session-agent-preset`（`sessionId`+`agentPresetId`，锁定后不可改）与 `select-agent-preset`（`sessionId`+`agentPresetId`，为会话选一个预设）**均已实现**，二者应答都是 `kind:'sent'` + `data.type` 为同名帧（配对应看 `data.type`，别只看 kind） |
 | `question-answer` / `question-cancel` | HITL 提问回应 | answer：`callId`/`rpcId`,`answers[]`；cancel：`sessionId`+`rpcId`（上游）或 `callId`（本桥），回 `{kind:'question-response',action:'answer'\|'cancel',accepted}`。cancel 只能作废本桥接管、正阻塞 agent 的前台提问；内核无 continued 提问取消通道 |
-| `questions` | 拉会话待处理提问（只读，2026-11-27） | `sessionId`；回 `{kind:'questions',data:{sessionId,items}}`，`items` 与 REST `GET /chat/sessions/{id}/questions` 同形（含内核 `continued` 那半）。客户端重连后用它补齐待处理项，不必再依赖该 REST；只读，不改任何挂起状态 |
+| `questions` | 拉会话待处理提问（只读，2026-11-27） | `sessionId`；回 `{kind:'questions',data:{sessionId,items}}`，`items` 与已删除的 REST `GET /chat/sessions/{id}/questions` 同形（含内核 `continued` 那半）。客户端重连后用它补齐待处理项；该 REST 已不存在，帧是唯一读面；只读，不改任何挂起状态 |
 | `approval-response` | HITL 审批回应 | `approvalId`, `outcome: 'allowed-once'|'rejected'` |
 | `session-create` | 提前建空会话（不发消息） | 两种寻址，与 REST `POST /chat/sessions` 同语义：① `workspaceId`（只认工作区，推荐 —— 客户端不必知道「哪个根 + 相对路径」）；② `rootId?`（缺省取首个授权根）+ `cwd?`（相对根）。另带 `agentPreset?` 与 `reuseBlank?`：`reuseBlank !== false` 时优先复用同路径的空白会话，`false` 则强制新建。响应 `session-created` 带 `{sessionId, rootId \| workspaceId, agentPreset?}`，`agentPreset` 是内核落定后的值（可能被改写），客户端应据此刷新而不是假定自己选的那个生效 |
 | `session-cancel` / `session-archive` / `session-rename` / `fork` | 会话生命周期 | `sessionId` |
@@ -1553,7 +1519,7 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 ### HITL（提问与审批）双向
 
 - `question-answer` / `question-cancel`：客户端回应的是 `event` 帧里推送的待处理提问（`chat.userQuestions/*` 载荷）；迟到或非待处理返回 `{accepted:false, reason:'not-pending'|'reply-queued'|'answer-invalid'|'not-answerable'|'unavailable'}`。
-- `questions`（只读，2026-11-27）：一次请求拉回当前会话全部待处理提问，**并集**是「本桥前台接管 + 内核 `continued`」——`event` 重放只覆盖前者，所以重连后的补齐必须用它（或等价的 REST）。它与 3.0.0 弃用表里的 `GET /chat/sessions/{id}/questions` 同一实现，客户端迁到帧后那条 REST 才能删（PROTO-001 的前置之一）。
+- `questions`（只读，2026-11-27）：一次请求拉回当前会话全部待处理提问，**并集**是「本桥前台接管 + 内核 `continued`」——`event` 重放只覆盖前者，所以重连后的补齐必须用它（或等价的 REST）。它与原 `GET /chat/sessions/{id}/questions` 同一实现；那条 REST 已在 3.0.x 删除，帧是唯一读面（PROTO-001 已完成）。
 - `approval-response`：`outcome` 为 `allowed-once` 或 `rejected`，**v1 不提供永久允许**；已解决、过期或重复决定返回 `APPROVAL_NOT_PENDING` 等价帧。
 - 重放：建立后，待处理的审批与提问按本条连接的授权逐条补推（`replayed=true`），客户端按 `approvalId`/`callId` 去重。
 - 审批/提问卡片对应 DSH 内部 `chat.approval.*` / `chat.userQuestions/*` 事件，通过 `/api/v1` REST 兜底同步。
@@ -1717,6 +1683,6 @@ dsh-Go（Flutter 客户端）有一套**原生插件协议**：插件在 `packag
 | 定时任务（cron） | **已对等（限 cron 形态）** | 创建/列表/局部改/删除/暂停恢复（0.2.2 起）；一次性、固定间隔与 rrule 提醒不可表达，不在列表出现 |
 | 官方语音输入 | **已对等** | 目录/转写/配置；内核无服务时为 200 `available:false` 而非 404 |
 
-以下 DSH WebUI 能力仍有缺口：子会话历史**没有帧**，继续走 REST（例外表 §3）；工作区自定义排序、回收站管理同样只有 REST。后台任务自 2026-11-27 起已有 `job-list`/`job-output`/`job-kill` 三帧（见「后台任务」段）。会话搜索走 `kernel-call` 的 `session/search`；目标与子代理已有 `goal-*` / `subagents` 帧；消息队列由 `message` 帧的 `mode` 表达，不是独立能力。
+以下 DSH WebUI 能力仍有缺口：工作区自定义排序只有 REST/`manage` 面；回收站管理有 `trash-list`/`trash-restore` 帧（REST 保留为例外）。子会话历史已由 `subagent-history` 帧承接，原 REST 已删除；后台任务已有 `job-list`/`job-output`/`job-kill` 三帧（见「后台任务」段）。会话搜索走 `kernel-call` 的 `session/search`；目标与子代理已有 `goal-*` / `subagents` 帧；消息队列由 `message` 帧的 `mode` 表达，不是独立能力。
 
 App 不得直接调用 DSH 私有 `/api`；确需通用内核调用时只能走 `dshrb-v1` 的 `kernel-call`（30 条白名单 + 12 个拒绝命名空间 + scope 同源，见上文）。每项新能力必须在插件中定义**帧 + 能力位**、对应设备 scope/root/session 授权、脱敏规则、AsyncAPI 帧枚举、Kotlin SDK 和合约测试，才能标记为对等；确实做不成帧的，按例外表登记并写清理由。

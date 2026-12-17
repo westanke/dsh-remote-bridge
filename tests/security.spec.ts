@@ -135,15 +135,15 @@ describe('权限与根的边界（SECURITY.md §外部文件操作）', () => {
     for (const scope of DEVICE_SCOPES) expect(() => auth.requireScope(ADMIN_PRINCIPAL, scope)).not.toThrow()
   })
 
-  it('requireRoot rejects a root the device was not granted', () => {
+  it('requireRoot allows every root for every device after authorization removal', () => {
     const auth = new AuthService({} as never)
     const device = {
       kind: 'device' as const, id: 'd1', name: 'phone',
       scopes: new Set(DEVICE_SCOPES), rootIds: new Set(['r1']), allowAllPaths: false,
     }
+    // 3.0.0 起取消授权目录：requireRoot 直接放行，不再按 rootIds 拒绝。
     expect(() => auth.requireRoot(device, 'r1')).not.toThrow()
-    expect(() => auth.requireRoot(device, 'r2')).toThrowError(/not authorized/)
-    // 管理员是 'all'，不受根集合限制。
+    expect(() => auth.requireRoot(device, 'r2')).not.toThrow()
     expect(() => auth.requireRoot(ADMIN_PRINCIPAL, 'anything')).not.toThrow()
   })
 })

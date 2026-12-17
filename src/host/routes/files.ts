@@ -175,70 +175,9 @@ async function sendSource(res: ServerResponse, source: { path: string } | { byte
   }
 }
 
-// uploadsApi：（内部辅助路径见块内）（原 router.ts dispatch 块，issue #3 纯搬移）
-export async function uploadsApi(ctx: ApiRouteCtx): Promise<boolean> {
-  const { method, pathname, principal, req, res, url, requestId, options, bff } = ctx
-
-  //
-  // ── REST 对等面：分块上传 / 定时任务 / 官方语音 ──────────────────────
-  // 契约：`docs/project/BFF-REST-CONTRACT.md`（§1 §2 §3）。
-  //
-  // 这一层刻意只做两件事：**正则 → 路由对象** 与 **scope 闸门**。
-  // 语义（块长/幂等/缺块、cron 校验、4 MiB 音频上限）全在 `bff-*.ts` 里 ——
-  // `router.ts` 已经是登记在册的行数债务，不再往里堆业务。
-  // scope 口径照契约 §0：读取侧 chat.read、动作侧 chat.write。
-  const uploadsRoute = pathname.match(/^\/api\/v1\/chat\/sessions\/([^/]+)\/attachments\/uploads$/)
-
-  if (uploadsRoute !== null && (method === 'GET' || method === 'POST')) {
-    options.auth.requireScope(principal, method === 'GET' ? 'chat.read' : 'chat.write')
-    const sessionId = decodePathSegment(uploadsRoute[1] as string)
-    await bff.dispatch(req, res, principal, { kind: 'uploads', sessionId }, url)
-    return true
-  }
-
-
-  const uploadChunkRoute = pathname.match(/^\/api\/v1\/chat\/sessions\/([^/]+)\/attachments\/uploads\/([^/]+)\/chunks\/([^/]+)$/)
-
-  if (uploadChunkRoute !== null && method === 'PUT') {
-    options.auth.requireScope(principal, 'chat.write')
-    await bff.dispatch(req, res, principal, {
-      kind: 'chunk',
-      sessionId: decodePathSegment(uploadChunkRoute[1] as string),
-      uploadId: decodePathSegment(uploadChunkRoute[2] as string),
-      index: decodePathSegment(uploadChunkRoute[3] as string),
-    }, url)
-    return true
-  }
-
-
-  const uploadCompleteRoute = pathname.match(/^\/api\/v1\/chat\/sessions\/([^/]+)\/attachments\/uploads\/([^/]+)\/complete$/)
-
-  if (uploadCompleteRoute !== null && method === 'POST') {
-    options.auth.requireScope(principal, 'chat.write')
-    await bff.dispatch(req, res, principal, {
-      kind: 'complete',
-      sessionId: decodePathSegment(uploadCompleteRoute[1] as string),
-      uploadId: decodePathSegment(uploadCompleteRoute[2] as string),
-    }, url)
-    return true
-  }
-
-
-  // 单张票据的 GET/DELETE 必须排在 chunks/complete 之后：前两条已经 return，
-  // 但如果正则写成 `[^/]+$` 且顺序相反，`…/uploads/x/complete` 会被吞成 uploadId。
-  const uploadRoute = pathname.match(/^\/api\/v1\/chat\/sessions\/([^/]+)\/attachments\/uploads\/([^/]+)$/)
-
-  if (uploadRoute !== null && (method === 'GET' || method === 'DELETE')) {
-    options.auth.requireScope(principal, method === 'GET' ? 'chat.read' : 'chat.write')
-    await bff.dispatch(req, res, principal, {
-      kind: 'upload',
-      sessionId: decodePathSegment(uploadRoute[1] as string),
-      uploadId: decodePathSegment(uploadRoute[2] as string),
-    }, url)
-    return true
-  }
-  return false
-}
+// 3.0.x REST 退役：uploadsApi 的 6 条 attachments/uploads 分块路由已删除，
+// 上传统一走 /ws/mobile 的 file-upload-open/chunk/finish/status/cancel 帧。
+// roots / trash / image-handoff / attachments/{id} 等永久例外分支保留。
 
 
 // manageRoots：/manage/roots（原 router.ts dispatch 块，issue #3 纯搬移）

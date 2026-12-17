@@ -1,4 +1,4 @@
-import {mkdir, mkdtemp, writeFile} from 'node:fs/promises'
+import {mkdtemp, writeFile} from 'node:fs/promises'
 import { TestCleanup } from './test-cleanup.ts'
 import os from 'node:os'
 import path from 'node:path'
@@ -13,22 +13,18 @@ import { RemoteApiServer } from '../src/host/server.ts'
 import { DshSettingsAdapter } from '../src/host/settings-adapter.ts'
 
 /**
- * `GET /api/v1/settings/plugins` 的 HTTP 层契约测试。
+ * 仍存活的 HTTP 端点契约：`/api/v1/roots/resolve`（roots 例外）与
+ * `/manage/config/text`（管理面永久保留）。
  *
- * 为什么要有这一层：`plugin-inventory.spec.ts` 覆盖的是纯逻辑（读文件、算状态），
- * 而这里要证明的是**这个端点在真实的 HTTP 栈里真的通**，且**确实受 scope 保护** ——
- * 只测逻辑函数无法证明路由挂对了、鉴权没漏。
+ * `GET /api/v1/settings/plugins` 已在 3.0.0 REST 退役中删除（改走 kernel-call 帧），
+ * 原 4 条该端点的 HTTP 用例随之移除；插件清单的纯逻辑仍由 `plugin-inventory.spec.ts`
+ * 覆盖，HTTP 级鉴权由 `security*.spec.ts` 覆盖。
  */
 
 const cleanup = new TestCleanup()
-const originalEnv = { DSH_HOME: process.env.DSH_HOME, DSH_PROFILE: process.env.DSH_PROFILE }
 
 afterEach(async () => {
   await cleanup.dispose()
-  if (originalEnv.DSH_HOME === undefined) delete process.env.DSH_HOME
-  else process.env.DSH_HOME = originalEnv.DSH_HOME
-  if (originalEnv.DSH_PROFILE === undefined) delete process.env.DSH_PROFILE
-  else process.env.DSH_PROFILE = originalEnv.DSH_PROFILE
 })
 
 async function startServer(): Promise<{ baseUrl: string; database: WorkspaceDatabase; close: () => Promise<void> }> {
@@ -57,122 +53,6 @@ async function startServer(): Promise<{ baseUrl: string; database: WorkspaceData
     close: () => remote.stop(),
   }
 }
-
-/** 造一个带指定 scope 的设备并返回其令牌。 */
-function deviceToken(database: WorkspaceDatabase, scopes: Array<'settings.read'>): string {
-  const pairing = database.createPairing([], scopes)
-  return database.exchangePairing(pairing.code, 'Plugin inventory test').token
-}
-
-/** 准备一个可读的临时 profile，并把它指向 DSH_HOME / DSH_PROFILE。 */
-async function installFakeProfile(): Promise<{ dshHome: string }> {
-  const dshHome = await mkdtemp(path.join(os.tmpdir(), 'daw-plugins-home-'))
-  cleanup.dir(dshHome)
-  const profilePath = path.join(dshHome, 'profiles', 'web')
-  await mkdir(path.join(profilePath, 'node_modules', 'dsh-ffmpeg'), { recursive: true })
-  await writeFile(
-    path.join(profilePath, 'node_modules', 'dsh-ffmpeg', 'package.json'),
-    JSON.stringify({ name: 'dsh-ffmpeg', version: '0.4.7' }),
-  )
-  await writeFile(
-    path.join(profilePath, 'package.json'),
-    JSON.stringify({
-      name: 'dsh-profile-web',
-      private: true,
-      dependencies: { 'dsh-ffmpeg': '^0.4.5' },
-      dsh: { profile: { bundles: ['dsh-ffmpeg'] } },
-    }),
-  )
-  process.env.DSH_HOME = dshHome
-  process.env.DSH_PROFILE = 'web'
-  return { dshHome }
-}
-
-describe('GET /api/v1/settings/plugins', () => {
-  it('returns the plugin inventory for a device holding settings.read', async () => {
-    const { dshHome } = await installFakeProfile()
-    const server = await startServer()
-    try {
-      const token = deviceToken(server.database, ['settings.read'])
-      const response = await fetch(`${server.baseUrl}/api/v1/settings/plugins`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-
-      expect(response.status).toBe(200)
-      const body = await response.json() as {
-        profile: string
-        profilePath: string
-        available: boolean
-        loadedCount: number
-        items: Array<Record<string, unknown>>
-      }
-      expect(body.profile).toBe('web')
-      expect(body.profilePath).toBe(path.join(dshHome, 'profiles', 'web'))
-      expect(body.available).toBe(true)
-      expect(body.loadedCount).toBe(1)
-      expect(body.items[0]).toMatchObject({
-        name: 'dsh-ffmpeg',
-        declared: '^0.4.5',
-        installed: '0.4.7',
-        loaded: true,
-        state: 'loaded',
-      })
-    } finally {
-      await server.close()
-    }
-  })
-
-  it('rejects a device without settings.read', async () => {
-    await installFakeProfile()
-    const server = await startServer()
-    try {
-      // 一个只有 files.read 的设备不该看到插件清单。
-      const pairing = server.database.createPairing([], ['files.read'])
-      const token = server.database.exchangePairing(pairing.code, 'No settings').token
-      const response = await fetch(`${server.baseUrl}/api/v1/settings/plugins`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-
-      expect(response.status).toBe(403)
-      await expect(response.json()).resolves.toMatchObject({ error: { code: expect.stringContaining('SCOPE') } })
-    } finally {
-      await server.close()
-    }
-  })
-
-  it('rejects an unauthenticated request', async () => {
-    await installFakeProfile()
-    const server = await startServer()
-    try {
-      const response = await fetch(`${server.baseUrl}/api/v1/settings/plugins`)
-      expect(response.status).toBe(401)
-    } finally {
-      await server.close()
-    }
-  })
-
-  it('degrades to an explanatory payload when the profile cannot be resolved', async () => {
-    // 不设置 DSH_PROFILE：端点应如实报告「无法判定 profile」，而不是猜一个。
-    delete process.env.DSH_PROFILE
-    delete process.env.DSH_HOME
-    const server = await startServer()
-    try {
-      const token = deviceToken(server.database, ['settings.read'])
-      const response = await fetch(`${server.baseUrl}/api/v1/settings/plugins`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-
-      expect(response.status).toBe(200)
-      await expect(response.json()).resolves.toMatchObject({
-        available: false,
-        reason: expect.stringMatching(/PROFILE_UNKNOWN|MANIFEST_UNREADABLE/),
-        items: [],
-      })
-    } finally {
-      await server.close()
-    }
-  })
-})
 
 describe('GET /api/v1/roots/resolve', () => {
   it('maps an absolute path to rootId plus relative path without leaking the root path', async () => {
@@ -239,18 +119,26 @@ describe('GET /api/v1/roots/resolve', () => {
     }
   })
 
-  it('rejects a device without files.read', async () => {
+  it('resolves an authorized root path for any paired device regardless of its former scopes', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'daw-resolve-api-'))
+    cleanup.dir(root)
+    await writeFile(path.join(root, 'notes.md'), '# notes')
+
     const server = await startServer()
     try {
-      const pairing = server.database.createPairing([], ['settings.read'])
+      const rootRecord = await server.database.addRoot(root, 'workspace')
+      const pairing = server.database.createPairing([rootRecord.id], ['settings.read'])
       const token = server.database.exchangePairing(pairing.code, 'No files').token
 
       const response = await fetch(
-        `${server.baseUrl}/api/v1/roots/resolve?path=${encodeURIComponent('/tmp/x')}`,
+        `${server.baseUrl}/api/v1/roots/resolve?path=${encodeURIComponent(path.join(root, 'notes.md'))}`,
         { headers: { Authorization: `Bearer ${token}` } },
       )
 
-      expect(response.status).toBe(403)
+      // 3.0.0 起取消设备 scope：即便配对时只有 settings.read，也能解析已登记根下的文件。
+      expect(response.status).toBe(200)
+      const body = await response.json() as Record<string, unknown>
+      expect(body).toMatchObject({ rootId: rootRecord.id, path: 'notes.md' })
     } finally {
       await server.close()
     }

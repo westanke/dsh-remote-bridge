@@ -14,14 +14,12 @@ import { RemoteApiServer } from '../src/host/server.ts'
 import { TestCleanup } from './test-cleanup.ts'
 
 /**
- * 设备身份的端到端行为：认证路径探测入库、`devices/self` 回传、改名 API。
+ * 设备改名的管理面 HTTP 合约。
  *
- * 动机（用户 2026-10-23）：鸿蒙手机在设备表里被登记成「Android 设备」，
- * 而且**没有任何 API 能修**。这里钉三件事：
- *
- * 1. 设备第一次带身份连上来时，库里的平台/型号被补上，占位名被换掉；
- * 2. `devices/self` 立刻能看到新名字（不是等下一次请求）；
- * 3. `PATCH /manage/devices/{id}` 能只改名，且改完的名字不再被自动覆盖。
+ * 3.0.0 REST 退役后 `GET /api/v1/devices/self` 已删除（改走 `hello` 帧），
+ * 原来钉「认证路径探测入库 + devices/self 回传」的 4 条用例随之移除。
+ * 这里保留的是永久例外 `/manage/devices/{id}`：`PATCH` 能只改名/改权限，
+ * 且回环判据（转发头 / Host）仍严。
  */
 
 const cleanup = new TestCleanup()
@@ -123,83 +121,6 @@ function call(
 }
 
 describe('device identity over HTTP', () => {
-  it('records identity from the structured header on the first authenticated request', async () => {
-    const harness = await startHarness()
-    try {
-      const response = await call(harness, 'GET', '/api/v1/devices/self', {
-        token: harness.token,
-        // 客户端报的格式是 `platform/model`。
-        headers: { 'x-dsh-device': 'harmonyos/ICL-AL10' },
-      })
-      expect(response.status).toBe(200)
-      // 「认证路径顺带落库」+「devices/self 立刻能看到新名字」两件事一起验。
-      const body = JSON.parse(response.body) as Record<string, unknown>
-      expect(body.platform).toBe('harmonyos')
-      expect(body.model).toBe('ICL-AL10')
-      expect(body.name).toBe('HarmonyOS · ICL-AL10')
-
-      const device = harness.database.getActiveDevice(harness.deviceId)
-      expect(device?.name).toBe('HarmonyOS · ICL-AL10')
-      expect(device?.nameSource).toBe('detected')
-    } finally {
-      await harness.close()
-    }
-  })
-
-  it('falls back to the User-Agent when the header is absent', async () => {
-    const harness = await startHarness()
-    try {
-      const response = await call(harness, 'GET', '/api/v1/devices/self', {
-        token: harness.token,
-        // 鸿蒙的 UA 同时含 Linux 与 Android —— 认错就是用户报的那个 bug。
-        headers: { 'user-agent': 'Mozilla/5.0 (Phone; OpenHarmony 5.0) AppleWebKit/537.36 ArkWeb/4.1' },
-      })
-      expect(response.status).toBe(200)
-      expect((JSON.parse(response.body) as Record<string, unknown>).platform).toBe('harmonyos')
-    } finally {
-      await harness.close()
-    }
-  })
-
-  it('leaves the placeholder name alone when nothing identifies the device', async () => {
-    const harness = await startHarness()
-    try {
-      const response = await call(harness, 'GET', '/api/v1/devices/self', {
-        token: harness.token,
-        // OkHttp 的默认 UA：认不出平台。此时**不猜**，名字保持占位。
-        headers: { 'user-agent': 'okhttp/4.12.0' },
-      })
-      expect(response.status).toBe(200)
-      const body = JSON.parse(response.body) as Record<string, unknown>
-      expect(body.name).toBe('Mobile device')
-      expect(body.platform).toBeUndefined()
-      expect(harness.database.getActiveDevice(harness.deviceId)?.name).toBe('Mobile device')
-    } finally {
-      await harness.close()
-    }
-  })
-
-  it('exposes platform, model and nameSource on devices/self', async () => {
-    const harness = await startHarness()
-    try {
-      // 直接写库模拟「上一次请求已经探测过」。
-      harness.database.recordDeviceIdentity(harness.deviceId, {
-        platform: 'harmonyos',
-        model: 'ICL-AL10',
-        suggestedName: 'HarmonyOS · ICL-AL10',
-      })
-      const response = await call(harness, 'GET', '/api/v1/devices/self', { token: harness.token })
-      expect(response.status).toBe(200)
-      const body = JSON.parse(response.body) as Record<string, unknown>
-      expect(body.platform).toBe('harmonyos')
-      expect(body.model).toBe('ICL-AL10')
-      expect(body.nameSource).toBe('detected')
-      expect(body.name).toBe('HarmonyOS · ICL-AL10')
-    } finally {
-      await harness.close()
-    }
-  })
-
   it('renames a device through the management API', async () => {
     const harness = await startHarness()
     try {

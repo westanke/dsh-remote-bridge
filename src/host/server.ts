@@ -6,6 +6,7 @@ import type { Duplex } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { WebSocket, WebSocketServer } from 'ws'
 import type { DevicePrincipal, DeviceScope, Principal, WorkspaceEvent } from '../shared/contracts.ts'
+import { DEVICE_SCOPES } from '../shared/contracts.ts'
 import { allowAllPathsFor } from './all-paths.ts'
 import type { AuthService } from './auth.ts'
 import { connectionReadyData, type CapabilityFlags } from './capabilities.ts'
@@ -1048,7 +1049,8 @@ export class RemoteApiServer implements RemoteControl {
       kind: 'device',
       id: device.id,
       name: device.name,
-      scopes: new Set(device.scopes),
+      // 3.0.0 取消设备权限体系：配对即全权限。
+      scopes: new Set(DEVICE_SCOPES),
       rootIds: new Set(device.rootIds),
       allowAllPaths: device.allowAllPaths === true,
     }

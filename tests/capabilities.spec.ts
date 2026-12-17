@@ -14,7 +14,8 @@ const asyncapi = readFileSync(new URL('../docs/api/asyncapi.yaml', import.meta.u
  * 手写 + 双向断言（能力位少了/多了都红）才能把声明钉在契约上。
  */
 const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
-  'device-pairing-v1': { openapi: ['/pairings/exchange', '/devices/self'] },
+  // 3.0.0 起 /devices/self 已删（改走 hello 帧），配对位钉仍保留的兑换端点 + 帧。
+  'device-pairing-v1': { openapi: ['/pairings/exchange'], asyncapi: ['hello'] },
   'file-browse-v1': { openapi: ['/roots/{rootId}/entries', '/roots/{rootId}/content'] },
   // 两条依据都写：REST 路径是旧客户端的门槛，帧是新能力的实际落点（2026-11-28）。
   'file-write-v1': {
@@ -25,62 +26,43 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
     openapi: ['/trash', '/trash/{trashId}/restore'],
     asyncapi: ['trash-list', 'trash-restore', 'trash-restored'],
   },
-  'session-list-v1': { openapi: ['/chat/sessions'] },
-  'session-rename-v1': { openapi: ['/chat/sessions/{sessionId}'] },
-  'session-fork-v1': { openapi: ['/chat/sessions/{sessionId}/fork'] },
-  'session-archive-v1': { openapi: ['/chat/sessions/{sessionId}/archive'] },
-  // 依据是那个 query 参数本身（路径与 session-list-v1 共用，靠参数名区分能力）。
-  'session-archive-list-v1': { openapi: ['name: archived'] },
+  // 3.0.0 REST 退役：sessions 列表/改名/fork/archive 已删，依据按原
+  // x-dsh-replaced-by 改成对应 AsyncAPI 帧（能力位不改名，见 AGENTS.md §1.1）。
+  'session-list-v1': { asyncapi: ['sessions'] },
+  'session-rename-v1': { asyncapi: ['session-rename'] },
+  'session-fork-v1': { asyncapi: ['fork'] },
+  'session-archive-v1': { asyncapi: ['session-archive'] },
+  // 原依据是 `name=archived` 这个 query 参数（与 list 共用路径）；帧面由 sessions 承载。
+  'session-archive-list-v1': { asyncapi: ['sessions'] },
   // 会话置顶只有帧：请求/应答四个帧名就是依据（AsyncAPI 的 enum + description）。
   'session-pin-v1': { asyncapi: ['session-pin', 'session-unpin', 'session-pinned', 'session-unpinned'] },
-  'history-v1': { openapi: ['/chat/sessions/{sessionId}/messages'] },
-  // 子会话历史是**另一条**路径：普通 history 对子会话 id 永远 404（被 sessions.list 滤掉），
-  // 所以这条能力位不能拿 history-v1 的路径当依据。
-  'subagent-history-v1': {
-    openapi: ['/chat/sessions/{leadSessionId}/subagents/{subagentId}/messages'],
-    asyncapi: ['subagent-history'],
-  },
-  'turn-cancel-v1': { openapi: ['/chat/runs/{id}/cancel'] },
-  'session-config-v1': {
-    openapi: ['/chat/sessions/{sessionId}/model', '/chat/sessions/{sessionId}/agent-preset'],
-  },
-  'commands-v1': { openapi: ['/chat/sessions/{sessionId}/commands'] },
-  'agent-presets-v1': { openapi: ['/chat/agent-presets'] },
-  'workspace-list-v1': { openapi: ['/chat/workspaces'] },
+  // 普通 GET messages 已删（POST 暂缓），依据改成 history 帧。
+  'history-v1': { asyncapi: ['history'] },
+  // 子会话历史的 REST 窄口已删：帧 subagent-history 是唯一依据。
+  'subagent-history-v1': { asyncapi: ['subagent-history'] },
+  'turn-cancel-v1': { asyncapi: ['session-cancel'] },
+  'session-config-v1': { asyncapi: ['models', 'select-model', 'select-agent-preset'] },
+  'commands-v1': { asyncapi: ['commands', 'command-execute'] },
+  'agent-presets-v1': { asyncapi: ['agent-presets'] },
+  'workspace-list-v1': { asyncapi: ['workspaces'] },
   'workspace-manage-v1': {
-    openapi: ['/chat/workspaces/{workspaceId}'],
     asyncapi: ['workspace-update', 'workspace-updated', 'workspace-delete', 'workspace-deleted'],
   },
-  'provider-settings-v1': {
-    openapi: [
-      '/settings/providers',
-      // PATCH/DELETE 单个供应商 —— 能力位说的是「这个能力面在不在」，而
-      // `/settings/providers`（列表）在、单条写不在的中间态并不存在；三条路径同进同出，
-      // 所以合成一条位，但依据要列全，否则「为什么这个位能代表 PATCH」无从查证。
-      '/settings/providers/{providerId}',
-      '/settings/providers/{providerId}/discover',
-    ],
-  },
-  'model-catalog-v1': { openapi: ['/settings/models'] },
-  'plugin-inventory-v1': { openapi: ['/settings/plugins'] },
-  'plugin-toggle-v1': { openapi: ['/settings/plugins'] },
-  // 依据是这两条路径本身；`/settings/namespaces/{ns}` 与 `/settings/namespaces` 是两个独立
-  // 能力动作（读全表 / 按 ns 写），但同属一个能力面，故合成一条位。
+  // settings 的 providers/plugins/models 与 namespaces 的按 ns 写在 3.0.0 全删，
+  // 原 x-dsh-replaced-by 都指向 kernel-call 帧。
+  'provider-settings-v1': { asyncapi: ['kernel-call'] },
+  'model-catalog-v1': { asyncapi: ['kernel-call'] },
+  'plugin-inventory-v1': { asyncapi: ['kernel-call'] },
+  'plugin-toggle-v1': { asyncapi: ['kernel-call'] },
+  // `GET /settings/namespaces` 暂缓删除仍在；`PATCH …/{ns}` 已删，补其替代帧。
   'settings-namespaces-v1': {
-    openapi: ['/settings/namespaces', '/settings/namespaces/{ns}'],
+    openapi: ['/settings/namespaces'],
+    asyncapi: ['kernel-call'],
   },
-  'approvals-v1': {
-    openapi: [
-      '/chat/sessions/{sessionId}/approvals',
-      '/chat/sessions/{sessionId}/approvals/{approvalId}/decision',
-    ],
-  },
-  'questions-v1': {
-    openapi: [
-      '/chat/sessions/{sessionId}/questions',
-      '/chat/sessions/{sessionId}/questions/{callId}/answer',
-    ],
-  },
+  // 审批/提问的 REST 列表与决策端点已删，但能力位仍要在（客户端按位出卡片），
+  // 依据改成承载它们的 HITL 帧（原 x-dsh-replaced-by）。
+  'approvals-v1': { asyncapi: ['approval-requested', 'approval-resolved', 'approval-response'] },
+  'questions-v1': { asyncapi: ['question-requested', 'question-resolved', 'questions', 'question-answer'] },
   'turn-failure-v1': { asyncapi: ['chat.turn.failed'] },
   'session-snapshot-v1': { asyncapi: ['chat.session.snapshot'] },
   // /ws/mobile 会话投影读取（tasks/goal/session-stats/context-usage）：与 history 同源
@@ -107,18 +89,18 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   // （客户端与应答两侧都在 MobileClientFrame / MobileServerFrame 的 enum 里）。
   'history-questions-v1': { asyncapi: ['history-questions'] },
   'interaction-replay-v1': {},
-  // 后台任务：三条能力位分别指向自己的端点（list / output / kill 形态不同，
-  // 合并成一条会让「只有 kill 可用」的中间态被误判成完整可用）。
-  'job-list-v1': { openapi: ['/chat/sessions/{sessionId}/jobs'] },
-  'job-output-v1': { openapi: ['/chat/sessions/{sessionId}/jobs/{jobId}/output'] },
-  'job-kill-v1': { openapi: ['/chat/sessions/{sessionId}/jobs/{jobId}/kill'] },
-  // App 侧 REST 对等面（docs/project/BFF-REST-CONTRACT.md）：依据是各自端点路径。
-  // 三条位的取舍见 capabilities.ts 的 CAPABILITY_REQUIREMENTS 注释（语音只在网关缺失时剔除）。
+  // jobs 三条 REST 路由已删，依据改成对应的 job-* 帧（能力位不改名）。
+  'job-list-v1': { asyncapi: ['job-list'] },
+  'job-output-v1': { asyncapi: ['job-output'] },
+  'job-kill-v1': { asyncapi: ['job-kill'] },
+  // App 侧三项 REST BFF 对等面在 3.0.0 全部删除，依据按 x-dsh-replaced-by
+  // 改成迁移落点的文件/调度/语音帧。三条位的取舍仍见 capabilities.ts 的
+  // CAPABILITY_REQUIREMENTS 注释（语音只在网关缺失时剔除）。
   'attachment-chunked-upload-v1': {
-    openapi: ['/chat/sessions/{sessionId}/attachments/uploads', '/chat/sessions/{sessionId}/attachments/uploads/{uploadId}/complete'],
+    asyncapi: ['file-upload-open', 'file-upload-status', 'file-upload-chunk', 'file-upload-finish'],
   },
-  'chat-schedules-v1': { openapi: ['/chat/schedules', '/chat/schedules/{id}'] },
-  'speech-transcription-v1': { openapi: ['/chat/speech/transcriptions', '/chat/speech/catalog'] },
+  'chat-schedules-v1': { asyncapi: ['schedule-list', 'schedule-create', 'schedule-edit', 'schedule-delete'] },
+  'speech-transcription-v1': { asyncapi: ['speech-catalog', 'speech-transcribe'] },
   // 内核端点目录 / 通用调用面（issue #26 阶段 2）。两条都是**运行时探测面**：
   // 依据是「这台进程读不读得到内核的 Typert 登记表」，不新增 REST 路径，
   // 阶段 5 的 WS 帧落地前也没有事件字面量可指。与 mobile-tasks-v1 同类，故用空依据。
@@ -282,20 +264,21 @@ describe('bridge capability declaration', () => {
   })
 
   /**
-   * App 侧三项 REST BFF 的位（2026-10-28）。Lead 定的名字**不许加别名**：
+   * App 侧三项 BFF 的位（2026-10-28）。Lead 定的名字**不许加别名**：
    * `dsh-companion` 已按这三个字符串分支，改名等于让入口静默消失。
-   * 依据用 `operationId` 再钉一道 —— 路径名可能撞车，operation 不会。
+   * 3.0.0 REST 退役后，原 openapi operationId 已删，依据改钉迁移到的帧名。
    */
-  it('declares the three REST BFF capabilities with their contract operations', () => {
+  it('declares the three migrated BFF capabilities with their contract frames', () => {
     expect(BRIDGE_CAPABILITIES).toContain('attachment-chunked-upload-v1')
     expect(BRIDGE_CAPABILITIES).toContain('chat-schedules-v1')
     expect(BRIDGE_CAPABILITIES).toContain('speech-transcription-v1')
-    expect(openapi).toContain('operationId: openChunkedAttachmentUpload')
-    expect(openapi).toContain('operationId: completeChunkedAttachmentUpload')
-    expect(openapi).toContain('operationId: listSchedules')
-    expect(openapi).toContain('operationId: createSchedule')
-    expect(openapi).toContain('operationId: createSpeechTranscription')
-    expect(openapi).toContain('operationId: getSpeechCatalog')
+    for (const frame of [
+      'file-upload-open', 'file-upload-chunk', 'file-upload-finish',
+      'schedule-list', 'schedule-create',
+      'speech-catalog', 'speech-transcribe',
+    ]) {
+      expect(asyncapi, `${frame} 不在 asyncapi.yaml 里`).toContain(frame)
+    }
   })
 
   /**

@@ -7,36 +7,8 @@ import { MODULES as DEVICE_TOOL_MODULES } from '../device-tool-validation.ts'
 import { tailscaleAddresses, tailscaleUrls } from '../tailscale-addresses.ts'
 import { WS_PATH } from '../ws-protocol.ts'
 
-// deviceSelf：/api/v1/devices/self（原 router.ts dispatch 块，issue #3 纯搬移）
-export async function deviceSelf(ctx: ApiRouteCtx): Promise<boolean> {
-  const { method, pathname, principal, req, res, url, requestId, options, bff } = ctx
-
-  if (method === 'GET' && pathname === '/api/v1/devices/self') {
-    if (principal.kind === 'admin') {
-      sendJson(res, 200, { id: principal.id, name: 'Local administrator', scopes: [...principal.scopes], rootIds: 'all' })
-    } else {
-      // platform / model 从库里读：`principal` 是认证那一刻的快照，而身份是在
-      // 认证路径上**顺带**探测入库的（见 `auth.ts` 的 `recordIdentity`），
-      // 这里补一次读才能让客户端第一次请求就看到自己的平台与型号。
-      // `getActiveDevice` 不刷新 last_seen_at —— 那是 `authenticate` 的事，
-      // 在这里重复刷会把「最后使用时间」的含义变成「最后一次问自己是谁」。
-      const stored = options.database.getActiveDevice(principal.id)
-      sendJson(res, 200, {
-        id: principal.id,
-        name: principal.name,
-        scopes: [...principal.scopes],
-        rootIds: [...principal.rootIds],
-        ...(stored?.platform === undefined ? {} : { platform: stored.platform }),
-        ...(stored?.model === undefined ? {} : { model: stored.model }),
-        ...(stored?.nameSource === undefined ? {} : { nameSource: stored.nameSource }),
-        // 这台设备是否被「授权全部路径」（逐设备授权位，见 all-paths.ts）。
-        allowAllPaths: stored?.allowAllPaths === true,
-      })
-    }
-    return true
-  }
-  return false
-}
+// 3.0.x REST 退役：deviceSelf（GET /api/v1/devices/self）已删除，设备自省改走 hello 帧。
+// /manage 设备/配对/访问面管理分支保留。
 
 
 // manageStatus：/manage/status（原 router.ts dispatch 块，issue #3 纯搬移）
@@ -64,7 +36,7 @@ export async function manageStatus(ctx: RouteCtx): Promise<boolean> {
 }
 
 
-// manageDevicesAndAccess：/manage/devices, /manage/devices/prune, /manage/pairings, /manage/config/text, /manage/remote/enable, /manage/remote/disable, /manage/remote/listener, /manage/audit（原 router.ts dispatch 块，issue #3 纯搬移）
+// manageDevicesAndAccess：/manage/devices, /manage/devices/prune, /manage/pairings, /manage/config/text, /manage/remote/enable, /manage/remote/disable, /manage/remote/listener（原 router.ts dispatch 块，issue #3 纯搬移）
 export async function manageDevicesAndAccess(ctx: RouteCtx): Promise<boolean> {
   const { method, pathname, req, res, url, requestId, options } = ctx
   if (method === 'GET' && pathname === '/manage/devices') {
@@ -266,10 +238,6 @@ export async function manageDevicesAndAccess(ctx: RouteCtx): Promise<boolean> {
     return true
   }
 
-  if (method === 'GET' && pathname === '/manage/audit') {
-    sendJson(res, 200, { items: options.database.listAudit(optionalInteger(url.searchParams.get('limit')) ?? 200) })
-    return true
-  }
   return false
 }
 

@@ -8,12 +8,23 @@
  */
 import { resolve as resolvePath } from 'node:path'
 import type { Principal } from '../shared/contracts.ts'
-import { allowAllPathsFor, rootsForPrincipal } from './all-paths.ts'
+import { rootsForPrincipal } from './all-paths.ts'
 import type { WorkspaceDatabase } from './database.ts'
 import type { DshChatAdapter } from './chat-adapter.ts'
 import { ApiError } from './errors.ts'
 import { matchAuthorizedRootResolved } from './root-resolver.ts'
 import type { ClientFrame, SessionWaitFrame, SendFrame } from './ws-protocol.ts'
+
+/**
+ * session-create 不带 rootId 时的缺省根（3.0 取消设备授权目录后取首个已登记根）。
+ *
+ * `database` 在真机上恒存在；可选只为测试替身。缺 database 时退回 principal.rootIds 的
+ * 首项（旧行为），admin 主体的 `rootIds === 'all'` 没有具体根，回退空串。
+ */
+function defaultRootId(database: WorkspaceDatabase | undefined, principal: Principal): string {
+  if (database !== undefined) return rootsForPrincipal(database, principal)[0]?.id ?? ''
+  return principal.rootIds === 'all' ? '' : [...principal.rootIds][0] ?? ''
+}
 
 /** 会话生命周期处理器。 */
 export class SessionHandler {
@@ -68,7 +79,8 @@ export class SessionHandler {
     // session-create 提前创建空会话，不立即发消息。
     // 两种寻址方式，语义与 REST 一致：
     // - 带 `workspaceId`：走 `createSessionInWorkspace`（客户端只认工作区，不知道根的相对路径）；
-    // - 否则带 `rootId`+`cwd`：走 `createSession`，rootId 为空时取首个授权根目录。
+    // - 否则带 `rootId`+`cwd`：走 `createSession`，rootId 为空时取首个已登记根（3.0 取消
+    //   设备授权目录后，所有配对设备等价，缺省根 = 列表里的第一个，仍是确定行为）。
     // 让客户端自己从工作区绝对路径反推「哪个根 + 相对路径」是不行的：Android 与宿主对
     // 符号链接/大小写/短名的规范化口径不同，一旦对不上就是静默「建到了别处」。
     try {
@@ -77,7 +89,7 @@ export class SessionHandler {
           ...(agentPreset === undefined ? {} : { agentPreset }),
           ...(reuseBlank === undefined ? {} : { reuseBlank }),
         })
-        : await this.chat.createSession(principal, rootId ?? (allowAllPathsFor(principal) ? '' : principal.rootIds === 'all' ? '' : [...principal.rootIds][0] ?? ''), cwd ?? '', {
+        : await this.chat.createSession(principal, rootId ?? defaultRootId(this.database, principal), cwd ?? '', {
           ...(agentPreset === undefined ? {} : { agentPreset }),
           ...(reuseBlank === undefined ? {} : { reuseBlank }),
         })

@@ -182,7 +182,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 
 | 主题 | spec |
 | --- | --- |
-| 路由与 HTTP 合约 | `http-api`、`approval-api`、`attachment-api`、`command-api`、`job-api`、`plugin-inventory-api`、`security` |
+| 路由与 HTTP 合约 | `http-api`、`attachment-api`、`job-api`、`plugin-inventory-api`、`security`（3.0 已删 approval-api / command-api / bff-rest / subagent-history-api / device-identity-http 等 REST 合约测试） |
 | 鉴权与设备 | `database-auth`、`device-revocation`、`pairing-continuity`、`scope-picker`、`websocket-security`、`remote-command`（面板「发码」命令：经 `candidateUrlsFor` 算地址、审计 `via`；网卡用假数据，见 `PITFALLS.md` §测试依赖真实网卡地址） |
 | 内核适配 | `dsh-0.2-bridge`、`chat-adapter`、`settings-adapter`、`history-projections`、`capabilities`、`patch-discipline` |
 | 文件与路径 | `file-service`、`path-policy`、`root-resolver`、`builtin-root`、`builtin-root-real`、`builtin-coexist` |

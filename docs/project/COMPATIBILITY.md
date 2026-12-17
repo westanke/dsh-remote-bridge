@@ -46,13 +46,15 @@ dsh-Chat 的协议基线为 bridge ≥ 2.10.0（协议 v3，子协议 `dsh-mobil
 
 | 项 | 现状 | 最早移除 |
 | --- | --- | --- |
-| REST 已弃用端点（**49 个 operation**：工作区发现、会话增删改/分叉/归档/等待、消息、审批、提问、命令、模型、Agent Preset、取消、**后台任务、分块上传、定时任务、语音、设置面、`GET /devices/self`**） | `openapi.yaml` 已标 `deprecated: true` + `x-dsh-replaced-by` + `x-dsh-removal-not-before`，替代帧见 API.md 表 1。2026-12-11 清理（issue IL233D）：上传族、`/chat/schedules`、`/chat/speech/*`、后台任务、`/settings/*`、`GET /devices/self` 确认无 `dsh-Chat` 消费方后一并登记（设置面替代帧为 `kernel-call`，`/devices/self` 替代帧为 `hello`） | **3.0.0** |
+| REST 已弃用端点 **47 个** + 有帧替代的活跃端点 **5 个**（工作区写、子会话历史、会话模型别名） | 3.0.x 已从 `openapi.yaml`、路由 handler 与文档中一并删除，旧路径返回 404；替代帧逐条见 [API.md](API.md) §1。迁移窗口已随 3.0.0 结束 | **已移除（3.0.x）** |
+| REST 暂缓删除 **2 个**：`POST /chat/sessions/{sessionId}/messages`（大消息）、`GET /settings/namespaces` | 仍保留 `deprecated: true`，客户端主路径仍依赖，待 `dsh-Chat` 补齐对应帧后再删 | 待定（补帧后移除） |
 | `/api/v1/events`（广播 WS，非 SSE） | 只作 `/ws/mobile` 断线兜底 | 不早于 3.0.0，与 REST 同步评估 |
-| 例外（`/manage/*`、图片与裸路由、roots/trash、附件字节、子会话历史、工作区登记写、`healthz`/`debug` 探针、配对交换） | 没有帧等价物，保留（设置面已于 2026-12-11 迁入上表弃用，替代帧 `kernel-call`） | 不计划移除 |
+| 例外（`/manage/*`、图片与裸路由、roots 全套、trash、附件字节、`healthz`/`debug` 探针、配对交换与 auto-pair） | 没有帧等价物，或 HTTP 语义本身就是需求，保留；设置面/子会话历史/工作区写已随本次删除出表 | 不计划移除 |
 
 **已发布客户端的现状**：`dsh-Chat` 已接 `dshrb-v1`，是当前唯一在更新的客户端；历史 `dsh-companion`
-（已停止更新）v2.2.x 曾以帧为主、REST 仅回落。移除任一已弃用端点前只需确认 `dsh-Chat` 不再调用；
-历史 `dsh-companion` 安装不再作为阻塞（`AGENTS.md` §3.5）。
+（已停止更新）v2.2.x 曾以帧为主、REST 仅回落。本次删除前已确认 `dsh-Chat` 不再调用被删端点
+（历史 `dsh-companion` 安装不作为阻塞，见 `AGENTS.md` §3.5）；因客户端主路径依赖而暂缓的两条
+见上表第二行。
 
 当前 npm 上的旧版 DSH 包存在未发布的内部依赖，独立插件开发仓库设置 `auto-install-peers=false`；插件不在运行时导入这些包，而由已启动的 DSH Host 通过 Cordis service 注入 `apiProxy` 和 `webServer`。
 

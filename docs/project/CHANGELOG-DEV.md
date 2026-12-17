@@ -1,6 +1,23 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 2026-12-17 · REST 大规模退役：删除 52 个 operation（未发布）
+
+- 用户口径：不考虑向前兼容，已标 `deprecated: true` 的端点不再等完整弃用流程，直接删除。
+- 从 `docs/api/openapi.yaml` 删除 **47 个**已弃用 operation，以及用户追加确认有帧替代的 **5 个**活跃端点
+  （`POST`/`PATCH`/`DELETE /chat/workspaces`、`GET /chat/sessions/{lead}/subagents/{subagentId}/messages`、
+  `GET /chat/sessions/{sessionId}/model` 别名），共 52 个。剩余 18 个 operation：永久例外（healthz /
+  debug / 配对与 auto-pair / roots 全套 / trash / image-handoff / attachments 字节 / `/manage/*`）
+  加暂缓删除的 2 条。
+- **暂缓删除**：`POST /chat/sessions/{sessionId}/messages`（大消息，客户端主路径依赖）、
+  `GET /settings/namespaces`（设置表单读面）；两者保留 `deprecated: true`，待 `dsh-Chat` 补帧后再删。
+- 同步删除路由实现：`routes/chat.ts`（仅留发消息分支）、`routes/settings.ts`（仅留 namespaces GET）、
+  `routes/registry.ts`、`routes/devices.ts`（deviceSelf）、`routes/plugins.ts`、`routes/files.ts`
+  （分块上传）、`routes/shared.ts` 的 jobs 正则（保留恒 `null` 的 stub 供既有调用方编译），
+  `router.ts` 与 `scripts/docs-contract.ts` 的相应登记项。
+- 文档同步：`API.md` 协议面状态表、`COMPATIBILITY.md` 迁移矩阵、`INTERFACES.md` §2/§3 路由清单。
+- 验证：`pnpm typecheck` + `pnpm docs:check` 全绿。REST 面移除导致的测试失效由 lead 统一处理。
+
 ## 2026-12-17 · 三条契约按新名重做（不做向前兼容，未发布）
 
 - 用户 2026-12-17 定：插件改名多个版本后仍留旧名，3.x 起**不再保留**。

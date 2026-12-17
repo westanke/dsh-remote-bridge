@@ -294,15 +294,16 @@ describe('background-jobs WS frames', () => {
     socket.close()
   })
 
-  it('enforces chat.write for job-kill while allowing chat.read for job-list', async () => {
+  it('allows job-kill for a device paired with only chat.read', async () => {
     const controller = createController()
     const harness = await startHarness(controller)
     const { socket, frames } = await connect(harness, ['chat.read'])
 
+    // 3.0.0 起设备 scope 恒为全量，不再按 chat.write 拒绝。
     send(socket, { type: 'job-kill', sessionId: 'sess-1', jobId: 'job-1' })
-    const frame = await waitFor(frames, item => item.kind === 'error', 'FORBIDDEN_SCOPE')
-    expect(frame.data).toMatchObject({ code: 'FORBIDDEN_SCOPE', requestType: 'job-kill' })
-    expect(controller.killCalls).toEqual([])
+    const frame = await waitFor(frames, item => item.kind === 'job-kill', 'job-kill')
+    expect(frame.data).toMatchObject({ jobId: 'job-1', killed: true })
+    expect(controller.killCalls).toEqual([{ sessionId: 'sess-1', jobId: 'job-1' }])
     socket.close()
   })
 
