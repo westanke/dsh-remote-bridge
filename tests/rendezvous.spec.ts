@@ -761,4 +761,84 @@ describe('会合服务', () => {
     await expect(service.publish()).rejects.toMatchObject({ code: 'NO_ADDRESS' })
     expect(service.status().lastError).toContain('没有可达地址')
   })
+
+  it('并发发布带进来的 pairing 不丢：补发载荷里有配对码', async () => {
+    const addresses = ['https://a.trycloudflare.com']
+    let gate: Promise<void> | null = null
+    const sealedWrites: string[] = []
+    const client = fakeClient() as unknown as Record<string, unknown>
+    client.writeFile = async (_t: unknown, _r: unknown, _path: string, content: string) => {
+      // 只看密文主文件（含 blob）；辅助的 state.json 是明文。
+      if (content.includes('"blob"')) sealedWrites.push(content)
+      // 卡在密文主文件的写入上，确保第二轮 publish 进来时第一轮仍在 inFlight。
+      if (gate !== null && content.includes('"blob"')) await gate
+      return { sha: '' }
+    }
+    const service = new RendezvousService({
+      database: memoryDatabase(),
+      deviceId: 'dev-1',
+      deviceName: '电脑',
+      resolveAddresses: () => addresses,
+      client: client as unknown as GiteeClient,
+    })
+    await service.login('me@example.com', 'pw')
+    const key = service.status().roomKey as string
+
+    // 第一轮发布卡在 writeFile 的 await 上；此时并发带 pairing 的发布进来。
+    let release!: () => void
+    gate = new Promise<void>(resolve => { release = resolve })
+    sealedWrites.length = 0
+    const pairing = { code: '0123456789', expiresAt: '2026-12-17T12:00:00.000Z' }
+    const first = service.publish()
+    const withPairing = service.publish({ pairing })
+    release()
+    gate = null
+    await Promise.all([first, withPairing])
+    await new Promise(resolve => setTimeout(resolve, 50))
+
+    // 补发那一轮的密文载荷必须带上配对码（旧实现只补发无参 publish，pairing 丢失）。
+    const pairings = sealedWrites
+      .map((text) => openFile(key, JSON.parse(text) as never).pairing)
+      .filter((p) => p !== undefined)
+    expect(pairings.length).toBeGreaterThan(0)
+    expect(pairings.at(-1)?.code).toBe('0123456789')
+  })
+
+  it('主文件写成功后辅助文件失败：seq 不回退，下次发布递增让新地址到达', async () => {
+    const sealedWrites: string[] = []
+    let failAux = false
+    const client = fakeClient() as unknown as Record<string, unknown>
+    client.writeFile = async (_t: unknown, _r: unknown, path: string, content: string) => {
+      if (content.includes('"blob"')) sealedWrites.push(content)
+      // 主文件（rendezvous.json）永远成功；私有仓库的辅助明文文件在窗口内失败。
+      if (failAux && !content.includes('"blob"')) throw new Error('429 rate limited')
+      return { sha: '' }
+    }
+    const database = memoryDatabase()
+    const service = new RendezvousService({
+      database,
+      deviceId: 'dev-1',
+      deviceName: '电脑',
+      resolveAddresses: () => ['https://a.trycloudflare.com'],
+      client: client as unknown as GiteeClient,
+    })
+    await service.login('me@example.com', 'pw') // 自动发布 seq 1
+    const key = service.status().roomKey as string
+
+    // 第二轮：主文件写成功（seq 2 已落库），辅助 state.json 失败 → publish 抛错。
+    failAux = true
+    await expect(service.publish()).rejects.toThrow('429 rate limited')
+    // 关键：尽管抛错，库里 seq 已经推进到 2。
+    const seqAfterFail = JSON.parse(database.getSetting('rendezvous.config') ?? '{}') as { seq?: number }
+    expect(seqAfterFail.seq).toBe(2)
+
+    // 第三轮：辅助恢复，seq 必须是 3（不是重试 2）—— App 见过 seq 2 的主文件，
+    // 若重发 seq 2 会被当重放丢弃，期间的配对码/地址变化永远到不了。
+    failAux = false
+    sealedWrites.length = 0
+    expect(await service.publish()).toBe(3)
+    const last = JSON.parse(sealedWrites.at(-1) as string) as { seq: number }
+    expect(last.seq).toBe(3)
+    expect(openFile(key, last as never).addresses).toEqual(['https://a.trycloudflare.com'])
+  })
 })

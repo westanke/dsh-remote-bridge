@@ -1,6 +1,22 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 2026-12-17 · 会合发布完整性：配对码丢失 + 部分写失败 seq 回退（未发布）
+
+- 两个都是业务完整性审查发现的真实缺陷（config/persistence 维度）：
+  1. **并发发布丢配对码**：`publish(input)` 撞上 `inFlight` 时旧实现只记一个布尔 `publishPending`，
+     补发走无参 `publish()`，把这次带进来的 `input.pairing` 丢了 —— 配对码是调用时传入的一次性载荷
+     （不像地址那样在 `publishOnce` 里重新 resolve），于是永远下不到 App。改 `pendingInput`
+     合并保留最新 pairing，补发带上它。
+  2. **部分写失败 seq 不推进**：私有仓库一次发布写三个文件（密文主文件 → `hosts/<hash>.json`
+     → `state.json`），旧实现三次共用一个 try，辅助文件遇 429/网络抖动在 seq 落盘前 rethrow，
+     库里 seq 停在旧值；下次仍算同一个 seq，而 App 只接受更大的 seq，把后续同 seq 重写全当重放丢弃，
+     期间的配对码/地址变化到不了客户端。改：密文主文件（权威事实来源）写成功后立刻按字段级
+     patch 落盘 `seq`/`lastPublishedAt`/`lastError`，辅助文件失败不再拖累 seq 推进。
+- 回归：`tests/rendezvous.spec.ts` +2 例（并发 pairing 补发、主文件成功后辅助失败 seq 不回退），
+  均做过「回退源码复验失败」——对旧实现分别报 pairing 0 条、seq 期望 2 实得 1，对修复通过。
+- 验证：`pnpm check` 全绿（143 文件 / 1745 用例 / typecheck / docs:check / build）。
+
 ## 2026-12-17 · 会合登录 config 读-改-写竞态（issue IL3IJ0，未发布）
 
 - 现象：私人令牌登录返回 200、`rendezvous.tokens.login` 正确，但面板 `config.login` 一直为空；

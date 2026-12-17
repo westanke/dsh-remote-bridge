@@ -136,7 +136,11 @@ export class RendezvousService {
   private readonly filePath: string
   private started = false
   private inFlight: Promise<number> | null = null
-  private publishPending = false
+  /**
+   * 发布期间又收到的 input（当前只有 pairing）。布尔不够用了：补发必须把
+   * 这次带进来的 pairing 一起写出去，否则配对码永远到不了 App（详见 publish）。
+   */
+  private pendingInput: RendezvousPublishInput | null = null
 
   constructor(options: RendezvousServiceOptions) {
     this.database = options.database
@@ -403,14 +407,22 @@ export class RendezvousService {
     // 发布期间又来了新地址（典型：ensureReachable 先发局域网，隧道 URL 随后才抓到）：
     // 不能简单复用 inFlight，否则这次地址变化永远丢；记一笔，当前这轮结束后补发。
     if (this.inFlight !== null) {
-      this.publishPending = true
+      // 合并保留这次的 input：pairing 是**调用时传入**的载荷（按 rpcId 下发的一次性配对码），
+      // 不像地址那样在 publishOnce 里重新 resolve。旧实现只记一个布尔、补发时用无参
+      // publish()，于是并发带进来的 pairing 被静默丢弃 —— 配对码永远到不了 App。
+      // 后来的非空字段覆盖早先的（最新一次请求为准）。
+      this.pendingInput = {
+        ...(this.pendingInput ?? {}),
+        ...(input.pairing === undefined ? {} : { pairing: input.pairing }),
+      }
       return this.inFlight
     }
     this.inFlight = this.publishOnce(input).finally(() => {
       this.inFlight = null
-      if (this.publishPending) {
-        this.publishPending = false
-        void this.publish().catch(() => {})
+      if (this.pendingInput !== null) {
+        const next = this.pendingInput
+        this.pendingInput = null
+        void this.publish(next).catch(() => {})
       }
     })
     return this.inFlight
@@ -476,6 +488,17 @@ export class RendezvousService {
     const signed = { ...file, sig: signSnapshot(config.privateKey, seq, file.blob) }
     try {
       await client.writeFile(tokens, repo, this.filePath, `${JSON.stringify(signed)}\n`, `rendezvous: seq ${seq}`)
+      // 密文主文件是权威事实来源：App 按「只接受更大的 seq」取数。它一旦写成功，
+      // seq 就必须立刻按字段级落盘 —— 下面 hosts/<hash>.json 与 state.json 是辅助文件，
+      // 私有仓库遇 429/网络抖动时可能抛错。旧实现把三次写共用一个 try，辅助文件失败
+      // 会在 seq 落盘前 rethrow，库里 seq 仍是旧值 N；下次发布又算 N+1，而 App 已经
+      // 见过 seq=N+1 的主文件，把后续同 seq 的重写全当重放丢弃 —— 期间的配对码/地址
+      // 变化永远到不了新客户端（issue：部分写成功后 seq 不推进）。
+      // 字段级 patch 保证不抹写并发写者（登录）刚写好的 login 等字段（IL3IJ0）。
+      config.seq = seq
+      config.lastPublishedAt = this.now()
+      config.lastError = null
+      this.saveConfig(config, ['seq', 'lastPublishedAt', 'lastError'])
       // 私有仓库：同账号客户端无需房间密钥，直接读明文地址（仓库权限即访问控制）。
       // 公开仓库不写这份，避免把局域网/IPv6 地址暴露给所有人。
       if (config.privateRepo) {
@@ -503,13 +526,6 @@ export class RendezvousService {
       this.saveConfig(config, ['lastError'])
       throw error
     }
-    config.seq = seq
-    config.lastPublishedAt = this.now()
-    config.lastError = null
-    // 发布者只写自己负责的字段（issue IL3IJ0）。这里持有的 config 快照跨越了
-    // writeFile 的网络 await，期间登录流程可能刚写好 login；整对象覆盖会把它抹回空，
-    // 也会让 seq 被并发的旧快照回退。字段级合并让两个写者各写各的，互不覆盖。
-    this.saveConfig(config, ['seq', 'lastPublishedAt', 'lastError'])
     return seq
   }
 
