@@ -128,7 +128,7 @@ async function startHarness(
     auth,
     chat: new DshChatAdapter(fakeApi() as never, database),
     events,
-    handle: (req, res) => router.handle(req, res, '/dsh-workspace-api'),
+    handle: (req, res) => router.handle(req, res, '/dsh-remote-bridge-api'),
   })
   router = new ApiRouter({
     database,
@@ -162,7 +162,7 @@ function adminRequest(port: number, pathname: string, options: { method?: string
       host: '127.0.0.1',
       port,
       method: options.method ?? 'GET',
-      path: `/dsh-workspace-api${pathname}`,
+      path: `/dsh-remote-bridge-api${pathname}`,
       headers: {
         host: `127.0.0.1:${port}`,
         origin: `http://127.0.0.1:${port}`,

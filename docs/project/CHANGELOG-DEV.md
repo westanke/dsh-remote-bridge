@@ -1,6 +1,21 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 2026-12-17 · 三条契约按新名重做（不做向前兼容，未发布）
+
+- 用户 2026-12-17 定：插件改名多个版本后仍留旧名，3.x 起**不再保留**。
+  - REST 前缀 `/dsh-workspace-api` → `/dsh-remote-bridge-api`（`src/host/server.ts`）。
+  - 状态目录 `dsh-workspace` → `dsh-remote-bridge`（`cordis.patch.yml` 的 `dshHomePath`）；
+    `src/index.ts` 的 dataDir 兜底 `.dsh-workspace` → `.dsh-remote-bridge`。
+  - 内部键：`src/client/styles.ts` 的 style id / `dataset.plugin`、
+    `src/client/i18n.tsx` 的 locale storage key 同步改为新名。
+- **唯一保留旧名**：内核注入头 `x-dsh-workspace-admin`（DSH WebUI 管理面写入，改它管理面失效，
+  不在插件改名范围）。独立页 `/dsh-workspace` 与浏览器键 `dsh-workspace-device-token`
+  早已随 2.2.0 退役，本次不动。
+- 文档同步：AGENTS.md 三条契约表、README 双站契约表与"预期行为"段、源码内注释。
+- 影响：已配对旧客户端须同步升级（配套改动在 dsh-Chat 仓）；旧状态目录数据不自动迁移，
+  升级前自行备份。验证：`pnpm check` 全绿。
+
 ## 2026-12-17 · 在线降权失效 + 背压丢状态帧（业务完整性审查，未发布）
 
 - **在线降权只更新 principal 快照**（security 维度高危）：设备已连接时桌面端收回

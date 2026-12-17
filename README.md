@@ -50,21 +50,21 @@
 
 ## 关于改名（2.0.4）
 
-插件由 `dsh-workspace` 改名为 `dsh-remote-bridge`。改名理由是：旧名字比内容窄——插件实际承担的是「把 DSH 内核的私有 remote 协议翻译成版本化 REST，供手机端远程访问这台机器」再加一个设置中心，而「workspace」只是其中一页。
+插件由 `dsh-workspace` 改名为 `dsh-remote-bridge`。改名理由是：旧名字比内容窄——插件实际承担的是「把 DSH 内核的私有 remote 协议翻译成版本化 REST，供手机端远程访问这台机器」再加一个设置中心，而「workspace」只是其中一页。**3.x 起不再保留旧名**（详见下表），这是不考虑向前兼容的有意变更。
 
 **改名只动「安装时叫什么、bundle 叫什么」，以下几处对外契约刻意保持不变：**
 
 | 保持不变 | 位置 | 为什么不能改 |
 | --- | --- | --- |
-| REST 前缀 `/dsh-workspace-api` | `src/host/server.ts` | 已发布的 App 把它写死了 |
-| 状态目录（`dataDir`，默认 `dsh-workspace`） | DSH profile 配置 | 换目录等于让用户的授权根配置与回收站全部消失 |
+| REST 前缀 `/dsh-remote-bridge-api` | `src/host/server.ts` | 3.x 起由旧名 `/dsh-workspace-api` 改来，配对客户端须同步升级 |
+| 状态目录（`dataDir`，默认 `dsh-remote-bridge`） | DSH profile 配置 | 3.x 起由旧名 `dsh-workspace` 改来，旧目录数据不自动迁移 |
 
 **已不再列入契约的两项**（2.2.0 随独立页一并退役）：
 
-- **独立页路径 `/dsh-workspace`**：该页面（文件树 + CodeMirror 编辑器）已删除，路径随之下线。注意它与 REST 前缀 `/dsh-workspace-api` 是两回事 —— **前缀还在，是 App 的对外契约；页面没了，不再承诺任何东西**。
+- **独立页路径 `/dsh-workspace`**：该页面（文件树 + CodeMirror 编辑器）已删除，路径随之下线。注意它与 REST 前缀 `/dsh-remote-bridge-api` 是两回事 —— **前缀仍在，是 App 的对外契约；页面没了，不再承诺任何东西**。
 - **浏览器存储键 `dsh-workspace-device-token`**：它只被那个已删的页面读写过，现在全仓库（含 App）已无任何读写方。一个没人读的键不构成契约，所以不列入上表；键名本身也不回收，以免日后排查时多一个迷惑项。
 
-所以安装后看到 REST 地址或状态目录里仍然是 `dsh-workspace`，是**预期行为**，不是改名没改干净。
+3.x 起 REST 前缀与状态目录都按新名 `dsh-remote-bridge` 重做，不再识别旧名 `dsh-workspace`；升级前请备份旧状态目录。唯一保留旧名的是 DSH WebUI 注入的管理头 `x-dsh-workspace-admin`（改它会使管理面失效）。
 
 ## 快速安装
 
@@ -130,7 +130,7 @@ dsh plugin --profile web add ./dsh-remote-bridge-<ver>.tgz
 1. 在会话里对 agent 说话，让它用工具读写文件；
 2. 打开终端自己操作。
 
-手机端不受影响：App 的文件页照旧可用，走的是插件保留的同一套 REST 文件接口（`/dsh-workspace-api` 前缀与 `/roots`、`/roots/{rootId}/content` 等端点一个都没删）。回收站里的删除记录现在只来自手机 App。
+手机端不受影响：App 的文件页照旧可用，走的是插件保留的同一套 REST 文件接口（`/dsh-remote-bridge-api` 前缀与 `/roots`、`/roots/{rootId}/content` 等端点一个都没删）。回收站里的删除记录现在只来自手机 App。
 
 ### 桌面端设置面板
 
@@ -517,7 +517,7 @@ Authorization: Bearer DEVICE_TOKEN
 dsh plugin --profile web remove dsh-remote-bridge
 ```
 
-默认状态保存在当前 `DSH_HOME` 下的 `dsh-workspace` 目录。卸载插件不会自动删除状态目录或回收站，以免误删尚未恢复的数据。
+默认状态保存在当前 `DSH_HOME` 下的 `dsh-remote-bridge` 目录（3.x 起按新名重做，旧 `dsh-workspace` 目录不自动迁移）。卸载插件不会自动删除状态目录或回收站，以免误删尚未恢复的数据。
 
 插件改名（2.0.4）不会改变这个目录名：升级后原有的授权根配置与回收站仍在原处，无需迁移。
 

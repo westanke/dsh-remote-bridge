@@ -1108,19 +1108,20 @@ export function attachEmbeddedRoutes(
   remote: RemoteApiServer,
   extraRoutes: readonly EmbeddedRoute[] = [],
 ): () => void {
-  // Only the API proxy is registered. The `/dsh-workspace` **page** was removed in 2.2.0 — but the
-  // `/dsh-workspace-api` prefix stays: released apps hard-code it, so dropping the page must not
-  // drop the prefix. Removing the web entry point is not removing the server-side capability.
+  // Only the API proxy is registered. The `/dsh-workspace` **page** was removed in 2.2.0. The
+  // `/dsh-remote-bridge-api` prefix is the renamed form of the old `/dsh-workspace-api`: from 3.x
+  // we no longer keep the pre-rename name (breaking change, see CHANGELOG-DEV). Removing the web
+  // entry point is not removing the server-side capability.
   //
   // `extraRoutes` 是 2.2.5 加的第二个座位：只读图片路由（`/plugin/dsh-remote-bridge/raw`）。
-  // 它不能并进 `/dsh-workspace-api` —— 那条前缀上的每个请求都要设备 token 或 loopback admin
+  // 它不能并进 `/dsh-remote-bridge-api` —— 那条前缀上的每个请求都要设备 token 或 loopback admin
   // 头，而浏览器 `<img src>` 一个头都带不了。分开注册，各自守各自的信任模型。
   assertExtraRoutePrefixes(extraRoutes)
   const disposers = [
     webServer.register({
       kind: 'prefix',
-      path: '/dsh-workspace-api',
-      handler: (req, res) => router.handle(req, res, '/dsh-workspace-api'),
+      path: '/dsh-remote-bridge-api',
+      handler: (req, res) => router.handle(req, res, '/dsh-remote-bridge-api'),
     }),
     ...extraRoutes.map(route => webServer.register(route)),
   ]
@@ -1144,7 +1145,7 @@ export function attachEmbeddedRoutes(
  * 所以把「只许 `/plugin/`」写成断言而不是注释：注释管不住下一个人，
  * 断言会在插件**启动时**立刻红，且在 CI 里红在测试而不是用户机器上。
  *
- * `/dsh-workspace-api` 这个**既有**前缀不受影响：它是上面那条固定路由，
+ * `/dsh-remote-bridge-api` 这个**既有**前缀不受影响：它是上面那条固定路由，
  * 不经过 `extraRoutes`。
  */
 function assertExtraRoutePrefixes(extraRoutes: readonly EmbeddedRoute[]): void {

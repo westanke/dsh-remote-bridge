@@ -16,7 +16,7 @@
  * 记录每个服务的**可解析性**，之后任何时候都能回答「0.2.x 上到底有哪些服务可用」。
  * 它不改变任何行为 —— 纯粹是观测。
  *
- * 使用方式：`GET /dsh-workspace-api/api/v1/debug/host-services`
+ * 使用方式：`GET /dsh-remote-bridge-api/api/v1/debug/host-services`
  * （需要设备 token 或 loopback admin，与其它 REST 端点同一套鉴权）。
  */
 

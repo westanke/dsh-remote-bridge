@@ -47,7 +47,7 @@ import { RemoteApiServer } from '../src/host/server.ts'
  *
  * ## 兼容性红线（桌面端的活路）
  *
- * 桌面端面板（`src/client/api.ts`）通过 `/dsh-workspace-api/manage` + `X-Dsh-Workspace-Admin: 1`
+ * 桌面端面板（`src/client/api.ts`）通过 `/dsh-remote-bridge-api/manage` + `X-Dsh-Workspace-Admin: 1`
  * 访问管理面，它跑在只绑 `127.0.0.1` 的 DSH WebUI 里 —— 浏览器发出的 Origin 与 Host
  * **必然都是回环**。本文件专设一条用例钉住「这个组合仍然放行」，切断它就是重大回归。
  *

@@ -35,7 +35,7 @@ function stubFetch(body: unknown, status = 200): ReturnType<typeof vi.fn> {
 }
 
 function api(): WorkspaceApi {
-  return new WorkspaceApi('/dsh-workspace-api/api/v1', '/dsh-workspace-api/manage', undefined, true)
+  return new WorkspaceApi('/dsh-remote-bridge-api/api/v1', '/dsh-remote-bridge-api/manage', undefined, true)
 }
 
 describe('WorkspaceApi plugin methods', () => {
@@ -44,21 +44,21 @@ describe('WorkspaceApi plugin methods', () => {
     await api().pluginInventory()
     const call = (spy as unknown as { calls: { url: string; init?: RequestInit }[] }).calls[0]!
     // 版本检查要打 npm registry，默认绝不能顺手带上 —— 设置页一打开就会白等一次网络。
-    expect(call.url).toBe('/dsh-workspace-api/api/v1/settings/plugins')
+    expect(call.url).toBe('/dsh-remote-bridge-api/api/v1/settings/plugins')
   })
 
   it('adds the update-check query only when asked', async () => {
     const spy = stubFetch({ profile: 'web', available: true, items: [] })
     await api().pluginInventory(true)
     const call = (spy as unknown as { calls: { url: string; init?: RequestInit }[] }).calls[0]!
-    expect(call.url).toBe('/dsh-workspace-api/api/v1/settings/plugins?checkUpdates=1')
+    expect(call.url).toBe('/dsh-remote-bridge-api/api/v1/settings/plugins?checkUpdates=1')
   })
 
   it('PATCHes { name, loaded } so the host can flip exactly one bundle', async () => {
     const spy = stubFetch({ name: 'dsh-ffmpeg', loaded: false, backupName: 'package.json.bak-1', bundleCount: 16, restartRequired: true })
     const result = await api().togglePlugin('dsh-ffmpeg', false)
     const call = (spy as unknown as { calls: { url: string; init?: RequestInit }[] }).calls[0]!
-    expect(call.url).toBe('/dsh-workspace-api/api/v1/settings/plugins')
+    expect(call.url).toBe('/dsh-remote-bridge-api/api/v1/settings/plugins')
     expect(call.init?.method).toBe('PATCH')
     expect(JSON.parse(String(call.init?.body))).toEqual({ name: 'dsh-ffmpeg', loaded: false })
     // 服务端恒回 true：bundles 只在启动时读一次。客户端不该把它抹成 false。

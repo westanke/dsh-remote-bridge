@@ -43,9 +43,9 @@
         commands,
       ]
       config:
-        # 状态目录**不改名**：已装的机器上有既有数据库与回收站，换目录等于让用户
-        # 的授权根配置和回收站全部消失。改名只动「装的时候叫什么、bundle 叫什么」。
-        dataDir: !!js dshHomePath('dsh-workspace')
+        # 状态目录 3.x 起按新名重做（不再保留 dsh-workspace 旧名）。这是有意的不兼容
+        # 变更：已装机器旧目录里的数据库与回收站不会自动迁移，升级前请自行备份。
+        dataDir: !!js dshHomePath('dsh-remote-bridge')
         remoteHost: 0.0.0.0
         port: 3090
         maxUploadBytes: 20971520

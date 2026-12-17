@@ -50,16 +50,18 @@
   WebUI 的移动端适配是 `dsh-web-mobile` 那条线，**与本项目的「手机设置」面板不是一回事**——
   我们的面板是给原生客户端配套的**桌面端设置入口**，不与它竞争。
 
-### 三条不可动的对外契约
+### 三条对外契约（3.x 起按新名重做，不保留旧名）
 
-| 契约 | 位置 | 为什么不能改 |
+| 契约 | 位置 | 口径 |
 |---|---|---|
-| REST 前缀 `/dsh-workspace-api` | `src/host/server.ts:325` | **已发布的 App 把它写死了**（`server.ts:316` 注释明示） |
-| 状态目录 `dsh-workspace` | DSH profile 配置 | 换目录 = 用户的授权根配置与回收站全部消失 |
+| REST 前缀 `/dsh-remote-bridge-api` | `src/host/server.ts` | 3.x 起由旧名 `/dsh-workspace-api` 改来，**不考虑向前兼容**；配对客户端须同步升级 |
+| 状态目录 `dsh-remote-bridge` | `cordis.patch.yml` | 3.x 起由旧名 `dsh-workspace` 改来；旧目录数据不自动迁移，升级前自行备份 |
 | 端口默认 `3090` | `src/host/config-text.ts` | 客户端示例与 DSHA 生态都认它；改要双站文档同步 |
 
-> 改名前已核过：`/dsh-workspace-api` 前缀与 `dsh-workspace` 目录**刻意保留旧名**，
-> 看到它们不是改名没改干净。页面 `/dsh-workspace`（2.2.0 已删）与 REST 前缀是两回事。
+> 用户 2026-12-17 定：插件改名多个版本后仍留旧名，3.x 起**不再保留** `/dsh-workspace-api`
+> 与状态目录 `dsh-workspace` 旧名。唯一保留旧名的是内核注入头 `x-dsh-workspace-admin`
+> （由 DSH WebUI 写入，改它管理面失效，不在插件改名范围）。页面 `/dsh-workspace`（2.2.0 已删）
+> 与 REST 前缀是两回事。
 
 ### 1.1 两个协议面：帧是唯一落点，REST 只减不增（2026-11-20 用户定）
 

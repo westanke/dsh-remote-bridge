@@ -65,7 +65,7 @@ describe('extraRoutes seat is restricted to /plugin/', () => {
         { kind: 'exact', path: '/plugin/dsh-remote-bridge/meta', handler: () => undefined },
       ],
     )).not.toThrow()
-    expect(registered).toContain('/dsh-workspace-api')
+    expect(registered).toContain('/dsh-remote-bridge-api')
     expect(registered).toContain('/plugin/dsh-remote-bridge/raw')
 
     // 一个 `/plugin` 但没有尾斜杠的路径也必须拒（它不是那个前缀下的子路径，

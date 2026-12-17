@@ -1,4 +1,4 @@
-const STYLE_ID = 'dsh-workspace-style'
+const STYLE_ID = 'dsh-remote-bridge-style'
 
 /**
  * 插件的全部样式。
@@ -86,7 +86,7 @@ export function installWorkspaceStyles(): void {
   if (document.getElementById(STYLE_ID) !== null) return
   const style = document.createElement('style')
   style.id = STYLE_ID
-  style.dataset.plugin = 'dsh-workspace'
+  style.dataset.plugin = 'dsh-remote-bridge'
   style.textContent = WORKSPACE_CSS
   document.head.appendChild(style)
 }

@@ -71,7 +71,7 @@ describe('isByteStreamRequest：白名单是穷举且 fail-closed', () => {
       '/api/v1/chat/sessions/s1/messages',
       '/api/v1/trash',
       '/api/v1/image-handoff/extra',
-      '/dsh-workspace-api/api/v1/roots/root-1/content', // 带前缀的原始形态不许命中
+      '/dsh-remote-bridge-api/api/v1/roots/root-1/content', // 带前缀的原始形态不许命中
     ]) {
       expect(isByteStreamRequest('GET', pathname), pathname).toBe(false)
     }

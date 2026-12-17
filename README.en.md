@@ -53,15 +53,15 @@ The plugin was renamed from `dsh-workspace` to `dsh-remote-bridge`. The old name
 
 | Unchanged | Location | Why it must stay |
 | --- | --- | --- |
-| REST prefix `/dsh-workspace-api` | `src/host/server.ts` | Published apps hard-code it |
-| State directory (`dataDir`, default `dsh-workspace`) | DSH profile config | A new directory would erase every authorized root and the trash |
+| REST prefix `/dsh-remote-bridge-api` | `src/host/server.ts` | Renamed from `/dsh-workspace-api` in 3.x; paired clients must upgrade together |
+| State directory (`dataDir`, default `dsh-remote-bridge`) | DSH profile config | Renamed from `dsh-workspace` in 3.x; old directory data is not migrated |
 
 **Two items that are no longer contracts** (both retired with the standalone page in 2.2.0):
 
-- **The standalone page path `/dsh-workspace`**: that page (file tree + CodeMirror editor) was deleted, so the path went with it. It is a different thing from the REST prefix `/dsh-workspace-api` — **the prefix stays and remains the app's contract; the page is gone and promises nothing**.
+- **The standalone page path `/dsh-workspace`**: that page (file tree + CodeMirror editor) was deleted, so the path went with it. It is a different thing from the REST prefix `/dsh-remote-bridge-api` — **the prefix stays and remains the app's contract; the page is gone and promises nothing**.
 - **The browser storage key `dsh-workspace-device-token`**: only that deleted page ever read or wrote it; nothing in this repo or in the app touches it now. A key nobody reads is not a contract, so it is not listed above. The name itself is not recycled, to avoid adding a red herring when debugging later.
 
-So seeing `dsh-workspace` in a REST address or the state directory is **expected**, not an incomplete rename.
+From 3.x the REST prefix and state directory both use the new `dsh-remote-bridge` name; the old `dsh-workspace` name is no longer recognized. Back up the old state directory before upgrading. The only name kept from before the rename is the DSH WebUI-injected admin header `x-dsh-workspace-admin` (changing it breaks the management surface).
 
 ## Quick install
 
@@ -132,7 +132,7 @@ The cost, stated plainly — **on the desktop there are now only two ways to tou
 1. Talk to the agent in a conversation and let it read and write files with its tools;
 2. Open a terminal and do it yourself.
 
-Mobile is unaffected: the app's file page still works against the same REST file endpoints the plugin kept (`/dsh-workspace-api` prefix, `/roots`, `/roots/{rootId}/content`, and so on — none were removed). Trash entries now come only from the phone app.
+Mobile is unaffected: the app's file page still works against the same REST file endpoints the plugin kept (`/dsh-remote-bridge-api` prefix, `/roots`, `/roots/{rootId}/content`, and so on — none were removed). Trash entries now come only from the phone app.
 
 ### Desktop settings panel
 
@@ -510,7 +510,7 @@ Stop DSH WebUI before upgrading, install the new package, then restart it. To un
 dsh plugin --profile web remove dsh-remote-bridge
 ```
 
-State is stored under `dsh-workspace` in the active `DSH_HOME`. Uninstalling does not erase state or trash, preventing accidental loss of recoverable files.
+State is stored under `dsh-remote-bridge` in the active `DSH_HOME` (renamed in 3.x; the old `dsh-workspace` directory is not migrated). Uninstalling does not erase state or trash, preventing accidental loss of recoverable files.
 
 The 2.0.4 rename does not change that directory name: after upgrading, existing root grants and trash stay where they are. No migration is needed.
 

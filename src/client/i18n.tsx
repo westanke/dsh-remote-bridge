@@ -3,7 +3,7 @@ import { useCallback, useSyncExternalStore } from 'react'
 
 export type WorkspaceLocale = 'zh-CN' | 'en'
 
-const STORAGE_KEY = 'dsh-workspace-locale'
+const STORAGE_KEY = 'dsh-remote-bridge-locale'
 
 const zh = {
   appName: 'DSH 文件工作区',

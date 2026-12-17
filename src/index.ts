@@ -62,15 +62,16 @@ import { PLUGIN_VERSION } from './shared/version.ts'
  * 外加一个设置中心（根目录 / 远程访问 / 设备 / 回收站 / 审计）。原先的
  * 「workspace」只是其中一页，名字比内容宽。
  *
- * **以下一处刻意不改**，它是已发布客户端依赖的对外契约，改了等于破坏兼容：
- * - REST 前缀 `/dsh-workspace-api`（`src/host/server.ts`）
+ * 3.x 起**不再保留改名前的旧名**：REST 前缀 `/dsh-remote-bridge-api`（`src/host/server.ts`）
+ * 与状态目录 `dshHomePath('dsh-remote-bridge')`（`cordis.patch.yml`）都按新名重做。
+ * 这是有意的不兼容变更，旧名 `/dsh-workspace-api` 与旧状态目录 `dsh-workspace` 不再识别；
+ * 配对客户端需同步升级。详见 CHANGELOG-DEV 的 3.x 条目。
  *
- * 已发布的 App 把它写死了，改名只动「装的时候叫什么、bundle 叫什么」。
+ * 独立页路径 `/dsh-workspace` 与浏览器存储键 `dsh-workspace-device-token` 已随 2.2.0
+ * 删除独立页退役，不再是契约。
  *
- * 另外两项**已随 2.2.0 删除独立页一并退役**，不再是契约：独立页路径 `/dsh-workspace`
- * （页面已删）、浏览器存储键 `dsh-workspace-device-token`（只被那个页面读写过，现已无人使用）。
- * 另有一项契约不在此处：状态目录 `dshHomePath('dsh-workspace')`（在 `cordis.patch.yml`），
- * 换目录等于清空用户的授权根与回收站。
+ * 有一项**内核注入的头保留旧名**：`x-dsh-workspace-admin` 由 DSH WebUI 管理面写入，
+ * 改它会使管理面失效（不在插件改名范围内，见 `auth.ts`）。
  */
 export const name = 'dsh-remote-bridge'
 
@@ -161,7 +162,7 @@ interface HostContext extends Dsh02HostServices, DshGoHost {
 }
 
 export async function apply(ctx: HostContext, config: Config = {}): Promise<void> {
-  const dataDir = path.resolve(config.dataDir ?? path.join(process.cwd(), '.dsh-workspace'))
+  const dataDir = path.resolve(config.dataDir ?? path.join(process.cwd(), '.dsh-remote-bridge'))
   const port = normalizeListenerPort(config.port ?? 3090, true)
   const remoteHost = resolveListenerHost(config.remoteHost ?? defaultRemoteHost())
   const maxUploadBytes = config.maxUploadBytes ?? 20 * 1024 * 1024

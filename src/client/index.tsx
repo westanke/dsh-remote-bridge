@@ -46,7 +46,7 @@ interface ClientScope extends ClientContext {
 }
 
 const DEFAULT_SECTION: PanelSection = DEFAULT_PANEL_SECTION
-const api = new WorkspaceApi('/dsh-workspace-api/api/v1', '/dsh-workspace-api/manage', undefined, true)
+const api = new WorkspaceApi('/dsh-remote-bridge-api/api/v1', '/dsh-remote-bridge-api/manage', undefined, true)
 
 export const inject = ['slots', 'uiConversation']
 
