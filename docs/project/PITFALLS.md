@@ -2031,6 +2031,9 @@ allowAllPaths，`refreshDevicePrincipal` 会替换 `state.principal`（降权不
 帧、事件桥、push、REST 是四个独立判据点，改一处不算改完。回归锚：
 `tests/online-downgrade.spec.ts`。
 
+> 3.0 起 scope/rootIds/allowAllPaths 授权位已取消，本坑描述的「在线收回权限」场景不再适用；
+> 但 principal 快照与实时状态可能不一致这一结构性教训仍然成立。
+
 ### 重注册槽位换文案：整节重复
 
 **症状**：设置页里「📱 手机设置」**整节出现两次**（同一份面板并排两份，设备卡、根目录卡各

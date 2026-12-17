@@ -86,7 +86,7 @@ channels:
       - The first requested subprotocol **must** be `dsh-mobile-v1`. A connection
         whose negotiated subprotocol differs is closed with code `4001`.
       - Three credential carriers, all resolved through the same `principal()`
-        predicate as `/api/v1` (device token / scopes / roots / revocation):
+        predicate as `/api/v1` (device token / revocation):
         1. **First pairing** — subprotocols `dsh-mobile-v1, dsh-pair.<code>` plus
            header `X-DSH-Device-ID` (required; installation-stable id, validated
            only, never persisted) and optional `X-DSH-Device-Name`
@@ -1425,18 +1425,10 @@ components:
             later; older servers omit it (clients fall back to 1 MiB).
         device:
           type: object
-          required: [id, name, scopes, rootIds]
+          required: [id, name]
           properties:
             id: { type: string }
             name: { type: string }
-            scopes:
-              type: array
-              items:
-                type: string
-                enum: [chat.read, chat.write, files.read, files.write, files.delete, settings.read, settings.write]
-            rootIds:
-              type: array
-              items: { type: string }
         port: { type: integer }
         clients: { type: integer, minimum: 1 }
         channel:

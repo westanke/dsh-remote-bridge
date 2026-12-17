@@ -2,20 +2,25 @@
 
 ## 信任边界
 
+> **3.0 起模型变更**：设备权限体系（scope / rootIds / allowAllPaths）与审计已取消——配对即全权限，
+> 所有已登记根对每台配对设备可见；`audit()` 为 no-op。下文凡涉及 scope / 授权位 / 审计的
+> 「可证伪断言」多为 2.x 历史安全模型记录，仅作背景，不再适用于当前版本；令牌 SHA-256、
+> 路径越界与符号链接校验、错误脱敏、实体可见性过滤等与设备权限无关的断言仍然有效。
+
 - 安装后 listener 默认只绑定回环地址（Windows 上回环固定 `127.0.0.1`；远程启用时才按配置绑 `::` 双栈，IPv4 仍可达）。远程启用成功后才绑定管理员配置的数值 IPv4/IPv6 地址并生成配对码；默认远程目标为 `0.0.0.0:3090`。
 - 绑定 IP 和端口只能由回环管理面修改。远程已启用时必须先关闭再修改；重绑定失败会恢复原监听地址，不提交错误配置。
 - 登记根、授权设备、撤销、切换监听和永久清理只接受回环 socket 与可信本机 Origin；`Origin: null` 被拒绝。内部文件调用还必须携带插件管理头。不信任 `X-Forwarded-For`，普通本机 API 请求不会自动提升为管理员。
 - **管理身份的判据不是「来源是回环」，而是四层同时成立**（2.5.1 起，见下节「管理面的信任边界」）。判据实现在 `src/host/auth.ts` 的 `adminRefusal`，`requireAdmin`（`/manage`）与 `principal({allowAdmin})`（`/api/v1`）**共用同一份**，两者对同一请求必须给出同一结论。
-- 外部文件操作同时需要设备 scope 和 root grant。新根不会自动授予现有设备。
+- 外部文件操作在 3.0 起对每台配对设备放行全部已登记根（不再按 scope / root grant 过滤）。
 - 令牌由 256 位随机数生成，数据库只保存 SHA-256 摘要；撤销即时生效。
-- 审计不保存令牌、文件正文或聊天正文。
-- host 斜杠命令要求设备同时具备 `chat.write` 和会话所属 root grant；服务端只允许执行当前 DSH command registry 已列出的命令。审计保存命令名但不保存整行参数，避免 `/model` 等命令参数进入日志。
+- 审计在 3.0 起已取消（`audit()` 为 no-op），不再产生审计记录；令牌由 256 位随机数生成，数据库只保存 SHA-256 摘要。
+- host 斜杠命令在 3.0 起配对设备即可调用（原 `chat.write` + root grant 门槛已取消）；服务端只允许执行当前 DSH command registry 已列出的命令。
 - 未分类系统错误统一脱敏，不把绝对路径或底层数据库错误发给外部客户端。未知异常经 `asApiError`（`src/host/errors.ts`）归一为固定文案的 500 `INTERNAL_ERROR`；cloudflared 下载/解包错误在 `src/host/cloudflared.ts` 的 `sanitizeDownloadError` 先过一遍（完整 URL → 仅保留 host、绝对路径 → 仅保留 basename），`router.ts` 的 `TUNNEL_DOWNLOAD_FAILED` 出口再固定兜底文案并附结构化 `errorKey`，两层脱敏（2.5.2 / SEC-H7）。
 - cloudflared 二进制的查找范围是**固定三条**（`src/host/cloudflared.ts` 的 `findExistingCloudflared`）：`<dataDir>/cloudflared[.exe]` → DSH 生态缓存 `cloudflared-bin/`（`<dataDir>/../cloudflared-bin` 与 `~/.dsh/cloudflared-bin`，文件名必须匹配 `-<platform>-<arch>[.exe]` 后缀）→ `PATH` 上的 `cloudflared[.exe]`；只认普通文件（`isFile`），不接受目录、不做 `glob`、不从环境变量指到任意路径。**可证伪断言**：这三条任一路径命中时，`ensureCloudflared` **不发起任何网络请求、不查远程哈希**（复用即信任），回归 `tests/cloudflared.spec.ts` › `ensureCloudflared reuse`（三个用例：dataDir 已有 / 生态缓存 / `PATH`）。写清楚收益与代价：能改这三处的人本来就能在当前用户下直接执行任意命令，插件因此不多给一分权限；代价是本地那份二进制不再校验来源，发行方要保证的是「下载来的那份」走 TLS + 可选 `CLOUDFLARED_SHA256`（2.18.0 起的三平台下载）。
-- DSH 工作区列表必须同时通过设备 `chat.read` 和 root grant；响应使用 `workspaceId` 与根内相对路径，不返回 DSH 工作区绝对路径。Agent Preset 只暴露选择所需元数据，损坏详情等宿主内部诊断不进入外部响应。
+- DSH 工作区列表在 3.0 起对每台配对设备返回全部已登记根下的工作区（原 `chat.read` + root grant 门槛已取消）；响应使用 `workspaceId` 与根内相对路径，不返回 DSH 工作区绝对路径。Agent Preset 只暴露选择所需元数据，损坏详情等宿主内部诊断不进入外部响应。
 - **会话置顶的授权边界（2026-11-28 起，`session-pin-v1`）**：`session-pin` / `session-unpin` 在调用内核
   `workspace/pinSession` / `workspace/unpinSession` 之前必须先过 `requireSession(principal, sessionId)`
-  —— 会话必须在本设备/principal 的可见集合（授权根 + 未归档）内。**可证伪断言**：
+  —— 会话必须在可见集合（已登记根 + 未归档）内（3.0 起不再按设备授权根过滤）。**可证伪断言**：
   ① 传一个不在可见集合里的 `sessionId` 时，应答为 `error` 帧 `SESSION_NOT_FOUND`，且**内核调用次数不增加**
   （不是「内核拒了所以也算安全」——桥自己必须先拒）；
   ② `workspaces` 应答的 `pinnedSessionIds` 只来自注册表/`workspace/follow` baseline，不回显任何请求参数；
@@ -24,15 +29,14 @@
   （越权后 `kernelCalls` 仍为 4）与 `tests/chat-adapter.spec.ts` › `projects only authorized DSH workspaces and selectable Agent presets`
   （`pinSession(principal, 'session-hidden')` 抛 `SESSION_NOT_FOUND` 且内核桩未被调用）。
 - **DS Bot 只读访问面的授权边界（2026-12-14 起，`ds-bot-v1`，issue IL2S3S）**：
-  `/ws/mobile` 的 `ds-bot-call` / `ds-bot-feed-subscribe` / `ds-bot-feed-unsubscribe` 都要 `chat.read`，
+  `/ws/mobile` 的 `ds-bot-call` / `ds-bot-feed-subscribe` / `ds-bot-feed-unsubscribe` 在 3.0 起对配对设备全权限（原 `chat.read` 门槛已取消），
   且本层只读（端点白名单 `hello` / `state` / `chat` / `room-chat` / `notices` / `avatar`，无写端点）。
   内核远程调用按 owner 身份发出、**不做设备过滤**，因此过滤责任在桥：
   `src/host/ds-bot-filter.ts` 按 `state` 中 `bots` / `rooms` / `agents` 的会话归属用
   `chat.isSessionAuthorized`（`includeHidden: true`，DS Bot 数据面不受普通会话隐藏集合一票否决）与
   DS Bot 工作区授权（`chat.listWorkspaces` 命中 `state.workspaceId`）共同构造可见性，
   再裁剪 state/live/notices 与所有应答数据、推送事件，并剥离敏感键。
-  **可证伪断言**：① 缺 `chat.read` 时 `ds-bot-call` 回 `ds-bot-forbidden`
-  （`code:'FORBIDDEN_SCOPE'`）、订阅回 `ds-bot-feed-end {reason:'forbidden'}`，且**内核 `dsBot` 调用次数不增加**；
+  **可证伪断言**：① 旧版「缺 `chat.read` 回 `ds-bot-forbidden` / `FORBIDDEN_SCOPE`」的权限断言在 3.0 已随 scope 体系取消（配对即全权限）；
   ② 传入不在可见集合里的 `botId` / `roomId` / `chat` 会话时，桥回 `ds-bot/not-found`，
   与实体根本不存在**同一应答**（不可靠错误码探测存在性）；
   ③ 返回数据中不可见实体被剔除、敏感键（令牌/密钥/owner 会话等）不出现；
@@ -43,21 +47,16 @@
   `notices` 无归属条目整条丢弃且只输出 `boot`/`seq`/`reset`/`notices`。
   回归钉子：`tests/ds-bot-*.spec.ts`（与本能力位同批新增）。
 - **DS Bot 写访问面的授权与幂等边界（2026-12-15 起，`ds-bot-write-v1`，issue IL2S3S）**：
-  `/ws/mobile` 的 `ds-bot-write` 要 `chat.write`（缺了回 `ds-bot-forbidden`，`code:'FORBIDDEN_SCOPE'`），
+  `/ws/mobile` 的 `ds-bot-write` 在 3.0 起对配对设备全权限（原 `chat.write` scope 门槛已取消）。
   只接受 `src/host/ds-bot-write.ts` 的团队协作写端点白名单，任意未知端点/字段直接拒绝，且必须先过
-  `buildDsBotVisibility` + `authorizeDsBotWrite` 才调用内核；`create-bot` / `duplicate-bot` / `delete-bot` /
-  `set-main` 另需 `allowAllPaths`（不可靠只读 scope 越权管理）。  团队结构端点（`create-bot` / `duplicate-bot` / `delete-bot` / `set-main`）的 all-roots 门槛可被部署方
-  显式配置 `dsBotAutoGrantAllRoots: true` 豁免（默认 false = 既有行为零变化）。**该开关只放宽这几条团队
-  管理端点的准入，不改文件读写权限、不关可见性过滤**——豁免后 `authorizeDsBotWrite` 仍按设备可见集合逐实体
-  校验，隐藏目标照样 `ds-bot/not-found`。**可证伪断言**：① 缺 `chat.write` 时调用不增加内核次数；
-  ② 隐藏 bot/room/session/卡片/审批/暂停工作的写请求回 `ds-bot/not-found`（与不存在相同），内核未被调用；
-  ③ `callId` 缺失/非法回 `ds-bot/invalid-params`，同一设备同端点同 callId 成功结果 24h 幂等回放（且回放仍按**当前**
-  可见性重裁，绑定他人 id 不可重放泄漏）；④ 冲突的并发同 callId 只发一次上游（`inflightWrites`）；
-  ⑤ 写后 state-like 响应按写后可见性重裁；上游 `bot/stale` 映射 `ds-bot/conflict`，超时/断开映射
-  `ds-bot/outcome-unknown`（不可自动换 callId 重试）；⑥ `send` 只接受纯文本字段，上游 `requestId` 强制等于 `callId`（复用去重）。
-  新增可证伪断言：⑦ 默认 `dsBotAutoGrantAllRoots:false` 时无 `allowAllPaths` 设备建 Bot 回 `FORBIDDEN_SCOPE`
-  且内核零调用；显式打开后同设备 `create-bot` 成功，但对不存在 bot 的 `update-bot` 仍回 `ds-bot/not-found`
-  ——证明豁免只过团队端点准入、不绕过实体归属校验。
+  `buildDsBotVisibility` + `authorizeDsBotWrite` 才调用内核。原「团队结构端点另需 `allowAllPaths`、
+  可由 `dsBotAutoGrantAllRoots` 豁免」的准入差异已随权限体系取消；**实体归属校验仍生效**，隐藏目标照样
+  `ds-bot/not-found`。**可证伪断言**（去掉 scope 维度后仍有效）：
+  ① 隐藏 bot/room/session/卡片/审批/暂停工作的写请求回 `ds-bot/not-found`（与不存在相同），内核未被调用；
+  ② `callId` 缺失/非法回 `ds-bot/invalid-params`，同一设备同端点同 callId 成功结果 24h 幂等回放（且回放仍按**当前**
+  可见性重裁，绑定他人 id 不可重放泄漏）；③ 冲突的并发同 callId 只发一次上游（`inflightWrites`）；
+  ④ 写后 state-like 响应按写后可见性重裁；上游 `bot/stale` 映射 `ds-bot/conflict`，超时/断开映射
+  `ds-bot/outcome-unknown`（不可自动换 callId 重试）；⑤ `send` 只接受纯文本字段，上游 `requestId` 强制等于 `callId`（复用去重）。
   回归钉子：`tests/ws-ds-bot-write.spec.ts`（与本能力位同批新增）。
 - **DS Bot 内部会话不进入普通会话面（2026-12-15 起，issue IL2S3S）**：
   `src/host/ds-bot-sessions.ts` 从 DS Bot raw `state` 聚合 Bot / 群聊 / 成员的 sessionId，且只在桥自己
@@ -71,39 +70,24 @@
   DS Bot 内部会话，仍只在能看见 DS Bot 工作区时放行（`buildDsBotVisibility` 的 `authorizeWorkspace`）。
   回归钉子：`tests/ds-bot-sessions.spec.ts`、`tests/ws-ds-bot.spec.ts`。
 - **定时任务帧的授权边界（2026-11-28 起）**：`/ws/mobile` 的十种 `schedule-*` 帧按读写分档 ——
-  `schedule-catalog`/`schedule-list`/`schedule-history`/`schedule-view` 要 `chat.read`，
-  `schedule-create`/`schedule-edit`/`schedule-update`/`schedule-delete`/`schedule-run`/`schedule-delete-inactive`
-  要 `chat.write`。**可证伪断言**：① 缺对应 scope 时回 `error` 帧 `FORBIDDEN_SCOPE`
-  （`message` 形如 `schedule-create needs chat.write scope.`，带 `requestId`/`requestType`），
-  且**内核 `schedule` 调用次数不增加** —— 判据在 `src/host/ws-schedule.ts` 的 `handle()` 入口，
-  先于参数校验与 `schedule/unavailable`，否则单 scope 设备能靠错误码探出服务可用性；
-  ② 只有 `chat.read` 的设备 read 四帧成功、写四帧（create/edit/run/delete）全拒；
-  ③ 只有 `chat.write` 的设备 create 成功、catalog/history 拒；
-  ④ 只有 `files.*` 的设备 read/write 两类都拒。回归钉子：`tests/mobile-ws.spec.ts` ›
-  `lets a chat.read device read catalog/view but refuses every schedule write frame` /
-  `lets a chat.write device create but refuses the schedule read frames` /
-  `refuses both schedule read and write frames for a device without any chat scope`，
-  以及 `tests/ws-schedule-passthrough.spec.ts` 的既有透传用例（双 scope 正常路径）。
+  3.0 起已无 scope 概念，配对设备对读面（catalog/list/history/view）与写面
+  （create/edit/update/delete/run/delete-inactive）均为全权限；旧版「缺 scope 回 `FORBIDDEN_SCOPE`、
+  单 scope 设备权限分档」的可证伪断言已取消。内核缺服务仍回 `error code:'schedule/unavailable'`
+  （带 `requestId`/`requestType`）。回归锚：`tests/ws-schedule-passthrough.spec.ts` 的透传用例。
 - **文件写/回收站/工作区/子会话历史帧的授权边界（2026-11-28 起）**：`file-write`/`file-rename` 要
-  `files.write`，`file-delete`/`trash-restore` 要 `files.delete`，`trash-list` 要 `files.read`，
-  `workspace-update`/`workspace-delete` 要 `chat.write`，`subagent-history` 要 `chat.read`。**可证伪断言**：
-  ① 缺 scope 时回 `FORBIDDEN_SCOPE`（`message` 形如 `file-delete needs files.delete scope.`，带
-  `requestType`/`requestId`），且判据在进入任何路径解析或 `FileService`/`chat.*` 调用**之前**；
-  ② 写类四帧（write/rename/delete/restore）只接受根内**相对**路径，绝对路径/盘符/`..` 回
+  3.0 起这些 scope 门槛均已取消，配对设备全权限；旧版「缺 scope 回 `FORBIDDEN_SCOPE`」的断言不再适用。
+  **仍然有效的可证伪断言**：① 写类四帧（write/rename/delete/restore）只接受根内**相对**路径，绝对路径/盘符/`..` 回
   `PATH_INVALID`，未授权或不存在的 `rootId` 回 `ROOT_NOT_FOUND`，根外绝对路径回
   `PATH_OUTSIDE_ROOTS`，符号链接逃逸回 `LINK_TRAVERSAL_FORBIDDEN`；
-  ③ `trash-list` 只返回设备授权根内的条目，`trash-restore` 对未授权根回 `ROOT_FORBIDDEN`
+  ② `trash-list` 与 `trash-restore` 仍按已登记根校验（3.0 起所有配对设备可见全部已登记根）
   （与 REST `POST /trash/{id}/restore` 同一判据）；
-  ④ 以上错误帧的 `message` 都不含宿主绝对路径。回归钉子：`tests/ws-file-frames.spec.ts` ›
-  `needs files.write scope` / `needs files.delete for delete/restore and root isolation holds for
-  trash-list` / `needs chat.read scope` / `rejects absolute paths, "..", and a rootId outside the
-  device authorization` / `refuses to follow a symlink that leaves the root`。
-- WebSocket 使用 Upgrade Authorization 或 `bearer.<token>` 子协议，不接受会进入代理日志的 query token。每条事件重新读取设备状态，并同时检查实时 root grant 与 `files.read`/`chat.read` scope。连接级闸口（真值在 `src/host/server.ts`）：默认最多 32 条连接（可配置），**鉴权先于计数**——超额连接在通过鉴权后才于 Upgrade 阶段收到 HTTP 429（`Retry-After: 5`），未鉴权请求不消耗名额；单帧上限 1 MiB，超限 close(1009)；30 秒 ping 心跳，连续 2 个周期缺 pong 即 terminate；每连接发送队列 512 帧，背压溢出时优先丢可重建的 `chat.message.delta` 并补发 `connection.resyncRequired` 通知客户端改走 REST 补历史，状态帧也塞不进时 close(1013,'Backpressure')。
-- Provider 列表只返回凭据的 `configured/source/writable` 元数据，绝不读取或回传 API 密钥。供应商读取和修改分别要求 `settings.read`、`settings.write`；密钥只通过 DSH credential service 写入或清除，审计不记录正文。
+  ③ 以上错误帧的 `message` 都不含宿主绝对路径。回归钉子：`tests/ws-file-frames.spec.ts` 的路径校验与符号链接用例。
+- WebSocket 使用 Upgrade Authorization 或 `bearer.<token>` 子协议，不接受会进入代理日志的 query token。每条事件重新读取设备状态（3.0 起不再按 root grant / scope 过滤，配对即全权限；设备撤销仍即时生效）。连接级闸口（真值在 `src/host/server.ts`）：默认最多 32 条连接（可配置），**鉴权先于计数**——超额连接在通过鉴权后才于 Upgrade 阶段收到 HTTP 429（`Retry-After: 5`），未鉴权请求不消耗名额；单帧上限 1 MiB，超限 close(1009)；30 秒 ping 心跳，连续 2 个周期缺 pong 即 terminate；每连接发送队列 512 帧，背压溢出时优先丢可重建的 `chat.message.delta` 并补发 `connection.resyncRequired` 通知客户端改走 REST 补历史，状态帧也塞不进时 close(1013,'Backpressure')。
+- Provider 列表只返回凭据的 `configured/source/writable` 元数据，绝不读取或回传 API 密钥。3.0 起配对设备对供应商读写全权限（旧版 `settings.read`/`settings.write` 门槛已取消）；密钥只通过 DSH credential service 写入或清除。
 - 供应商 `baseURL`（三个写入口：创建、修改、`discover`）必须过地址策略：协议限 `http`/`https`，私网/回环/链路本地/CGNAT **默认拒绝**，且已有凭据的供应商换 host 必须同时给新 key。理由是内核会带着真实凭据去请求这个地址——实测能直接收到 `Bearer sk-…`（2.6.1 / SEC-H11）。放宽只走部署方配置 `allowPrivateProviderHosts`。详见下节「供应商 `baseURL` 的地址策略」。
-- 配对默认只给五档 scope（`chat.read`/`chat.write`/`files.read`/`files.write`/`settings.read`），**刻意不含** `files.delete` 与 `settings.write`；三条配对路径共用 `DEFAULT_DEVICE_SCOPES`。用户仍可手动勾选破坏性权限（2.6.1）。
-- 通用设置命名空间（`/settings/namespaces`）要求 `settings.read` / `settings.write`，但**默认只有 `ui-*` 与以 `locale` 结尾的命名空间可写**；`llm-*`、`permission`、`agent-default-model`、`subagent-*` 等一律只读。理由、放宽开关与两道脱敏见下节「通用设置命名空间的写权限（2.6.0 起）」。
-- 待审批列表要求 `chat.read`，决定要求 `chat.write`，两者还会重新检查会话所属 root grant。插件仅在 Host 内保存 DSH `rpcId`，向设备返回独立审批 ID；工具参数按 API Key、token、密码、Bearer 等常见形式脱敏并限长，审计不记录原因或命令。`danger-full-access` 标记为高风险，Android 必须二次确认且只允许单次授权。
+- 3.0 起已无 scope 概念，配对设备对全部已登记根与能力全权限；旧版「默认五档 scope、刻意不含 `files.delete`/`settings.write`」的约定已作废。
+- 通用设置命名空间（3.0 起 REST `GET /settings/namespaces` 已退役，改走 `settings-namespaces` 读帧）的**默认可写范围不变**：只有 `ui-*` 与以 `locale` 结尾的命名空间可写；`llm-*`、`permission`、`agent-default-model`、`subagent-*` 等一律只读。旧版 `settings.read`/`settings.write` 门槛已取消；理由与两道脱敏见下节「通用设置命名空间的写权限（2.6.0 起）」。
+- 3.0 起配对设备对待审批查询与决定均为全权限（旧版 `chat.read`/`chat.write` + root grant 门槛已取消）；会话可见性判据仍保留。插件仅在 Host 内保存 DSH `rpcId`，向设备返回独立审批 ID；工具参数按 API Key、token、密码、Bearer 等常见形式脱敏并限长。`danger-full-access` 标记为高风险，Android 必须二次确认且只允许单次授权。
 - **审批的降级方向是「拒」不是「准」（2026-11-11 起，#13）**：审批请求现在**进入即委托**给官方 WebUI
   那条远端 answerer（不调 `next()` 在 Cordis waterfall 里等于否决整条链，电脑端就永远收不到这张卡），
   然后与手机端 `Promise.race`，**谁先答谁赢**。三条可证伪的断言：
@@ -115,9 +99,9 @@
   认下来的代价：两端各一张卡，手机端先赢时电脑端那张卡没有外部撤销通道，要用户点一下才消失。
   回归钉子：`tests/approval-timeout.spec.ts`（超时回落 `'unavailable'` / 下游兜底值不算答复 /
   电脑端先赢后迟到响应 `not-pending`）。
-- 诊断端点 `GET /api/v1/debug/host-services` 与其它 `/api/v1` 路由同级鉴权：先过 `principal()`，再要求 `settings.read` scope（admin 身份自动继承）；本构建未注入报告时回 404。2.5.2 修复（SEC-H1）：它此前位于 `principal()` 之前、无需任何凭据即可读到宿主注入面与内核原始错误文本，而 openapi 全局 `bearerAuth` 从未给它豁免——属于契约违约。新增的运行期 metrics 字段挂在这份报告上而**不另开路由**（另开一条就再造一个要单独守的鉴权面）。回归断言见 `tests/security-h1.spec.ts`；免设备令牌的端点集合由 `scripts/docs-contract.ts` 在 `docs:check` 中与 openapi 的 `security: []` 集合双向核对，目前恰好只有 `GET /healthz` 与 `POST /pairings/exchange`。
+- 诊断端点 `GET /api/v1/debug/host-services` 与其它 `/api/v1` 路由同级鉴权：先过 `principal()`（3.0 起无 `settings.read` scope 分档，配对设备/管理员均可读）；本构建未注入报告时回 404。2.5.2 修复（SEC-H1）：它此前位于 `principal()` 之前、无需任何凭据即可读到宿主注入面与内核原始错误文本，而 openapi 全局 `bearerAuth` 从未给它豁免——属于契约违约。新增的运行期 metrics 字段挂在这份报告上而**不另开路由**（另开一条就再造一个要单独守的鉴权面）。回归断言见 `tests/security-h1.spec.ts`；免设备令牌的端点集合由 `scripts/docs-contract.ts` 在 `docs:check` 中与 openapi 的 `security: []` 集合双向核对，目前恰好只有 `GET /healthz` 与 `POST /pairings/exchange`。
 - 图片交接的**只读**路由（`GET /plugin/dsh-remote-bridge/raw`）不要求设备令牌 —— 浏览器不会给 `<img>` 加 `Authorization`，这条口子也无法进 REST 前缀（那条前缀上的每个请求都需要令牌或回环管理身份）。它的守门条件是：`Host` 必须回环（DNS 重绑定防护）、**浏览器带 `Sec-Fetch-Site` 时跨站一律 403**（仅 `same-origin` 与 `none` 放行）、同源 `/plugin/` 前缀页面的 `Referer` 放行、文件名必须匹配 `^[0-9a-f]{64}\.(png|jpe?g|webp|gif|heic|heif|bmp|avif)$`、**目录永远由宿主按会话推出**（客户端只递会话与裸文件名，递不进目录或绝对路径）、扩展名声明必须与魔术字节一致、体积上限 32 MiB。取不到一律 404 且不区分「会话不存在」与「文件不存在」。**刻意的口子（SEC-H8，与代码对齐）**：无 `Sec-Fetch-Site` 且无 `Origin` 的调用方不是浏览器页面（`curl`、脚本、测试），此时回环可达性本身就是访问模型（与本地 GUI 其余部分一致），直接放行——浏览器一定发这两个头之一，所以这条口子对网页攻击不成立。判定真值在 `image-handoff.ts` 的 `sameOrigin()`。把 GUI 绑到非回环网卡时必须同步放宽 `image-handoff.ts` 的 `loopbackHost`。
-- 识图路径（交接目录名）只接受**单段**目录名：空值、超长、`/`、`\`、NUL、`.`、`..` 一律拒绝（`400 IMAGE_SUBDIR_INVALID`）。因此它无法把图片落点带出会话工作目录。改动进审计（`image.subdir`），记录的是新目录名，不含任何路径正文。
+- 识图路径（交接目录名）只接受**单段**目录名：空值、超长、`/`、`\`、NUL、`.`、`..` 一律拒绝（`400 IMAGE_SUBDIR_INVALID`）。因此它无法把图片落点带出会话工作目录。
 
 ## 通用设置命名空间的写权限（2.6.0 起）
 
@@ -148,8 +132,7 @@ DSH 的设置是一份**按插件命名空间划分**的文档。桥把它整份
 - 密钥有两道脱敏：内核以 `redactSecrets` 报告 `value`/`user`；桥再按内核给出的
   `secrets[].path` **与**键名正则 `apiKey|secret|token|password|credential|apiKeyEnv`
   把字符串值替换成 `***`（`apiKeyEnv` 是变量名不是密钥，但它暴露供应商配置）。
-- 成功写入的审计是 `settings.namespace.mutate`，`details` 只含 `ns`、`fields`
-  （字段路径）与 `credentialChanged`（路径是否命中 `secrets[].path`）；**绝不记录值**。
+- 3.0 起审计已取消，旧版「成功写入记一条 `settings.namespace.mutate`，`details` 只含 `ns`/`fields`/`credentialChanged`、绝不记录值」的约束不再产生记录；两道脱敏仍然有效。
 
 ### 供应商 `baseURL` 的地址策略（2.6.1 起，SEC-H11）
 
@@ -197,27 +180,18 @@ allowPrivateProviderHosts:
 （TOCTOU），而且会给出一层「已经校验过」的错觉。所以攻击面被收窄到「攻击者必须
 控制一个公网域名」，而不是「攻击者必须控制 DNS」。
 
-**审计**：三个写入口的审计都带 `baseURLHost`（`host[:port]`，**不记完整 URL** ——
-path/query 可能带凭据）。`discover` 的 `baseURL` 是临时覆盖、不写配置，所以这条尤其
-重要：不记 host 就完全无法知道凭据被打到哪个地址。
+**审计（2.x 历史）**：旧版三个写入口的审计都带 `baseURLHost`（`host[:port]`，**不记完整 URL** ——
+path/query 可能带凭据）；3.0 起审计已取消，这条追溯手段不再存在，地址策略本身仍生效。
 
 **回归断言**：`tests/provider-url-policy.spec.ts`（29 例：协议白名单、12 种私网形态、
 白名单粒度、`::ffff:` 十六进制映射绕过）与 `tests/settings-adapter.spec.ts` 的
 「credential repoint guard」6 例。其中 `::ffff:127.0.0.1` 一例是实施时发现的真绕过：
 `new URL()` 会把 IPv4 映射地址归一化成 `[::ffff:7f00:1]`，只匹配点分十进制等于完全没挡。
 
-### 配对的默认权限（2.6.1 起）
+### 配对的默认权限（2.6.1 起，3.0 已取消）
 
-修复前，WebUI「生成配对码」这条路径默认勾选**全部七档** scope（含 `files.delete` 与
-`settings.write`），而「生成配置文本」那条路径刻意只给五档（注释原文
-`No scopes on purpose`）。同一个产品两条配对路径的默认权限不一样，且宽的那条恰好是
-用户更常用的那条。
-
-现在三条路径（配对码 / 配置文本 / 隧道配置文本）共用 `src/shared/contracts.ts` 的
-`DEFAULT_DEVICE_SCOPES`（五档：`chat.read`、`chat.write`、`files.read`、`files.write`、
-`settings.read`），**刻意不含** `files.delete` 与 `settings.write`。破坏性权限仍可由用户
-在配对界面上手动勾选 —— 默认值与「能给它」是两件事。这与 `CHANGELOG-DEV.md` 里
-「`settings.write` 是用户显式要求才给的东西」那句声明对齐。
+3.0 起设备权限体系（scope / rootIds）已取消，配对即全权限。本节原有的「默认五档 scope、
+刻意不含 `files.delete`/`settings.write`、三条配对路径共用 `DEFAULT_DEVICE_SCOPES`」是 2.x 历史约定。
 
 ### 配对码的熵与形状（issue #3 起）
 
@@ -239,9 +213,9 @@ path/query 可能带凭据）。`discover` 的 `baseURL` 是临时覆盖、不�
 独立桶或提高阈值），**必须同步把位数加回来** —— 这两者是同一条安全断言的两半。
 
 **空根配对（issue #8 起）**：库里一条授权根都没有时，`/remote` **照发码**（空根不再拦路），
-但这样的码只授出 0 条路径 —— 设备连上来能配对，**看不到任何文件**，直到有人在设置面板里加了根
-目录。可证伪断言：空根时 `enable()` 收到的 `rootIds` 是空数组、`RemoteCommandResult.rootCount === 0`、
-回执里带 `NO_ROOT_HINT`；有根时 `ensureWorkspaceRoot()` 一次都不调用（不重复 stat）。
+但设备连上来**看不到任何文件**，直到有人在设置面板里加了根目录。可证伪断言：空根时
+`RemoteCommandResult.rootCount === 0`、回执里带 `NO_ROOT_HINT`；有根时 `ensureWorkspaceRoot()` 一次都不调用（不重复 stat）。
+（3.0 起 `rootIds` 授权概念已取消，空根的含义是「没有已登记根」。）
 新增权限面为零：能加根的人本来就有管理面。
 
 **回归断言**：`tests/database-auth.spec.ts`（10 位数字形状、前导零不丢 ⇒ 空间真的是 10^10）、
@@ -372,8 +346,8 @@ IM 里发 `/remote` 只会当成普通消息交给智能体。所以命令服务
   handler 前过的是 `Connection` 守卫（`lib/index.js` 头注释：与 `/api` 同一套 Host/Origin 栅栏 +
   浏览器 cookie），**能加载这一屏的客户端，本来就能在这个内核里发命令**，面板写操作不是新增的门。
   因此面板的「开启并取码」调 `openRemoteForCommand(options, 'all', 'dsh-go-panel')`：权限固定
-  `DEFAULT_DEVICE_SCOPES`、根目录用内置根、审计带 `via: dsh-go-panel`；**破坏性写一概不放**
-  （关闭远程、撤销设备、改权限位仍只留 WebUI 与 `/remote off`）。从对话里打开时按钮仍交回会话
+  根目录用内置根（3.0 起 scope 与审计已取消，不再固定 scope / 带审计标签）；**破坏性写一概不放**
+  （关闭远程、撤销设备仍只留 WebUI 与 `/remote off`）。从对话里打开时按钮仍交回会话
   （`command` 效果），两种入口落在同一份实现上。
 
 **可证伪断言**（任一条不成立就是回归）：
@@ -419,7 +393,7 @@ IM 里发 `/remote` 只会当成普通消息交给智能体。所以命令服务
    - 判据 3：`Origin` 缺失仍放行（为保住 `curl`，刻意的）。
 
    实测（`.local-backup/security-audit/probe-external-proxy-residual.mjs`）：
-   `POST /manage/pairings` → **201**，兑换后设备数 0 → 1，scopes 含 `files.write`。
+   `POST /manage/pairings` → **201**，兑换后设备数 0 → 1。
    对照：同一请求在 `tunnelActive=true` 时 → **403 `TUNNEL_MODE_ADMIN_DISABLED`**。
 
    **限制这条洞**：不要给监听口挂第三方转发；本插件自带隧道的场景由判据 0 兜住。
@@ -474,7 +448,7 @@ cloudflared 只转到它，主监听端口（默认 `3090`）不再被隧道触�
 否则管理面还是在公网上。
 
 **未覆盖的部分（如实记录）**：手机端要用隧道，就仍需要 `/api/v1/**` 跟着隧道出去，
-所以数据面本身（设备令牌 + scope/root 授权 + 限流）仍是隧道暴露面。端口分离只解决
+所以数据面本身（设备令牌 + 限流，3.0 起 scope/root 授权已取消）仍是隧道暴露面。端口分离只解决
 **管理面**，不解决「数据面被公网可达」。
 
 ### 桌面端为什么不受影响
@@ -515,18 +489,19 @@ JSON 转义后同名（`{"a":1,"\u0061":2}`）——REST 侧还要求 body 是**
    + `tests/mobile-ws.spec.ts`
    "answers a duplicate-key frame with INVALID_FRAME and keeps the connection usable"
 2. **REST body 重复键 / 坏字节 ⇒ 400 JSON_INVALID**：合法载荷不受影响。
-   → `tests/bff-rest.spec.ts` "rejects duplicate-key and invalid-UTF-8 bodies with 400 JSON_INVALID"
+   → （原回归锚 `tests/bff-rest.spec.ts` 已随 3.0 REST 端点删除而移除；JSON_INVALID 语义由 `tests/wire-json.spec.ts` 覆盖）
 3. **失败文案泛化**：解析失败对外只给统一文案（`Invalid wire JSON.` /
    `The request body is not valid JSON.`），不回显解析器内部细节（位置、栈、V8 报错）。
    → `tests/wire-json.spec.ts` 对 `reason` 不含解析器细节的断言。
 
-## REST BFF：分块上传 / 定时任务 / 官方语音（2026-10-28 起）
+## REST BFF：分块上传 / 定时任务 / 官方语音（3.0 已退役，历史参考）
 
-这三项原本只在 `/ws/mobile` 上提供，现在有同语义的 `/api/v1` 端点。新增对外端点必须重新过一遍
+> 3.0 已删除这三项的 `/api/v1` REST 端点，本节仅作 2.x 历史参考；当前统一走 `/ws/mobile` 帧。
+
+这三项原本只在 `/ws/mobile` 上提供，2.x 曾增设同语义的 `/api/v1` 端点。新增对外端点必须重新过一遍
 信任边界，不能因为「WS 那边已经安全」就默认 REST 也安全：
 
-- **scope 分离**：读目录/列表/进度要 `chat.read`，开票/传块/合并/建改删任务/转写/改语音配置要
-  `chat.write`；每个新端点都先过 `requireScope`，没有「先查后判」的绕过路径。
+- **权限**：3.0 起 scope 已取消，配对即全权限；旧版「读 `chat.read` / 写 `chat.write`、逐端点过 `requireScope`」的断言不再适用。
 - **归属校验**：分块票据绑定开票时的 `sessionId` 与 principal 的授权范围；`sessionId` 不匹配、
   票据过期或不存在**一律 404**（不区分「别人的」与「没有的」，避免枚举）。定时任务每次请求都
   用当前 principal 重新判会话可见性，不复用跨请求缓存。
@@ -538,13 +513,12 @@ JSON 转义后同名（`{"a":1,"\u0061":2}`）——REST 侧还要求 body 是**
 - **不回显上游细节**：内核 speech/schedule 的原始错误消息可能带主机路径，REST 只回稳定的
   `code` + 自写的 `details.reason`；`503 UPSTREAM_UNAVAILABLE` 不区分内核是「没装」还是「坏了」的
   内部堆栈。
-- **不新增 scope**：复用既有七个，没有为这三项开新权限位；分块上传也不放宽单条附件的 24 MiB 体限制，
-  它走独立的票据与 spool 路径。
+- **既有约束不变**：分块上传不放宽单条附件的 24 MiB 体限制，走独立的票据与 spool 路径；旧版「复用既有七个 scope、不开新权限位」的分档已取消。
 - **429 / 限流**：沿用设备 token 桶；分块上传每连接不设独立并发闸（票据有 1 小时 TTL 与 256 MiB
   上限兜底），语音转写沿用 WS 同源的 4 MiB/180 s 约束，避免单个设备持锁。
 
-对应的拒绝路径断言在 `tests/bff-rest.spec.ts`：未带凭据 401、缺 scope 403、跨会话 404、
-缺块 409、超限 413、内核缺服务 503/200 两种退化形状。
+对应的拒绝路径断言原在 `tests/bff-rest.spec.ts`（未带凭据 401、缺 scope 403、跨会话 404、
+缺块 409、超限 413、内核缺服务 503/200 两种退化形状），该文件已随 3.0 REST 端点删除而移除。
 
 ## 内核端点归一：4 条永久留桥与 5 条可证伪断言（issue #26，2026-11-19）
 
@@ -556,11 +530,10 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
 1. **白名单之外的内核端点不可达。** 通用调用面只接受白名单里的端点，其余一律
    `METHOD_NOT_ALLOWED`，且错误码与白名单内**同样形状** —— 不能让客户端靠错误码差异
    枚举出「内核有这个端点、只是桥没开」。
-2. **设备 scope 与授权根都不可绕过。** 缺 scope 一律 403；白名单要求的 scope 与 `auth.ts`
-   的 `requireScope` 是同一份判据。**第二维**是会话可见性：会话类端点先过
+2. **会话可见性不可绕过。** 3.0 起设备 scope / 授权根已取消，配对设备对白名单端点全权限；**保留判据**是会话可见性：会话类端点先过
    `chat.isSessionAuthorized(principal, sessionId)`，`session/search` 的结果在返回前按同一判据
    过滤 —— 内核网关看到的是 owner 主体，它自己的过滤恒放行，所以这一维只有桥能判。
-   已建立的连接同样受约束：设备被撤销/降权后，下一条帧就会被复核并 `close(4001,'Device revoked')`。
+   已建立的连接同样受约束：设备被撤销后，下一条帧就会被复核并 `close(4001,'Device revoked')`。
 3. **`kernel-call` 路径不产生交互。** owner peer 以 `interactions:'none'` 建立，
    通用调用面拿不到审批/提问交互入口 —— 一个被脚本化的客户端不能替人点「允许」。
 4. **桥不再持有内核端点的 DTO 副本。** 门面里没有端点名常量表；端点名的唯一来源是
@@ -597,7 +570,7 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
 
 > 写在这里的每一条都必须是**能跑红的**，不是「已具备」。断言 1~3 属阶段 5 的通用调用面
 > （`kernel-allowlist.ts` 是唯一执法点、`kernel-call.ts` 是执行器）：默认拒绝先于目录查找、
-> 默认拒绝先于 scope 判定 —— 顺序反过来就等于送攻击者一个免费的存在性探针。
+> 默认拒绝先于参数校验 —— 顺序反过来就等于送攻击者一个免费的存在性探针（3.0 起 scope 判定已取消）。
 
 ## 插件帧（issue #26 阶段 7）：把「装插件」暴露成一次 WS 调用
 
@@ -608,17 +581,16 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
 这条攻击面不是新开的（`REST /api/v1/settings/plugins` 一直允许有 `settings.write`
 的设备这么做），但阶段 7 把它挪到了通用面上，因此约束必须写清楚：
 
-- **权限**：全部十条都要 `settings.read` 或 `settings.write`；`DEFAULT_DEVICE_SCOPES`
-  不含 `settings.write`，设备必须被显式授予才能装/删/升/停用。
+- **权限**：3.0 起已无 scope 概念，配对设备对全部十条帧全权限；旧版 `settings.read`/`settings.write` 门槛与 `DEFAULT_DEVICE_SCOPES` 已取消。
 - **单一路径**：帧 → 端点只有 `kernel-allowlist.ts` 的 `KERNEL_FRAME_CALLS` 一张表，
-  与 `kernel-call` 共用同一个 `KernelCallService` ⇒ 默认拒绝、scope 判据、在飞表、
+  与 `kernel-call` 共用同一个 `KernelCallService` ⇒ 默认拒绝、在飞表、
   幂等全部同源；`tests/ws-kernel-frames.spec.ts` 断言「帧表里每个端点都在白名单内」，
   往表里塞一个没进白名单的端点会先红。
-- **`inspect` 按写权限放行**：它收任意 spec（可含远端 URL），解析会出网 —— 用
-  `settings.read` 就能让宿主替陌生地址发请求，所以按 `settings.write` 判。
+- **`inspect` 会出网（3.0 起权限门槛已取消）**：它收任意 spec（可含远端 URL），解析会出网 ——
+  旧版按 `settings.write` 判以防 `settings.read` 设备借宿主发请求；3.0 起无 scope，配对设备均可调用。
 - **不扩大内核能力**：`pluginManager` 不在钉死命名空间里是刻意选择 —— 它改的是
   profile 的插件配置，够不到本机凭据、也不起本桥的进程；安装脚本由内核自己的
-  白名单执行，桥只做 scope 与参数校验，不做二次判定。
+  白名单执行，桥只做参数校验，不做二次判定（3.0 起 scope 判定已取消）。
 - **能力面**：未协商 `dshrb-v1`（或宿主无该服务）时这十帧回 `NOT_IMPLEMENTED`，
   老客户端行为逐字不变。
 
@@ -651,7 +623,7 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
 `workspace-changes-summary` / `workspace-changes-diff` 两帧读内核可选服务
 `workspaceChanges` 的会话改动投影：
 
-- **权限**：两帧都要 `chat.read` scope，且会话必须对该设备可见（否则回
+- **权限**：3.0 起配对设备对两帧全权限（原 `chat.read` scope 门槛已取消）；会话可见性判据仍保留（否则回
   `SESSION_NOT_FOUND`，不泄露会话存在性）。
 - **不回显宿主绝对路径**：摘要**不返回 cwd 与快照 ID**，差异里的路径是根内相对路径；
   响应体不得出现宿主绝对路径（`tests/workspace-changes-frame.spec.ts` 有断言）。
@@ -662,11 +634,9 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
 
 **可证伪的断言**（每条都有测试认领）：
 
-- **写面必须有 settings.write**：六个新增插件帧里，`plugin-install-cancel` /
+- **写面权限（3.0 起）**：配对设备对六个新增插件帧（`plugin-install-cancel` /
   `plugin-bundle-set-enabled` / `plugin-entry-set-enabled` / `plugin-settings-mutate` /
-  `plugin-version-exemption-set` 需要 `settings.write`；`plugin-version-exemptions` 只需
-  `settings.read`。缺 scope 的设备拿到的**只有** `FORBIDDEN_SCOPE`，看不到端点是否存在、
-  参数对不对（授权先于业务分支）。
+  `plugin-version-exemption-set`）与 `plugin-version-exemptions` 均为全权限；旧版 `settings.write`/`settings.read` 分档与「缺 scope 回 `FORBIDDEN_SCOPE`」断言已取消。其余约束不受影响。
 - **布尔入参不做隐式转换**：`enabled` 必须是真正的布尔。`"false"` 这类字符串在进内核前
   就被拒（`BAD_REQUEST`），否则会把「关掉」当成「打开」。
 - **设置写入必须带 CAS token**：`plugin-settings-mutate` 的 `expectedRevision` 是必填的
@@ -710,8 +680,7 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
 - **改动即时生效**：落库后立刻通知设备工具 broker —— 取消该设备在途的调用，并给手机
   推一帧 `device-tools-permissions`。不通知的后果是「用户已经在电脑上撤了权，手机上
   的调用还在继续」。
-- **审计不落令牌**：每次改动写一条 `device.tool-permissions`（`deviceId` + 补丁内容），
-  不含任何令牌或凭据。
+- **不落令牌（原则仍有效，审计已取消）**：旧版每次改动写一条 `device.tool-permissions`（`deviceId` + 补丁内容），不含任何令牌或凭据；3.0 起审计不再产生记录，但「持久化记录不得含令牌/凭据」的原则不变。
 
 ## 分信道与二进制分帧（2026-12-03 起）
 
@@ -733,8 +702,7 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
 5. **入站上传块必须归属本连接**：`uploadId` 必须是这条连接在跑的传输（否则 `file-upload-not-found`），
    `offset` 必须等于下一个期望字节（否则 `file-upload-offset`），长度非空且不超 `chunkBytes`，
    且不得超过声明的总大小。断言：`tests/binary-framing.spec.ts` 与文件传输层的 offset 连续性用例。
-6. **二进制路径不改变授权判据**：文件字节走二进制帧，仍需 `files.read` / `files.write` scope、
-   仍受会话授权与根目录限制、仍做 SHA-256 校验 —— 二进制只是**取字节的方式**，不是新的权限面。
+6. **二进制路径不改变授权判据**：文件字节走二进制帧，仍受会话可见性与已登记根限制、仍做 SHA-256 校验（3.0 起 `files.read`/`files.write` scope 门槛已取消）—— 二进制只是**取字节的方式**，不是新的权限面。
 
 ### 消息增量的二进制副本（2026-12-03 起）
 
@@ -753,8 +721,7 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
 11. **图片的授权面与会话归属绑定，不靠路径**：图片走会话面（`sessionId` + `attachmentId`），
     不接受授权根路径 —— 根路径那条（文件）判据不能套到图片上。断言：
     `tests/ws-image-transfer.spec.ts` 的「会话不可见时拒绝，且不碰内核」。
-12. **上传与下载的 scope 分开**：上传要 `files.write`，下载要 `files.read`，
-    两者互不顶替（`files.read` 不能当上传许可）。断言：同文件的 scope 门两例。
+12. **上传与下载判据（3.0 起）**：scope 已取消，配对设备对上传/下载均全权限；旧版「上传 `files.write`、下载 `files.read` 互不顶替」的分档断言不再适用。其余完整性校验仍然有效。
 13. **完整性校验与跨连接隔离**：上传结束核对 SHA-256（不符即拒并清理 spool）；
     块必须 `offset` 连续且属本连接 —— 另一条连接不能接手进行中的上传。
     断言：同文件的校验与跨连接两例。
@@ -763,34 +730,6 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
 15. **回落是显式的，不假装成功**：宿主不支持流式图片上传时回
     `fallback:'inline-base64'`，由客户端决定怎么改；桥不在服务端悄悄换协议。
     断言：同文件的回落用例。
-
-## 「授权全部路径」逐设备位（2026-12-04 起）
-
-白名单是这个仓的默认安全模型。逐设备的 `allowAllPaths` 是**唯一**能整份取消它的授权，
-因此可证伪的断言如下（回归锚 `tests/all-paths.spec.ts`）：
-
-1. **默认关**：授权位没开的设备，根列表、`/roots/resolve`、`/roots/{id}/content` 的行为与
-   没有这个功能时逐字相同（根外路径仍是 `PATH_OUTSIDE_ROOTS`）。
-   断言：`is off by default` / `rejects an outside path for a device without the bit`。
-2. **只对那一台生效**：同一个库里、同一条根外路径，开了位的设备解析得到、没开的设备仍是
-   404/403。断言：`serves an outside path to the authorized device, and only to it`。
-3. **越界校验不因放权而消失**：合成盘符根只放宽「哪些根算你的」，路径内部的 `..` 逃逸、
-   中间段符号链接仍被拒（走的还是 `resolveAuthorizedPath` 那套逐段 `lstat`）。
-   断言：`still refuses .. escapes through a synthetic root`。
-4. **授权位进缓存键**：可见性缓存（2s）与会话清单缓存（3s）的键都带这一位，关掉后不会在
-   TTL 窗口内继续返回「全部根」那份结果。
-5. **解析与授权分离**：`rootsForResolution()` 永远含合成根且不读授权位 —— 它的结论按会话 id
-   缓存给所有设备复用；按设备算会把答案钉死给先连上的那台。
-   断言：`lets the authorized device see a root it was never granted` 与
-   `is off by default` 的「合成根只进解析、不进列表」两条。
-6. **改它必留痕**：单独改这一位落审计 `device.allow_all_paths`；随 scope/根一起改时进
-   `device.update` 载荷；缺省不给时保持原值（不会被一次 scope 更新顺手带回默认）。
-   断言：`flips the bit through PATCH /manage/devices/:id and audits device.allow_all_paths` /
-   `keeps the bit when a scope update omits it`。
-
-已知残余风险（如实记录）：打开后那台设备能读整台机器上的文件与会话，等价于把白名单换成
-「用户自己知道自己在干什么」。所以它只能由**回环管理员**打开、只影响被点的那台、可立刻关回、
-留审计，且撤销设备时随行消失。
 
 ## 路径威胁
 
@@ -811,5 +750,5 @@ wire path 拒绝绝对路径、盘符、UNC、反斜杠、空字节、空段、`
 - App 允许用户显式连接 `http://`，但连接页和设置持续提示明文令牌风险；不会把 HTTP 静默升级为强制 HTTPS。
 - 设备令牌使用 Android Keystore 中的应用专属 AES-GCM 密钥加密后落盘，不写日志、崩溃报告、剪贴板或明文偏好。
 - Release APK 使用独立生成的正式 keystore；keystore、别名和密码文件位于 App 仓库外且不得提交。Debug 构建不作为交付物。
-- App 只请求当前功能需要的 scope。Provider 设置使用 `settings.read/settings.write`；会话内审批沿用 `chat.read/chat.write`，但仍受对应 session/root grant、单次结果、服务端脱敏与审计约束，不能形成通用主机管理能力。
+- App 在 3.0 起不再按 scope 请求权限（配对即全权限）；Provider 设置与会话内审批仍受 session 可见性、单次结果、服务端脱敏约束，不能形成通用主机管理能力。
 - DSH 黑色鲸鱼图标取自 MIT 许可的上游 `apps/web/public/favicon.svg`，保留来源与许可说明。

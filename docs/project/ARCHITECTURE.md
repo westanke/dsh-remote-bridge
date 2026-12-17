@@ -8,7 +8,7 @@ flowchart LR
   APK["dsh-Chat (Flutter: Android / iOS / 鸿蒙)"] --> Listener["Configurable workspace listener"]
   Embedded --> Router["Versioned API router"]
   Listener --> Router
-  Router --> Auth["Pairing, devices and scopes"]
+  Router --> Auth["Pairing and devices"]
   Router --> Files["Authorized-root file service"]
   Router --> Chat["DSH ApiProxy and command adapter"]
   Router --> Settings["DSH settings and credential adapter"]

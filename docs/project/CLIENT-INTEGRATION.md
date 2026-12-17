@@ -274,20 +274,20 @@
 `invalid_time_zone` / `invalid_selector` / `invalid_prompt` / `subagent_session`，
 `types.ts:301`、`:598-602`），但 `ws-schedule.ts:165-170` 只转发 `{code,message}`，
 **细分码丢失**；REST 侧保留为 `details.reason`（`src/host/bff-schedule.ts:660-668`）。
-需要细分提示的客户端目前只能解析 `message` 或回落 REST。
+需要细分提示的客户端目前只能解析 `message`（旧版可回落 REST，但 REST 对等端点 3.0 已退役）。
 
-### 1.9 scope 口径（读一遍，别按文档写死）
+### 1.9 权限口径（3.0 起）
 
-`API.md:1051-1055` 写「需 `chat.*` scope」，但 `ws-schedule.ts:79` 实际是 `void principal`
-——**桥在定时任务帧上不做 scope 校验**（注释：内核 peer 本身是 owner）。
-所以：客户端仍应按 `chat.write` 申请授权（这是与 REST 一致的最小权限面），
-但不要依赖「没授权就必然被拒」来做安全判断。这是文档与实现的已知偏差，已记入
-[CAPABILITY-CLIENT-MATRIX.md](CAPABILITY-CLIENT-MATRIX.md) §3。
+3.0 起设备权限体系（scope/rootIds/allowAllPaths）已取消：配对即全权限，桥不再按 scope 过滤。
+旧文档「需 `chat.*` scope、但 `ws-schedule.ts` 不做校验」的偏差随权限体系一并作废——
+客户端不要再按旧文档申请或推断权限，也不要依赖「没授权就必然被拒」做安全判断。
+该历史偏差曾记入 [CAPABILITY-CLIENT-MATRIX.md](CAPABILITY-CLIENT-MATRIX.md) §3。
 
-### 1.10 回落 REST（只有两种合法理由）
+### 1.10 回落 REST（3.0 已退役）
 
-`AGENTS.md §1.1`：客户端先帧；只有「连不上 WS」或「对端老桥回 `NOT_IMPLEMENTED` / 无该帧」
-才回落。回落时注意 REST 与帧**字段名不同**：
+3.0 已删除定时任务/语音的 `/api/v1` REST 对等端点（含 `POST /api/v1/chat/schedules`），
+`BFF-REST-CONTRACT.md` 已作废。客户端不应再按「连不上 WS 就回落 REST」实现，定时任务与
+语音统一走 `/ws/mobile` 帧。下表是 2.x 的字段差异，仅作对接老桥的历史参考，当前版本不再适用：
 
 | 概念 | 帧（`schedule-create`） | REST（`POST /api/v1/chat/schedules`） |
 | --- | --- | --- |
@@ -297,7 +297,7 @@
 | 编辑 | `schedule-edit` `{id,action,patch}` | `PATCH /chat/schedules/{id}`，`text`/`timing`/`cron`/`timezone`/`enabled` |
 | 暂停/恢复 | `patch.active` | `enabled: false/true`（`ended` 不能恢复，409 + `details.reason:"SCHEDULE_ENDED"`） |
 
-完整 REST 语义见 [BFF-REST-CONTRACT.md](BFF-REST-CONTRACT.md) §2。
+（原 REST 语义见已作废的 BFF-REST-CONTRACT.md §2；当前版本请以 `/ws/mobile` 帧契约为准。）
 
 ### 1.11 客户端实现清单
 
@@ -386,9 +386,10 @@
 
 ## 3. 附件分块上传：进度语义
 
-> 这是 **REST 面**（`/api/v1`），不是帧。`attachments/uploads` 六条端点没有帧等价物，
-> 属于 `AGENTS.md §1.1` 登记为例外的「附件字节」类。客户端用 `attachment-chunked-upload-v1`
-> 判断主机是否支持。
+> 3.0 已退役 `attachments/uploads` 六条 REST 端点（见 `src/host/routes/files.ts` 的退役注释），
+> 以下六步端点表是 2.x 历史参考，当前版本请勿据此实现。附件字节改走 `/ws/mobile` 的
+> `message-open` / `message-chunk` / `message-finish` 分块帧或 `file-upload-*` 帧；
+> `attachment-chunked-upload-v1` 位仍保留声明，但其 REST 依据已不存在。
 
 ### 3.1 六步端点
 
@@ -495,16 +496,17 @@ open ──► 若 alreadyReceived 非空，跳过这些 index（续传）
 | 413 | `PAYLOAD_TOO_LARGE` | 文件 >256 MiB，或单块 >`chunkSize` | 换路径（拆文件/走工作区上传） |
 | 503 | `UPSTREAM_UNAVAILABLE` | 内核附件通道不可用 | 重试；持续失败提示主机异常 |
 
-（`src/host/bff-rest.ts:332-337` 统一把超限翻译成 413；错误体统一
-`{error:{code,message,requestId,details?}}`，见 `BFF-REST-CONTRACT.md` §0。）
+（`src/host/bff-rest.ts:332-337` 是 2.x 把超限翻译成 413 的历史位置；错误体统一
+`{error:{code,message,requestId,details?}}` 的契约见 `docs/api/openapi.yaml`，
+原 `BFF-REST-CONTRACT.md` 已作废。）
 
 ---
 
 ## 4. 三个协议面的取舍（写给评审）
 
-- 定时任务：**帧优先**，REST 只在老桥/无能力位时用。新字段（七种 timing、三种 target）
-  帧与 REST 都支持，但 REST 的 `text` vs 帧的 `prompt` 是历史包袱。
+- 定时任务：3.0 起**只有 `/ws/mobile` 帧**，REST 对等端点已删除（旧桥才可能回落 REST）。
+  七种 `timing`、三种 `target` 均以帧为准；REST 的 `text` vs 帧的 `prompt` 只是历史包袱。
 - 后台任务：帧优先，REST 的 output 字段叫 `text/next/lossy`，帧叫 `output/nextCursor/truncated`
   ——同一份数据两套名字，客户端别混用（`API.md:546-650`）。
-- 附件上传：**只有 REST**，且是 `AGENTS.md §1.1` 登记的例外（附件字节没有帧等价物）。
-  客户端不要等一个不存在的 `attachment-upload` 帧。
+- 附件上传：3.0 起改走 `message-open` / `message-chunk` / `message-finish` 分块帧
+  （大消息）与 `file-upload-*` 帧（工作区文件），不再有「只有 REST」的例外。

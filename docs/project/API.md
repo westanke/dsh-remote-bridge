@@ -105,8 +105,6 @@ curl -X POST http://127.0.0.1:3090/manage/config/text \
 | --- | --- |
 | `displayName` | 电脑显示名，缺省取本机主机名 |
 | `deviceName` | 设备名（写进 `devices` 表，便于日后吊销），缺省 `Mobile device`（**平台无关**；设备第一次带身份连上来时会被自动换成「平台 · 型号」） |
-| `scopes` | 设备权限，缺省为 5 项**非破坏性**权限（不含 `files.delete` / `settings.write`） |
-| `rootIds` | 授权的根，缺省为全部已注册根 |
 | `port` | 自动探测地址时拼接的端口，缺省取**实际监听端口**，取不到才用 `3090`（改过监听端口的机器上，按 3090 探测出来的地址全是死的） |
 | `endpoints` | 显式指定地址 `[{label, baseUrl}]`；缺省时自动探测本机非回环地址（IPv4/IPv6） |
 | `includeTunnel` | `true` 表示「**没跑就把隧道开起来**」并把它的公网地址排进候选第一位（v2.16.0）。缺省 `false`：生成文本是只读动作，不许它偷偷拉起公网入口；隧道没启用时回 `400 TUNNEL_DISABLED`，12 秒内拿不到地址回 `504 TUNNEL_URL_TIMEOUT` |
@@ -394,30 +392,9 @@ curl "http://192.168.1.20:3090/api/v1/roots/resolve?path=%2Fmedia%2Fdata%2Fproje
 
 安全校验复用文件接口的同一套逻辑（逐段 `lstat`、拒绝路径中的符号链接），因此字符串前缀匹配的局限不会导致越权读取。拿到 `rootId` 与相对路径后，读取内容仍走上面的 `/roots/{rootId}/content`。
 
-### 「授权全部路径」（逐设备，2026-12-04）
-
-默认模型是白名单：用户登记授权根，设备再逐根授权，所有文件与会话面都在这份交集里过滤。
-**逐设备**的 `allowAllPaths` 位被打开时，那台设备不再按根过滤（换来的便利是 agent 在根外
-干活时手机也看得到那些会话与产物）。它是本仓第一条「一键取消白名单」的授权，所以三条纪律：
-
-- **默认关**，只能由回环管理员在「📱 手机设置」的设备卡里逐台打开（保存前确认）；
-- **只影响被点的那台手机**：判据是认证那一刻取下的 `principal.allowAllPaths` 快照，
-  改它会让设备版本号递增，已连着的 WS 在下一帧前重建 principal；
-- **可追溯、可立刻关回去**：单独改这一位落审计 `device.allow_all_paths`；随 scope/根
-  一起改则进 `device.update` 的载荷。撤销设备时这一位随行一起消失。
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| `PATCH` | `/manage/devices/{deviceId}` | 请求体可给 `{name?, scopes?, rootIds?, allowAllPaths?}`。只给 `allowAllPaths` 是合法请求（单独改授权位）；只给 `scopes`/`rootIds` 时**缺省的 `allowAllPaths` 保持原值**（不会被顺手带回默认）。响应是改后的 `DeviceView` |
-
-打开后 `/api/v1/roots` 会多出**合成盘符根**（Windows 每个存在的盘一条、POSIX 一条），
-id 形如 `all-paths:D` / `all-paths:root`。它们**不落 roots 表**、不能删不能改，
-`/roots/{id}/entries|content` 与 `/roots/resolve` 对它们照常可用（越界与符号链接校验不变）。
-已登记的具体根仍然**优先**：最长匹配先命中具体根，客户端拿到的 `rootId` 因此更具体。
-
 ## 创建 DSH 会话
 
-`GET /chat/workspaces` 返回当前设备授权根内、由 DSH WebUI 登记的工作区；它与插件文件管理的 `/roots` 是两个不同概念。响应只包含不透明 `workspaceId`、标题、所属 `rootId` 和根内相对路径，不返回服务器绝对路径。没有获准的 DSH 工作区时返回空列表，客户端不得拿文件根标签代替。
+`GET /chat/workspaces` 返回已登记根内、由 DSH WebUI 登记的工作区（3.0 起所有配对设备可见全部已登记根）；它与插件文件管理的 `/roots` 是两个不同概念。响应只包含不透明 `workspaceId`、标题、所属 `rootId` 和根内相对路径，不返回服务器绝对路径。没有 DSH 工作区时返回空列表，客户端不得拿文件根标签代替。
 
 `GET /chat/agent-presets` 返回 DSH 当前可用的 Agent 模式及默认项。客户端使用所选 `workspaceId` 和可选 `agentPreset` 调用 `POST /chat/sessions`。为兼容早期客户端，`rootId + path` 创建方式仍保留，但新客户端应优先使用 `workspaceId`。
 
@@ -425,7 +402,7 @@ id 形如 `all-paths:D` / `all-paths:root`。它们**不落 roots 表**、不能
 
 `PUT /chat/sessions/{sessionId}/agent-preset` 可重新组合空白会话的 Agent Preset。DSH 只允许在第一条消息被接受前切换；会话开始后返回 `409 AGENT_PRESET_LOCKED`，客户端应展示当前 Agent 但禁用切换。
 
-`GET /chat/permission-presets` 返回可选权限档位清单（`options` 与部署默认 `defaultPreset`），scope 与 agent-presets 同为 `chat.read`。
+`GET /chat/permission-presets` 返回可选权限档位清单（`options` 与部署默认 `defaultPreset`）；3.0 起配对设备全权限（旧版 `chat.read` 门槛已取消）。
 
 **为什么必须单开一条**：内核把预设清单放在**独立的远程服务** `permissionPresets.catalog()` 上，而会话投影里那条 `permissions` wire 视图**只产 `currentValue`**（`wire.view: state => ({ currentValue })`）。两者没有任何交叉引用，客户端能读到「当前档位」却列不出候选 —— Android 客户端 v2.2.44 的权限档位 Pill 与 ⋯ 菜单权限项因此在真机上**从不渲染**（PARITY 上当时误标为 `done`）。候选不在投影里，所以插件必须自己透出来；清单是**进程级**的，客户端连上时取一次即可。形状由 `normalizePermissionCatalog` 收敛：丢弃没有 `value` 的行、`name` 缺失时退回 `value`、空串 `description` 不透传（否则客户端会渲染出一行空白副标题）。
 
@@ -449,9 +426,9 @@ id 形如 `all-paths:D` / `all-paths:root`。它们**不落 roots 表**、不能
 > **3.0.x 起本节描述的 REST 端点大部分已删除**（见上文「协议面状态与弃用表」§1）；
 > 下面保留的是**帧语义的历史参考**，机器真值以 `openapi.yaml` 的 `paths` 为准。
 
-需要新的会话工作区时，客户端先用授权的 `rootId + relativePath` 调用 `POST /chat/workspaces`（已删除，改用 `workspace-create` / `workspaces` 帧）。服务端确认目标是现有目录且仍位于设备授权根内，再通过 DSH `workspace.create` 登记；响应只返回不透明工作区信息。该接口不会创建本地目录，目录应先通过文件 API 创建。
+需要新的会话工作区时，客户端先用 `rootId + relativePath` 调用 `POST /chat/workspaces`（已删除，改用 `workspace-create` / `workspaces` 帧）。服务端确认目标是现有目录且仍位于已登记根内，再通过 DSH `workspace.create` 登记；响应只返回不透明工作区信息。该接口不会创建本地目录，目录应先通过文件 API 创建。
 
-`PATCH /chat/workspaces/{workspaceId}` 重命名可见工作区，`DELETE` 只移除 DSH 工作区登记，不删除目录、文件或会话日志。两者都要求 `chat.write`，并在调用宿主前重新验证工作区仍位于设备授权根内。
+`PATCH /chat/workspaces/{workspaceId}` 重命名可见工作区，`DELETE` 只移除 DSH 工作区登记，不删除目录、文件或会话日志。3.0 起配对设备全权限（旧版 `chat.write` 门槛已取消）；调用宿主前仍重新验证工作区位于已登记根内。
 
 `PATCH /chat/sessions/{sessionId}` 重命名会话；`POST .../fork` 在 DSH 完成的事件边界分叉并继承历史、工作目录和配置；`POST .../archive` 把会话加入 DSH 归档集合。归档会话从默认 `GET /chat/sessions` 结果中隐藏，但日志保留。所有操作同时执行 `chat.write` 与 session/root 授权检查。
 
@@ -704,7 +681,7 @@ WS 等价帧：`subagent-history {leadSessionId, subagentId, beforeSeq?, maxMess
 
 授权分两步，缺一不可：
 
-1. **Lead 必须可见**：`{leadSessionId}` 走完全没变的既有规则（设备 scope + 授权根 + 归档状态）。
+1. **Lead 必须可见**：`{leadSessionId}` 走既有规则（会话可见性 + 归档状态；3.0 起无设备 scope / 逐设备授权根）。
 2. **成员关系必须由内核背书**：读 Lead 的会话投影，要求 `{subagentId}` 出现在
    `subagentCatalog[].id`（或 `agentTeam.members[].id`）里。这份目录是内核为这个 Lead
    亲手发布的，不是桥维护的白名单 —— 猜一个 sessionId 来读别人的会话在这里不成立。
@@ -1043,7 +1020,7 @@ assistant 消息，只有最后那条含正文。桥此前只送了 `role`，客
 完整清单与每项的契约依据见 `src/host/capabilities.ts` 与 `tests/capabilities.spec.ts` ——
 后者会拿依据去 OpenAPI/AsyncAPI 里逐条核对，防止「文档说支持、契约里没有」。
 
-**2026-10-28 新增的三个位**（都在 `docs/project/BFF-REST-CONTRACT.md` 里有对应端点）：
+**2026-10-28 新增的三个位**（原 REST 对等端点契约见 `docs/api/openapi.yaml`；3.0 起这些 REST 端点已退役，下表保留作历史依据）：
 
 | 能力位 | 契约依据 | 运行时降级 |
 | --- | --- | --- |
@@ -1095,7 +1072,7 @@ assistant 消息，只有最后那条含正文。桥此前只送了 `role`，客
 
 只读端点白名单：`hello` / `state` / `chat` / `room-chat` / `notices` / `avatar` / `room-progress` / `group-rows` / `group-search` / `group-relay-replies` / `models`。其中 `room-progress` / `group-rows` / `group-search` 要求 `roomId` 可见，`group-relay-replies` 要求 `sessionId` 可见，`chat` / `avatar` 等沿用顶部实体归属判权；返回数据按同一可见性快照裁剪。
 
-写端点白名单（不在此列表一律 `ds-bot/unsupported`）：`send` / `answer-question` / `view-reply` / `approval-answer` / `dismiss-question` / `dismiss-view` / `stop-member-work` / `stop-room-work` / `resume-room-pause` / `stop-chat` / `stop-agent` / `stop-subagent` / `resume` / `resume-work` / `abandon-work` / `cancel-work` / `group-new-part` / `goal-draft` / `goal-control` / `task-note` / `task-cancel` / `room-todo` / `create-room` / `update-room` / `delete-room` / `create-bot` / `update-bot` / `duplicate-bot` / `delete-bot` / `set-main` / `set-flags`。写请求执行前会用当前 `state` 构造可见性并逐个校验目标实体（群聊/Bot/卡片/审批/暂停工作/Zen 目标等），隐藏目标统一 `ds-bot/not-found`；`create-bot` / `duplicate-bot` / `delete-bot` / `set-main` 需要 `allowAllPaths`（管理面），其余按实体可见性。`send` 只接受纯文本（`sessionId` + `text` + 可选 `mode: 'queue'|'steer'`），桥把 `callId` 作为上游 `requestId` 注入以复用 DS Bot 的去重；响应按写后可见性重新裁剪（state-like 响应过 `filterDsBotState`，其余过 `sanitizeDsBotValue`）。
+写端点白名单（不在此列表一律 `ds-bot/unsupported`）：`send` / `answer-question` / `view-reply` / `approval-answer` / `dismiss-question` / `dismiss-view` / `stop-member-work` / `stop-room-work` / `resume-room-pause` / `stop-chat` / `stop-agent` / `stop-subagent` / `resume` / `resume-work` / `abandon-work` / `cancel-work` / `group-new-part` / `goal-draft` / `goal-control` / `task-note` / `task-cancel` / `room-todo` / `create-room` / `update-room` / `delete-room` / `create-bot` / `update-bot` / `duplicate-bot` / `delete-bot` / `set-main` / `set-flags`。写请求执行前会用当前 `state` 构造可见性并逐个校验目标实体（群聊/Bot/卡片/审批/暂停工作/Zen 目标等），隐藏目标统一 `ds-bot/not-found`。3.0 起已无 scope/rootIds/allowAllPaths 概念，配对设备即全权限，所有写端点统一按实体可见性放行（原 `create-bot` 等需 `allowAllPaths` 的管理面门槛已取消）。`send` 只接受纯文本（`sessionId` + `text` + 可选 `mode: 'queue'|'steer'`），桥把 `callId` 作为上游 `requestId` 注入以复用 DS Bot 的去重；响应按写后可见性重新裁剪（state-like 响应过 `filterDsBotState`，其余过 `sanitizeDsBotValue`）。
 
 **2026-11-28 新增的位**（会话置顶；只有帧，没有 REST —— 新能力只进 `/ws/mobile`）：
 
@@ -1285,7 +1262,7 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
     `terminal` / `sandbox` / `dynamicCordisRunner` / `workspaceFiles` / `fileUploads` /
     `settings` / `credentials` / `account` / `liveshareShares` / `cuaAccess` / `forgePanel` /
     `agentTeams` 十二个命名空间**钉死在桥内**，无论内核是否新增端点都不外放。
-    每条端点的 scope 与 REST 侧同一份判据（`auth.ts` 的 `requireScope`），**另有第二维**：
+    3.0 起已无 scope 概念，配对设备对每条端点都是全权限；**仍保留第二维**会话可见性判据：
     会话类端点（`session/state`、`messageFeedback/*`、`workspace/pin*`）必须通过
     `chat.isSessionAuthorized` —— 内核网关那侧看到的是 owner 主体，它自己的会话过滤恒放行，
     这一维只能由桥来判（见 SECURITY.md 断言 2）。`session/search` 的结果在返回前按同一判据
@@ -1348,12 +1325,12 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | `commands` / `command-options` / `command-select` | 命令目录与通用二级菜单 | `command-options`：`sessionId`、`command`（仅 `model`/`permission`）；`command-select`：再加 `optionId`（model 的 id 为 base64url 的 `[provider,model]`，opaque 原样回传；permission 为档位 value，提交走 `/permission <id>`） |
 | `workspace-changes-summary` | 拉会话某轮改动摘要（能力位 `workspace-changes-v1`，2026-12-03） | `requestId`（≤128）,`sessionId`（≤2048）,`seq`（非负安全整数）；应答 `workspace-changes-summary` 带 `{requestId,sessionId,seq,summary}`，`summary` 为 `{turn,total,added,deleted,files[]}`，**不含 cwd 与快照 ID**；`files` 保留原始数组下标供 diff 定位。要 `chat.read` 且会话可见；缺内核可选服务 `workspaceChanges` 回 `workspace-changes-unavailable`，无该轮摘要回 `workspace-changes-missing` |
 | `workspace-changes-diff` | 拉单个改动文件的行级差异（同上能力位） | 另带 `index`（摘要 `files` 数组下标，非负整数）；应答 `workspace-changes-diff` 带 `{requestId,sessionId,seq,index,diff}`，`diff` 为 `{kind:'text'\|'binary'\|'oversized',...}`，text 带 `hunks[]`（每行保留 `+`/`-`/空格前缀） |
-| `session-read-subscribe` | 订阅会话已读/未读记录（能力位 `session-read-v1`，issue IL2FG6，2026-12-13） | 无参数（`requestId?`）；幂等，再次订阅会 abort 旧流。要 `chat.read`。服务端回一条 `session-read`（`{type:'baseline',items:SessionReadState[]}`），之后每条变更一条 `session-read`（`{type:'changed',state}`）；流结束回 `session-read-end`。**记录形状原样透传内核**：`SessionReadState = {sessionId,completedTurn,failed,readTurn,manualUnread}`，存宿主内存、重启即丢。**每条记录都按设备授权根过滤**（`principal.rootIds`）：baseline 逐条判可见、全部不可见回 `items:[]`，changed 不可见整帧丢弃 —— 内核的 `follow` 走 owner 身份、不做设备过滤 |
+| `session-read-subscribe` | 订阅会话已读/未读记录（能力位 `session-read-v1`，issue IL2FG6，2026-12-13） | 无参数（`requestId?`）；幂等，再次订阅会 abort 旧流。服务端回一条 `session-read`（`{type:'baseline',items:SessionReadState[]}`），之后每条变更一条 `session-read`（`{type:'changed',state}`）；流结束回 `session-read-end`。**记录形状原样透传内核**：`SessionReadState = {sessionId,completedTurn,failed,readTurn,manualUnread}`，存宿主内存、重启即丢。3.0 起设备授权根（`principal.rootIds`）已取消，配对设备可见全部已登记根下的会话；`baseline`/`changed` 不再按设备根过滤（DS Bot 内部隐藏会话等既有过滤仍保留）—— 内核的 `follow` 走 owner 身份，本层也不再做设备过滤 |
 | `session-read-unsubscribe` | 退订会话已读流 | 无参数；静默生效（不回应答帧） |
-| `session-read-mark` | 改一条记录的读位 | `sessionId`（≤2048）,`mark` = `{type:'unread'}` \| `{type:'read'\|'acknowledge',throughTurn:<非负整数>}`；要 `chat.write`。成功回 `session-read-marked`（`{sessionId,mark}`）；入参不合法回 `INVALID_PARAMS`，缺服务回 `session-read/unavailable`，会话不在授权根内回 `SESSION_FORBIDDEN` |
+| `session-read-mark` | 改一条记录的读位 | `sessionId`（≤2048）,`mark` = `{type:'unread'}` \| `{type:'read'\|'acknowledge',throughTurn:<非负整数>}`；3.0 起配对设备全权限（旧 `chat.write` 门槛已取消）。成功回 `session-read-marked`（`{sessionId,mark}`）；入参不合法回 `INVALID_PARAMS`，缺服务回 `session-read/unavailable`，会话不在已登记根内回 `SESSION_FORBIDDEN` |
 | `ds-bot-call` | DS Bot 只读端点调用（能力位 `ds-bot-v1`，issue IL2S3S，2026-12-14） | `endpoint`（白名单：`hello` / `state` / `chat` / `room-chat` / `notices` / `avatar` / `room-progress` / `group-rows` / `group-search` / `group-relay-replies` / `models`）,`payload?`（按端点字段白名单，载荷 ≤16KB；`notices` 游标字段为 `since`）。要 `chat.read`。远程调用走 owner 身份（内核不做设备过滤），桥按 `state` 中 `bots` / `rooms` / `agents` 的会话归属用 `chat.isSessionAuthorized` 构造可见性并过滤所有返回数据（含 `work.paused` 两端归属、`capabilities` 按 `createdBy` 裁剪、`mainBotId(s)` 仅留可见 Bot、`notices` 丢弃无归属条目并保留 `boot`/`seq`/`reset`）；不可见实体与不存在统一回 `ds-bot/not-found`；未知 feed 事件丢弃。调用超时 30s。成功回 `ds-bot-result`（`{ok:true, endpoint, value}`）；缺 `chat.read` 回 `ds-bot-forbidden`，缺服务回 `ds-bot-unavailable`，其余错误走 `ds-bot/*` 错误码的 `error` 帧 |
-| `ds-bot-write` | DS Bot 团队协作写操作（能力位 `ds-bot-write-v1`，issue IL2S3S，2026-12-15） | `callId`（1–256 字符，客户端铸的幂等键）,`endpoint`（写白名单，见上）,`payload?`（严格字段白名单，未知字段拒绝，载荷 ≤64KB）。要 `chat.write`。执行前校验实体归属；`create-bot` / `duplicate-bot` / `delete-bot` / `set-main` 需 `allowAllPaths`。成功回 `ds-bot-write-result`（`{ok:true, endpoint, callId, value}`）；同一设备/端点/callId 的 24h 内成功结果幂等回放，并发重复只发一次上游；缺 scope 回 `ds-bot-forbidden`，缺服务回 `ds-bot-unavailable`，上游 `bot/stale` → `ds-bot/conflict`，写超时/断连 → `ds-bot/outcome-unknown`（结果未知，不可自动重试），其余走 `error` 帧 |
-| `ds-bot-feed-subscribe` | 订阅 DS Bot 实时推送流（能力位 `ds-bot-v1`，issue IL2S3S） | 无参数；要 `chat.read`。内核 `dsBot/feed` 事件经桥按可见性过滤后作为 `ds-bot-feed`（`{event, data}`）推送；流结束或订阅失败回 `ds-bot-feed-end`（`{reason, code?, message?}`）；缺 scope 回 `reason:'forbidden'`，缺服务回 `reason:'unavailable'` |
+| `ds-bot-write` | DS Bot 团队协作写操作（能力位 `ds-bot-write-v1`，issue IL2S3S，2026-12-15） | `callId`（1–256 字符，客户端铸的幂等键）,`endpoint`（写白名单，见上）,`payload?`（严格字段白名单，未知字段拒绝，载荷 ≤64KB）。执行前校验实体归属；3.0 起无 scope/allowAllPaths 概念，配对设备对各写端点均为全权限。成功回 `ds-bot-write-result`（`{ok:true, endpoint, callId, value}`）；同一设备/端点/callId 的 24h 内成功结果幂等回放，并发重复只发一次上游；缺服务回 `ds-bot-unavailable`，上游 `bot/stale` → `ds-bot/conflict`，写超时/断连 → `ds-bot/outcome-unknown`（结果未知，不可自动重试），其余走 `error` 帧 |
+| `ds-bot-feed-subscribe` | 订阅 DS Bot 实时推送流（能力位 `ds-bot-v1`，issue IL2S3S） | 无参数；3.0 起配对设备即全权限。内核 `dsBot/feed` 事件经桥按可见性过滤后作为 `ds-bot-feed`（`{event, data}`）推送；流结束或订阅失败回 `ds-bot-feed-end`（`{reason, code?, message?}`）；缺服务回 `reason:'unavailable'` |
 | `ds-bot-feed-unsubscribe` | 退订 DS Bot 推送流（同上能力位） | 无参数；结束当前流并回 `ds-bot-feed-end {reason:'unsubscribed'}`（不回应答帧） |
 | `device-tools-register` | 手机登记能力模块（能力位 `device-tools-v1`，2026-12-03） | `version`(1),`requestId`（≤128）,`capabilityRevision`（≥1 的单调计数）,`platform?`('ios'\|'android'),`modules[]`（≤7 项，`{id,enabled,available,tools?}`；**不写 `tools` 表示该模块用旧版工具集**，写了则与服务端工具目录取交集，手机不能自造能力）,`permissionChanges?`（7 模块的布尔补丁；给未同时 enabled+available 的模块授权会被拒 `permission_save_failed`）。应答 `device-tools-registered` 带新的 `connectionLeaseId` 与生效权限 |
 | `device-tools-status` | 问本连接是否已登记 | `version`(1),`requestId`；应答 `device-tools-status` 带 `status` = `registered`\|`not-registered`，只有**登记 owner 连接**看得到模块与权限 |
@@ -1378,10 +1355,10 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | `session-cancel` / `session-archive` / `session-rename` / `fork` | 会话生命周期 | `sessionId` |
 | `session-pin` / `session-unpin` | 置顶/取消置顶会话（能力位 `session-pin-v1`） | `sessionId`；应答 `session-pinned` / `session-unpinned` 带 `{sessionId, pinnedSessionIds}`（完整集合，最近置顶在前）。越权 id 回 `SESSION_NOT_FOUND`；重复操作幂等 |
 | `session-wait` | 长轮询会话状态（DSH 0.2.2 `session/wait`，P2-C） | `sessionId`, `timeoutMs?`（1–120000，缺省 30000）, `afterSeq?`, `maxMessages?`（1–200）；应答 `session-waited` 带 `{sessionId, wait:{reason:'idle'\|'input-required'\|'timeout', state, output}}` 原样透传内核结果 |
-| `file-list` | 授权根内目录列举（`GET /roots/{rootId}/entries` 的帧等价物） | `rootId?` + `path?`（**根内相对路径**，缺省 `''` = 根目录）、`limit?`、`cursor?`。**2026-11-28 修正**：给了 `rootId` 时相对 `path` 就按该根解析（此前非空 `path` 一律当宿主绝对路径）；不带 `rootId` 的相对路径落首个授权根；**绝对宿主路径仍兼容**，但必须命中授权根，否则 `PATH_OUTSIDE_ROOTS`；`..` 等非法段回 `PATH_INVALID`，未授权/不存在的 `rootId` 回 `ROOT_NOT_FOUND`；需 `files.read` |
-| `directory-create` / `workspace-create` / `workspace-update` / `workspace-delete` | 目录与工作区操作（后两帧需 `workspace-manage-v1`，2026-11-28） | `directory-create`/`workspace-create`：`rootId?`,`path`（`directory-create` 还可带 `name`），均限授权根内；授权根内浏览用 `file-list`。`workspace-update`：`workspaceId`+`name` → `workspace-updated {workspace}`；`workspace-delete`：`workspaceId` → `workspace-deleted {workspaceId}`；均需 `chat.write`，不可见 id 回 `WORKSPACE_NOT_FOUND` |
-| `file-write` / `file-rename` / `file-delete` | 文件写/改名/删除（能力位 `file-write-v1`，2026-11-28） | `rootId?` + 根内相对 `path`（`file-rename` 用 `from`/`to`）；`file-write` 另带 `content`（**标准 base64**，上限与 REST `PUT …/content` 同源、默认 20 MiB）、`expectedSha256?`（64 hex；不符回 `SHA256_MISMATCH`）、`createParents?`；写覆盖由桥补 ETag 前置条件。回 `file-written {rootId,path,size,sha256}` / `file-renamed {rootId,from,to}` / `file-deleted {rootId,path,trashId}`。需 `files.write`，`file-delete` 需 `files.delete`。路径以根内相对路径为主；`file-rename` 的 `from`/`to` 与 `file-delete` 的 `path` 也兼容授权根内的宿主绝对路径（realpath 归一后必须落在同一根，否则 `PATH_OUTSIDE_ROOTS`），应答仍回相对路径 |
-| `trash-list` / `trash-restore` | 回收站列表/恢复（能力位 `file-trash-v1`，2026-11-28） | `trash-list`：`limit?`（默认 200、上限 500）→ `{entries:[{trashId,rootId,path,kind,deletedAt,size}]}`，只列本设备授权根；需 `files.read`。`trash-restore`：`trashId`,`overwrite?` → `{rootId,path}`；未知/已恢复回 `TRASH_NOT_FOUND`，别人的根回 `ROOT_FORBIDDEN`，目标已存在回 `RESTORE_CONFLICT`（`overwrite:true` 先把占位项移进回收站再重试一次）；需 `files.delete` |
+| `file-list` | 已登记根内目录列举（`GET /roots/{rootId}/entries` 的帧等价物） | `rootId?` + `path?`（**根内相对路径**，缺省 `''` = 根目录）、`limit?`、`cursor?`。**2026-11-28 修正**：给了 `rootId` 时相对 `path` 就按该根解析（此前非空 `path` 一律当宿主绝对路径）；不带 `rootId` 的相对路径落首个已登记根；**绝对宿主路径仍兼容**，但必须命中已登记根，否则 `PATH_OUTSIDE_ROOTS`；`..` 等非法段回 `PATH_INVALID`，不存在的 `rootId` 回 `ROOT_NOT_FOUND`；3.0 起配对设备全权限（旧 `files.read` 门槛已取消） |
+| `directory-create` / `workspace-create` / `workspace-update` / `workspace-delete` | 目录与工作区操作（后两帧需 `workspace-manage-v1`，2026-11-28） | `directory-create`/`workspace-create`：`rootId?`,`path`（`directory-create` 还可带 `name`），均限已登记根内；根内浏览用 `file-list`。`workspace-update`：`workspaceId`+`name` → `workspace-updated {workspace}`；`workspace-delete`：`workspaceId` → `workspace-deleted {workspaceId}`；3.0 起配对设备全权限（旧 `chat.write` 门槛已取消），不可见 id 回 `WORKSPACE_NOT_FOUND` |
+| `file-write` / `file-rename` / `file-delete` | 文件写/改名/删除（能力位 `file-write-v1`，2026-11-28） | `rootId?` + 根内相对 `path`（`file-rename` 用 `from`/`to`）；`file-write` 另带 `content`（**标准 base64**，上限与 REST `PUT …/content` 同源、默认 20 MiB）、`expectedSha256?`（64 hex；不符回 `SHA256_MISMATCH`）、`createParents?`；写覆盖由桥补 ETag 前置条件。回 `file-written {rootId,path,size,sha256}` / `file-renamed {rootId,from,to}` / `file-deleted {rootId,path,trashId}`。3.0 起配对设备全权限（旧 `files.write` / `files.delete` 门槛已取消）。路径以根内相对路径为主；`file-rename` 的 `from`/`to` 与 `file-delete` 的 `path` 也兼容已登记根内的宿主绝对路径（realpath 归一后必须落在同一根，否则 `PATH_OUTSIDE_ROOTS`），应答仍回相对路径 |
+| `trash-list` / `trash-restore` | 回收站列表/恢复（能力位 `file-trash-v1`，2026-11-28） | `trash-list`：`limit?`（默认 200、上限 500）→ `{entries:[{trashId,rootId,path,kind,deletedAt,size}]}`，只列已登记根（3.0 起配对设备可见全部，旧 `files.read` 门槛已取消）。`trash-restore`：`trashId`,`overwrite?` → `{rootId,path}`；未知/已恢复回 `TRASH_NOT_FOUND`，不属于已登记根回 `ROOT_FORBIDDEN`，目标已存在回 `RESTORE_CONFLICT`（`overwrite:true` 先把占位项移进回收站再重试一次） |
 | `agent-team` / `subagents` | 智能体团队/子会话目录（只读会话投影） | `sessionId`, `requestId?`（应答回显，见上）；回 `projectionState:'ready'|'unavailable'|'migration-required'` |
 | `subagent-history` | 子会话历史（能力位 `subagent-history-v1`，2026-11-28） | `leadSessionId`,`subagentId`,`beforeSeq?`,`maxMessages?`；先按投影验成员关系（非成员回 `SUBAGENT_NOT_FOUND`），再代理内核 `sessions.history`；回 `subagent-history {leadSessionId,subagentId,events,hasMore,…}`；需 `chat.read` |
 | `speech-catalog` / `speech-subscribe` / `speech-unsubscribe` / `speech-configure` / `speech-prepare` / `speech-cancel-preparation` / `speech-transcribe` / `speech-cancel` | 官方语音输入（纯代理内核 speech Remote） | `requestId?`（应答回显；`speech-state` 等推送帧自带的是订阅上下文里那个 id，不跟随本次请求），transcribe 带 `audioBase64`（16k PCM16 WAV，≤4 MiB）、`providerId?`、`language?` |
@@ -1450,7 +1427,7 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 
 > **阶段 8（issue #26 / MOB-012）删掉的声明**：`search` / `defaults` / `set-default` /
 > `directories` 曾经声明在词表里，但只会回结构化 `NOT_IMPLEMENTED`
-> （内核没有对应通道，或 `directories` 与「仅授权根可见」的安全模型冲突）。声明一个永远不工作的帧
+> （内核没有对应通道，或 `directories` 与「仅已登记根可见」的模型冲突）。声明一个永远不工作的帧
 > 等于把「能力暂缺」当承诺，所以这 4 个名字已从 `ClientFrameType` 与 AsyncAPI enum 删除；
 > 再发送它们与拼错帧同路，回 `UNKNOWN_TYPE`。仍声明、但当前连接/内核缺能力的帧（插件族在
 > 没协商 `dshrb-v1` 或宿主无 `pluginManager` 时）继续回 `NOT_IMPLEMENTED`。
@@ -1536,15 +1513,18 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 `agent-team`/`subagents` 只读内核会话投影（`sessionController.projections` 的 `agentTeam`/`subagentCatalog` 键）；`speech-*` 与 `schedule-*` 不自带能力，全部代理内核通过 Typert Remote 发布的 `speech`/`schedule` 服务（插件以宿主 owner peer 代发）。这些服务只在较新内核（DSH 0.2.1-rc.2+ 提供 Gateway；schedule 的 create/edit 自 0.2.2 起才在远程面上）提供；老内核缺服务时：
 
 - `speech-catalog` 回 `{kind:'speech-catalog', available:false, providers:[], code:'speech/unavailable'}`，其余 `speech-*` 回 `error code:'speech/unavailable'`；
-- `schedule-*` **先判 scope**（读面 `schedule-catalog`/`schedule-list`/`schedule-history`/`schedule-view` 要 `chat.read`，写面 `schedule-create`/`schedule-edit`/`schedule-update`/`schedule-delete`/`schedule-run`/`schedule-delete-inactive` 要 `chat.write`）：缺 scope 回 `error code:'FORBIDDEN_SCOPE'`，`message` 形如 `schedule-create needs chat.write scope.`，并带 `requestId`/`requestType`；**授权先于** `sessionId`/`id`/`expected` 参数校验与 `schedule/unavailable`，所以单 chat.read 设备拿不到「服务是否可用」或「参数对不对」的差异信号。scope 齐备后内核缺服务才回 `error code:'schedule/unavailable'`。
+- `schedule-*`：3.0 起已无 scope 概念，配对设备对读面（catalog/list/history/view）与写面（create/edit/update/delete/run/delete-inactive）均为全权限；旧版「先判 `chat.read`/`chat.write`，缺 scope 回 `error code:'FORBIDDEN_SCOPE'`」的行为已取消。内核缺服务仍回 `error code:'schedule/unavailable'`（带 `requestId`/`requestType`）。
 
 客户端据此走等价 REST `/api/v1/*` 兜底，不把「服务端较旧」误判成「本来没有数据」。
 
-## REST 对等面（语音 / 定时任务 / 分块上传）
+## REST 对等面（3.0 已退役，历史参考）
 
-`/ws/mobile` 里的 `speech-*`、`schedule-*` 与 `file-upload-*` 三域在 REST 侧有一套**同语义**的
-对等端点（契约：[BFF-REST-CONTRACT.md](BFF-REST-CONTRACT.md)）。App 可以先连 WS：连不上、
-或该内核没注入对应服务时，退回这里而不是报「功能不存在」。
+> 3.0 已删除语音、定时任务、分块上传的 `/api/v1` 对等端点，`BFF-REST-CONTRACT.md` 已作废。
+> 本节表格与 curl 示例仅作 2.x 历史参考，当前版本请勿据此实现；相关能力统一走 `/ws/mobile`
+> 帧（`message-open` / `message-chunk` / `message-finish` 等）。
+
+`/ws/mobile` 里的 `speech-*`、`schedule-*` 与 `file-upload-*` 三域在 2.x 曾在 REST 侧有
+一套**同语义**的对等端点（原契约：BFF-REST-CONTRACT.md，已作废）。
 
 通用约定：读取侧要 `chat.read`，动作侧要 `chat.write`；错误体与其它 `/api/v1` 端点一致
 （`{error:{code,message,requestId,details?}}`）；时间一律 **epoch 毫秒整数**；单条 JSON 体
@@ -1676,14 +1656,14 @@ dsh-Go（Flutter 客户端）有一套**原生插件协议**：插件在 `packag
 
 当前 `v1` 已覆盖设备配对、授权根、文件管理、回收站、工作区发现/创建/重命名/移除、会话列表/创建/重命名/分叉/归档、历史、发消息（含图片与文件附件）、steer、取消、实时事件、Agent Preset、TODO/权限投影、当前会话 host 斜杠命令、待审批查询与允许一次/拒绝、供应商有效配置/凭据状态、自定义供应商、模型发现以及会话模型/推理等级选择。
 
-2026-10 起，原本只走 `/ws/mobile` 的三项也有了 REST 对等面（见上一节）：
+2026-10 起曾为三项加过 REST 对等面，3.0 已全部退役，当前只走 `/ws/mobile` 帧：
 
 | 能力 | REST 状态 | 说明 |
 | --- | --- | --- |
-| 分块上传（大附件） | **已对等** | `…/attachments/uploads` 六条端点；1 MiB 切片、断点续传 `alreadyReceived`、缺块 409 |
-| 定时任务（cron） | **已对等（限 cron 形态）** | 创建/列表/局部改/删除/暂停恢复（0.2.2 起）；一次性、固定间隔与 rrule 提醒不可表达，不在列表出现 |
-| 官方语音输入 | **已对等** | 目录/转写/配置；内核无服务时为 200 `available:false` 而非 404 |
+| 分块上传（大附件） | **帧**（REST 已退役） | `message-open` / `message-chunk` / `message-finish`、`file-upload-*` |
+| 定时任务（cron） | **帧**（REST 已退役） | `schedule-*` 帧；旧 REST 仅能表达 cron 形态的限制不再适用 |
+| 官方语音输入 | **帧**（REST 已退役） | `speech-*` 帧；内核无服务时按帧错误码处理 |
 
 以下 DSH WebUI 能力仍有缺口：工作区自定义排序只有 REST/`manage` 面；回收站管理有 `trash-list`/`trash-restore` 帧（REST 保留为例外）。子会话历史已由 `subagent-history` 帧承接，原 REST 已删除；后台任务已有 `job-list`/`job-output`/`job-kill` 三帧（见「后台任务」段）。会话搜索走 `kernel-call` 的 `session/search`；目标与子代理已有 `goal-*` / `subagents` 帧；消息队列由 `message` 帧的 `mode` 表达，不是独立能力。
 
-App 不得直接调用 DSH 私有 `/api`；确需通用内核调用时只能走 `dshrb-v1` 的 `kernel-call`（30 条白名单 + 12 个拒绝命名空间 + scope 同源，见上文）。每项新能力必须在插件中定义**帧 + 能力位**、对应设备 scope/root/session 授权、脱敏规则、AsyncAPI 帧枚举、Kotlin SDK 和合约测试，才能标记为对等；确实做不成帧的，按例外表登记并写清理由。
+App 不得直接调用 DSH 私有 `/api`；确需通用内核调用时只能走 `dshrb-v1` 的 `kernel-call`（白名单 + 拒绝命名空间，见上文）。每项新能力必须在插件中定义**帧 + 能力位**、脱敏规则、AsyncAPI 帧枚举、Kotlin SDK 和合约测试，才能标记为对等；确实做不成帧的，按例外表登记并写清理由。

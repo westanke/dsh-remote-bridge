@@ -69,7 +69,7 @@
 | 16 | `agent-presets-v1`（81） | `GET /chat/agent-presets`；帧 `agent-presets` | **已** | `app/lib/bridge/gateway_api.dart:789-801`（帧优先、REST 回退）。 |
 | 17 | `workspace-list-v1`（83） | `GET/POST /chat/workspaces`；帧 `workspaces` | **已** | `app/lib/bridge/gateway_api.dart:53`。 |
 | 18 | `workspace-manage-v1`（84） | 帧 `workspace-update` / `workspace-delete` + `PATCH/DELETE /chat/workspaces/{id}` | **部分** | 建/改名/删除协议面齐全：`app/lib/bridge/workspace_manage.dart:52`、`:66`、`:83`；UI 只用改名 `app/lib/ui/settings_workspaces.dart:103`，删除无入口。 |
-| 19 | `provider-settings-v1`（85） | `GET/POST /settings/providers`（含 PATCH/DELETE 与 discover）；帧 `providers` | **未** | 只有协议封装 `app/lib/bridge/command_frames.dart:472-474`，全仓无调用点。设置页明确不做服务端设置：`app/lib/ui/settings_page.dart:4-10`（设备默认 scope 无 `settings.write`，摆开关只会「拨不动」）。 |
+| 19 | `provider-settings-v1`（85） | `GET/POST /settings/providers`（含 PATCH/DELETE 与 discover）；帧 `providers` | **未** | 只有协议封装 `app/lib/bridge/command_frames.dart:472-474`，全仓无调用点。设置页明确不做服务端设置：`app/lib/ui/settings_page.dart:4-10`（3.0 起 scope 已取消，但设置页仍不做服务端设置）。 |
 | 20 | `model-catalog-v1`（86） | `GET /settings/models`；帧 `default-model` / `models` | **已** | 全局目录 `app/lib/bridge/command_frames.dart:477-478`；会话模型 `app/lib/bridge/gateway_api.dart:675`。REST `/settings/models` 零命中，走等价帧。 |
 | 21 | `plugin-inventory-v1`（87） | `GET /settings/plugins` | **已** | 走 kernel-call 等价通道：`app/lib/bridge/plugin_center.dart:57`、`:88`、`:165`；面板 `app/lib/ui/plugins_panel.dart`。 |
 | 22 | `plugin-toggle-v1`（88） | `PATCH /settings/plugins` | **已** | 走 `plugin-bundle-set-enabled`（`app/lib/bridge/plugin_frames.dart:326`）与 kernel-call 等价通道（`plugin_center.dart:59`、`:165`）。 |
@@ -146,9 +146,9 @@ AsyncAPI 帧与 `PIN-AND-UNREAD.md` 对应的那一段不再是缺口。
 
 仍在的缺口：
 
-1. **`schedule-*` 直通帧在桥侧不校验 scope**：`ws-schedule.ts:79` 是 `void principal`，
-   与 `API.md:1051-1055` 的「需 `chat.*` scope」表述不一致。客户端仍按 `chat.write` 申请授权，
-   但「没有 `chat.write` 的设备能不能建定时任务」目前没有判据（见 `CLIENT-INTEGRATION.md` §1.9）。
+1. ~~**`schedule-*` 直通帧在桥侧不校验 scope**~~（3.0 已收口，不再是缺口）：权限体系已取消，
+   配对设备全权限，原「文档说需 `chat.*`、实现不校验」的偏差随 scope 一并作废
+   （见 `CLIENT-INTEGRATION.md` §1.9）。
 2. **`schedule/input-invalid` 的细分码在 WS 路径上丢失**：内核错误带 `details.code`
    （`invalid_rule` / `not_future` / `time_out_of_range` …，`@deepseek-ai/dsh-schedule/src/types.ts:598-602`），
    但 `ws-schedule.ts:163-170` 只转发 `{code, message}`；REST 侧保留为 `details.reason`
@@ -157,7 +157,7 @@ AsyncAPI 帧与 `PIN-AND-UNREAD.md` 对应的那一段不再是缺口。
    六条映射到 `file-upload-open/chunk/finish/cancel`，但后者这套帧在桥里同时服务
    「工作区文件上传」（`src/host/ws-file-transfer.ts:1-20`）与「会话附件」（客户端
    `files_frames.dart` / `gateway_upload.dart` 按 attachment 语义使用），两条语义的
-   scope 与 spool 归属不同。客户端按 `API.md:59` 迁移仍可能写错，需要文档分栏。
+   spool 归属不同（3.0 起 scope 已取消）。客户端按 `API.md` 迁移仍可能写错，需要文档分栏。
 4. **`tool-result-images-v1` 客户端未解析**（客户端缺口）：桥已在 `tool/result` 事件里
    交付 `images` 持久附件引用，但客户端 `ToolCallOutcome.from` 只拼 `type=='text'` 的
    content（`app/lib/bridge/models.dart:238-245`），工具结果图在界面上不可见。

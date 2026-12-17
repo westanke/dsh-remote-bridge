@@ -16,7 +16,7 @@
 | NET-001 | done | AUTH-001,FS-002 | 回环默认监听、远程重绑定、限流、CORS、REST 和 WebSocket 可用 |
 | NET-002 | done | NET-001,UI-003 | 本机管理面可持久化自定义远程绑定 IP/端口，重绑定失败回滚且三平台行为有测试覆盖 |
 | CHAT-001 | done | NET-001 | `ctx.apiProxy` adapter 可列会话、建会话、读消息、发消息和取消 |
-| CHAT-002 | done | CHAT-001,AUTH-001 | BFF 可列出或在设备授权目录内创建 DSH 工作区、列出 Agent Preset，并用 `workspaceId` 创建会话且不暴露绝对路径 |
+| CHAT-002 | done | CHAT-001,AUTH-001 | BFF 可列出或创建 DSH 工作区、列出 Agent Preset，并用 `workspaceId` 创建会话且不暴露绝对路径 |
 | CHAT-003 | done | CHAT-002 | BFF 把 DSH `assistant/chunk` 规范化为稳定文本/思考增量事件，并允许仅空白会话切换 Agent Preset；已同步 API、SDK 与合约测试 |
 | CHAT-004 | done | CHAT-003,AUTH-001 | BFF 可列出并执行当前会话的 DSH host 斜杠命令，TODO 与权限 projection 保持可供移动端读取，命令执行不退化为普通模型消息 |
 | CHAT-005 | done | CHAT-002,AUTH-001 | BFF 可重命名/移除 DSH 工作区，并可重命名、分叉和归档会话；归档会话从默认列表隐藏且所有操作保持根授权边界 |

@@ -144,7 +144,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `error-codes.ts` | mobile WS `error` 帧错误码语义表：五组分组 + `retryable` 判定（`sendFrame` 出口统一注入，未知码不写字段） |
 | `path-policy.ts` | 相对路径校验（拒绝绝对路径/盘符/UNC/`..`/Windows 保留名） |
 | `root-resolver.ts` | 绝对路径 → 「属于哪个授权根 + 相对路径」（文件路径侧 `matchAuthorizedRoot*`；会话侧 `matchRoot`/`matchRootResolved`，取最长匹配 + realpath 归一） |
-| `all-paths.ts` | 「授权全部路径」逐设备授权位 + 合成盘符根（`all-paths:D`，不落 roots 表）；`rootsForResolution` 与 `rootsForPrincipal` 分工见文件头 |
+| `all-paths.ts` | 3.0 起逐设备「授权全部路径」位已取消（`allowAllPathsFor` 恒真）；合成盘符根（`all-paths:D`，不落 roots 表）与 `rootsForResolution`/`rootsForPrincipal` 保留兼容，两者现已等价 |
 | `history-budget.ts` | 历史响应的字节预算与从最旧端裁剪（防手机端 OOM） |
 | `history-questions.ts` | 只列每轮用户提问的窄口（抽取判据 + 桥内翻页，配 `history-questions-v1`） |
 | `listener-config.ts` | 监听地址/端口归一化 |
@@ -182,8 +182,8 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 
 | 主题 | spec |
 | --- | --- |
-| 路由与 HTTP 合约 | `http-api`、`attachment-api`、`job-api`、`plugin-inventory-api`、`security`（3.0 已删 approval-api / command-api / bff-rest / subagent-history-api / device-identity-http 等 REST 合约测试） |
-| 鉴权与设备 | `database-auth`、`device-revocation`、`pairing-continuity`、`scope-picker`、`websocket-security`、`remote-command`（面板「发码」命令：经 `candidateUrlsFor` 算地址、审计 `via`；网卡用假数据，见 `PITFALLS.md` §测试依赖真实网卡地址） |
+| 路由与 HTTP 合约 | `http-api`、`attachment-api`、`job-api`、`plugin-inventory-api`、`device-identity-http`、`security`（3.0 已删 approval-api / command-api / bff-rest / subagent-history-api 等 REST 合约测试） |
+| 鉴权与设备 | `database-auth`、`device-revocation`、`pairing-continuity`、`websocket-security`、`remote-command`（面板「发码」命令：经 `candidateUrlsFor` 算地址；网卡用假数据，见 `PITFALLS.md` §测试依赖真实网卡地址；3.0 已删 scope-picker） |
 | 内核适配 | `dsh-0.2-bridge`、`chat-adapter`、`settings-adapter`、`history-projections`、`capabilities`、`patch-discipline` |
 | 文件与路径 | `file-service`、`path-policy`、`root-resolver`、`builtin-root`、`builtin-root-real`、`builtin-coexist` |
 | 图片交接 | `image-handoff`、`client-handoff` |
@@ -191,7 +191,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | 帧形状与契约对拍 | `frame-fixtures`（三端对拍 golden fixtures：词表机检 + 活体集比对；路径与行尾两处平台口径见 `PITFALLS.md` §CI 矩阵上的跨平台路径规范化假失败） |
 | 运维脚本与配置 | `config-text`、`listener-config`、`plugin-inventory`、`cloudflared`、`host-service-probe`、`app-qr`、`i18n`、`styles` |
 | 发版与推送链路 | `release-tag-push`（跑真的 `scripts/push-all.sh`，远端用本地 bare 仓库冒充；钉住「tag 推送是发版脚本的义务」这条，issue #25） |
-| 数据迁移演练 | `migration-drill`、`purge-drill` |
+| 数据迁移演练 | `migration-drill`（3.0 已删 purge-drill） |
 
 共享夹具：`temp-database.ts`（临时库）、`test-cleanup.ts`（清理）。
 
@@ -287,7 +287,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/capabilities.ts` | file | 能力位清单与 connection.ready 载荷 |
 | `src/host/client-brief.ts` | file | 客户端环境申报（`X-DSH-Client`）：解析画像、压成一行 `[client-brief]`、按会话去重；坏输入静默退化 |
 | `src/host/i18n.ts` | file | 主机侧语种判据：`localeOf(accept-language)` → zh/en，`pick` 按语种取一句；图片交接与环境简报共用 |
-| `src/host/bff-rest.ts` | file | App 侧 REST BFF 分发（分块上传/定时任务/官方语音九条路由的薄路由层，逻辑在 bff-*.ts） |
+| `src/host/bff-rest.ts` | file | 历史遗留的 REST BFF 薄路由层（router 仍引用）；九条路由等 REST 对等端点 3.0 已退役，仅供内部 |
 | `src/host/bff-schedule.ts` | file | REST 定时任务（五段 Vixie cron 与 IANA 时区校验、内核记录↔REST cron 视图映射、PATCH 局部更新） |
 | `src/host/bff-speech.ts` | file | REST 官方语音（catalog/transcriptions/config，复用 ws-speech 的上限与归一，缺服务回 200 available:false） |
 | `src/host/bff-upload.ts` | file | REST 分块上传票据与 spool（1 MiB 切片、1 小时票据、断点续传 alreadyReceived、缺块 409 details.missing） |
@@ -316,7 +316,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/chat/` | dir | 会话 adapter 按端点族拆的混入模块（issue #26 阶段 9，2026-11-19 自 chat-adapter.ts 拆出）：方法体逐字搬入，`this` 统一 `ChatAdapterInternals` |
 | `src/host/chat/assistant-images.ts` | file | 助手消息里的图片（258 行）：把正文里的 `[Image: source: …]` / `![](…)` 换成客户端认识的 `{type:'image', attachment:{attachmentId}}` 块，字节登记在桥侧索引（内核不认识桥合成 ref）；`registerAssistantImage`/`lookupSyntheticAttachment`/`splitImageMarkers`/`expandAssistantImages`。**认包装形状**（`{event:{…}}` 与 WS 的 `{type:'event',event:{…}}`）与**纯字符串正文** |
 | `src/host/chat/assistant-media.ts` | file | 助手消息里的媒体路径（视频/音频/svg）：把正文里的绝对路径换成 `{type:'media', mediaType, path, name}` 块（ADR-0012），**不碰文件系统**——客户端拿 path 走 `roots/resolve` + `roots/{id}/content`（带 Range）；`splitMediaPaths`/`expandAssistantMedia`。只认 `assistant/message`，包装形状与字符串正文同 `assistant-images.ts` |
-| `src/host/chat/session-cache.ts` | file | 会话列表 / 模型清单短 TTL 缓存（整改项 A/E）：`cachedSessions`(3s)/`cachedModels`(10s)/`invalidateSessions`/`invalidateModels`/`clearCaches`；键含排序后的 rootIds；同键单飞 + 失败退 10 分钟内的上一份（内核慢一拍时抽屉不整片报错） |
+| `src/host/chat/session-cache.ts` | file | 会话列表 / 模型清单短 TTL 缓存（整改项 A/E）：`cachedSessions`(3s)/`cachedModels`(10s)/`invalidateSessions`/`invalidateModels`/`clearCaches`；键含排序后的会话/模型标识（3.0 起 rootIds 已取消）；同键单飞 + 失败退 10 分钟内的上一份（内核慢一拍时抽屉不整片报错） |
 | `src/host/chat/access.ts` | file | 可见性/授权根/事件接入（581 行）：`isSessionAuthorized`/`startEvents` + 私有 `requireSession`/`rememberVisibility`/`requireWorkspace`/`visibleWorkspaces`（async，根匹配走 `matchRootResolved`）/`requireAuthorizedRoot`/`authorizedRoots`/`sessionRootId`/`commandAgent` + `normalizeDshEvent`/`turnFailureOf`/`hasReplyContentOf` |
 | `src/host/chat/content.ts` | file | 会话内容：`prompt`/`uploadAttachment`/`uploadAttachmentStream`/`openAttachment`/`readAttachment`/`openHandoffImage`/`readHandoffImage`（`AttachmentSource` = 路径+size 或字节，ADR-0013） |
 | `src/host/chat/hitl.ts` | file | 审批与提问（374 行）：`listPendingApprovals`/`replayPendingApprovals`/`replayPendingQuestions`/`decideApproval`/`listUserQuestions`/`answerUserQuestion`/`cancelUserQuestion` + 私有 `captureApproval`/`hasPendingApproval` + `publicApproval`/`approvalKey`/`approvalReplayEvents`/`questionReplayEvents` 等纯函数 |
@@ -356,7 +356,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/plugin-inventory.ts` | file | 插件清单与启停 |
 | `src/host/rate-limit.ts` | file | 固定窗口限流 |
 | `src/host/root-resolver.ts` | file | 绝对路径到授权根的解析：文件路径侧 `matchAuthorizedRoot`/`matchAuthorizedRootResolved`/`inspectResolvedPath` + **会话侧** `matchRoot`（取最长匹配）/`matchRootResolved`（realpath 归一 + 解析最深已存在祖先） |
-| `src/host/all-paths.ts` | file | 「授权全部路径」逐设备授权位（`devices.allow_all_paths`）与它派生的**合成盘符根**：`allowAllPathsFor(principal)`（唯一判据，设备看 principal 快照、admin 恒真）/`isAllPathsRootId`/`allPathsRoots`（Windows 每盘一条、POSIX 一条，30s 缓存）/`syntheticRootFor`（`all-paths:D` 不落 roots 表）/`rootById`/`rootsForResolution`（**永远**含合成根、与授权位无关，「路径属于哪个根」是设备无关的事实，按会话 id 缓存）/`rootsForPrincipal`（可见根的唯一来源，授权位开着时整份忽略设备根授权） |
+| `src/host/all-paths.ts` | file | 3.0 起逐设备「授权全部路径」位已取消（`allowAllPathsFor` 恒真）；保留**合成盘符根**：`isAllPathsRootId`/`allPathsRoots`（Windows 每盘一条、POSIX 一条，30s 缓存）/`syntheticRootFor`（`all-paths:D` 不落 roots 表）/`rootById`/`rootsForResolution` 与 `rootsForPrincipal`（3.0 起等价，均返回全部已登记根） |
 | `src/host/router.ts` | file | 唯一路由分派点（组合根：healthz / 配对兑换 / `/manage` 门 + routes 循环） |
 | `src/host/routes/` | dir | 路由按 capability 拆的模块（2026-10-31 自 router.ts 拆出，issue #3） |
 | `src/host/routes/cloudflare.ts` | file | 隧道域：manageCloudflare 路由块 + createTunnel/openTunnelForCommand/buildConfigText/tunnelStateFor |

@@ -46,8 +46,7 @@ paths:
         `observed` covers services confirmed present in the web profile but not yet
         consumed (currently only `workingDirectory`, added by DSH 0.2.1).
 
-        Requires a device token or loopback admin **with the `settings.read`
-        scope** (a loopback admin inherits all scopes): it exposes host
+        Requires a device token or loopback admin: it exposes host
         internals. Since 2.5.2 the endpoint sits behind authentication like
         every other `/api/v1` route (SEC-H1); it previously returned before the
         principal was resolved. The response may additionally carry a
@@ -534,16 +533,10 @@ components:
         name: { type: string, nullable: true }
     Device:
       type: object
-      required: [id, name, scopes, rootIds]
+      required: [id, name]
       properties:
         id: { type: string }
         name: { type: string }
-        scopes:
-          type: array
-          items: { type: string, enum: [chat.read, chat.write, files.read, files.write, files.delete, settings.read, settings.write] }
-        rootIds:
-          type: array
-          items: { type: string }
         platform:
           type: string
           description: >-

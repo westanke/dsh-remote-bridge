@@ -123,8 +123,7 @@
 回执形状与 `/tunnel` 一致：第一行 `<url1>,<url2>…#<pairingCode>`（**原样回给用户**），第二行注明范围/监听位置/有效期，
 关时只报监听位置。**裸 `tun` 明确不接受**：要公网隧道写全 `/remote tunnel tun`；本命令**不启动 cloudflared**（家用访问不该依赖它能否下载，见 issue #1）。
 `/remote iroh` 只读（`IrohTunnelManager.publicState`）：回 ticket 第一行 + 中继一句；没在跑就指回 WebUI「手机设置 → iroh 隧道」，不开不停。
-未开启时走 `remote.enable(rootIds)` 并用 operation 的 `pairingCode`/`pairingUrls`
-（审计 `listener.enable`）；已开启时直接 `createPairing()` 补齐新码（审计 `remote.pairing`）。没有授权根目录时先报错，不改监听。
+未开启时走 `remote.enable(rootIds)`（`rootIds` 是 3.0 前的兼容参数，现已被忽略）并用 operation 的 `pairingCode`/`pairingUrls`；已开启时直接 `createPairing()` 补齐新码（审计已取消）。没有已登记根目录时先报错，不改监听。
 实现 `src/host/remote-command.ts`，宿主侧入口 `ApiRouter.openRemoteForCommand(scope, via?)` / `closeRemoteForCommand()`；
 `via` 进审计（默认 `im-command`，dsh-Go 面板传 `dsh-go-panel`，见 issue #7）。
 **身份校验不在这里**：由 IM 插件的访问策略（allowlist + `canExecuteCommands`）在派发前完成，见 SECURITY.md。
@@ -243,8 +242,8 @@
   能力面按**客户端声明**判定（`ws-handler.ts` 的 `offersKernelSubprotocol`），握手回执仍是
   `dsh-mobile-v1`；能力位 `kernel-call-v1` 只在「白名单 ∩ 内核目录 非空」时才发。
   已发布客户端清单里没有它 ⇒ 帧词表与行为逐字不变（发这两帧只会拿到 `NOT_IMPLEMENTED`）。
-  授权是**两维**的：`scope`（设备 scope，`auth.ts` 的 `requireScope`）与会话可见性
-  （`KernelCallGuard.sessionVisible` → `chat.isSessionAuthorized`，即授权根）。白名单里带
+  3.0 起已无 scope 维度，配对设备对白名单端点全权限；**唯一判据**是会话可见性
+  （`KernelCallGuard.sessionVisible` → `chat.isSessionAuthorized`）。白名单里带
   `sessions` 的端点先判会话可见性（不可见回 `chat/session-not-found`，**不碰内核**），
   `filtersSessions` 端点对结果逐条过滤（`hasMore` 不变）。单次调用 30 s 硬上限
   （`call/timeout`）；`cancel()` 只对声明了 `cancellation` 的端点生效，其余回 `call/not-found`。
@@ -315,9 +314,11 @@ export function attachEmbeddedRoutes(webServer, router, remote, extraRoutes?): (
 ```
 
 `RemoteApiServer` 方法：`start()` / `stop()` / `status(operationId?)` /
-`enable(rootIds, scopes, candidateScope?)` / `disable()` / `configure(host, port)` / `setCapabilityResolver(resolver)`
+`enable(rootIds, candidateScope?)` / `disable()` / `configure(host, port)` / `setCapabilityResolver(resolver)`
 —— 前六个返回或操作 `RemoteOperationView`。`attachEmbeddedRoutes` 负责挂
 `/dsh-workspace-api` 与图片路由。
+
+> 3.0 起 `rootIds` 为兼容参数（不再按根过滤），`scopes` 已从签名中物理移除。
 
 `setCapabilityResolver(resolver: () => CapabilityFlags)`（2026-11-19）把「能力位」从**构造期快照**
 改成**每次现算**：它同时登记到 `RemoteApiServerOptions.capabilityResolver` 与
@@ -445,6 +446,9 @@ export function hashSecret(secret: string): string
 export interface StoredRoot / AuthenticatedDevice / TrashRecord
 ```
 
+> 3.0 起 `scopes` / `rootIds` / `allowAllPaths` 均为兼容占位参数，不再参与判据；
+> `audit()` 为 no-op、`listAudit()` 恒返回空数组。以上签名按源码保留。
+
 ### 4.7 `src/host/file-service.ts`
 
 ```ts
@@ -461,7 +465,7 @@ export class FileService {  // 构造 (database, emit)
 
 | 导出 | 位置 | 用途 |
 | --- | --- | --- |
-| `AuthService`（`principal` / `requireAdmin` / `requireScope` / `requireRoot`） | `auth.ts` | 身份与 scope 校验、限流桶；`tunnelActive` 注入驱动判据 0 |
+| `AuthService`（`principal` / `requireAdmin` / `requireRoot`） | `auth.ts` | 身份校验、限流桶；`requireScope` 已移除，`requireRoot` 为 no-op；`tunnelActive` 注入驱动判据 0 |
 | `adminRefusal` / `isLocalAdminRequest` / `hasForwardingHeader` | `auth.ts` | 「本机管理请求」四层判据（§2.1.1），两个入口共用 |
 | `BRIDGE_CAPABILITIES` / `HISTORY_FORMAT_VERSION` / `connectionReadyData()` | `capabilities.ts` | 能力位与历史格式版本 |
 | `DshSettingsAdapter`（`listProviders` / `catalog` / `updateProvider` / `createProvider` / `removeProvider` / `discover` / `describeNamespaces` / `mutateNamespace`） | `settings-adapter.ts` | 提供商与模型目录、通用设置命名空间读写 |
@@ -476,7 +480,7 @@ export class FileService {  // 构造 (database, emit)
 | `stringifyWire` / `sanitizeLoneSurrogates` / `parseWireJson` / `WireParseResult` / `WIRE_JSON_INVALID` | `wire-json.ts` | 出网安全序列化 + 入站严格解析（重复键拒绝，issue #IKXGYR） |
 | `validateRelativePath` / `canonicalRoot` / `resolveAuthorizedPath` / `isPathInside` / `wireRelative` / `parentWirePath` | `path-policy.ts` | 路径策略 |
 | `matchAuthorizedRoot` / `matchAuthorizedRootResolved` / `inspectResolvedPath` | `root-resolver.ts` |
-| `allowAllPathsFor` / `rootsForPrincipal` / `rootsForResolution` / `isAllPathsRootId` / `syntheticRootFor` / `allPathsRoots` / `rootById` | `all-paths.ts` | 绝对路径 → 授权根（文件路径侧） |
+| `allowAllPathsFor` / `rootsForPrincipal` / `rootsForResolution` / `isAllPathsRootId` / `syntheticRootFor` / `allPathsRoots` / `rootById` | `all-paths.ts` | 绝对路径 → 已登记根（3.0 起无逐设备授权位：`allowAllPathsFor` 恒真、`rootsForPrincipal` 返回全部根） |
 | `matchRoot` / `matchRootResolved` | `root-resolver.ts` | 绝对路径 → 授权根（会话侧：取最长匹配 + realpath 归一） |
 | `HISTORY_BYTE_BUDGET` / `HISTORY_EVENT_BYTE_BUDGET` / `HISTORY_KEEP_CHARS` / `HISTORY_COMPACT_KEEP_CHARS` / `clampHistoryEvents` / `selectWithinBudget` / `applyHistoryBudget` / `compactHistoryEvents` | `history-budget.ts` | 历史字节预算与 compact 摘要投影（`history-compact-v1`） |
 | `normalizeHandoffSubdir` / `readHandoffSubdir` / `saveHandoffSubdir` / `imageHandoffView` / `declaredMediaType` / `sniffMediaType` / `loopbackHost` / `pluginPageReferer` / `sameOrigin` / `createImageRouteHandler` / `IMAGE_ROUTE` / `HANDOFF_FILE_NAME` / `HANDOFF_MEDIA_TYPES` | `image-handoff.ts` | 识图路径与只读图片路由 |
@@ -486,7 +490,7 @@ export class FileService {  // 构造 (database, emit)
 | `classifyHost` / `detectEndpoints` / `normalizeBaseUrl` / `composeCandidates` / `filterCandidatesByScope` / `parseCandidateScope` / `candidateUrlsFor` / `defaultDisplayName` / `DEFAULT_PORT` / `KIND_LABEL` / `EndpointKind` / `CandidateSources` / `CandidateScope` / `CANDIDATE_SCOPES` / `DEFAULT_CANDIDATE_SCOPE` / `CANDIDATE_SCOPE_LABEL` | `config-text.ts` | 候选地址表与多路候选（`composeCandidates`：隧道在前 + 本机 LAN/虚拟网，地址去重）；`filterCandidatesByScope` 按 `/remote` 的范围参数裁剪（issue #2）；`candidateUrlsFor` 是「配对码下面列哪些地址」的唯一出口（issue #3）。2.17.0 起不再导出 `DSH1:` 编码器（issue #28：IM 长文本掉字符） |
 | `defaultRemoteHost` / `resolveListenerHost` / `listenOptionsFor` / `normalizeListenerHost` / `normalizeListenerPort` / `loopbackFor` / `DEFAULT_REMOTE_HOST` | `listener-config.ts` | 监听配置（Windows 默认 `::` 双栈并迁移历史 `0.0.0.0`，回环仍绑 `127.0.0.1`，issue #1） |
 | `probeHostServices` / `INJECTED_SERVICE_NAMES` / `OPTIONAL_SERVICE_NAMES` / `HostServiceReport` | `host-service-probe.ts` | 注入面探针 |
-| `BffRest` / `createBffRest` / `BffRoute` / `BffRestOptions` / `RestIo` / `ScheduleCreatePort` | `bff-rest.ts` | App 侧 REST BFF 的薄分发层（九条路由 → 三个域模块；JSON 体 32 KiB、chunk 体 1 MiB+4 KiB、speech 体 8 MiB） |
+| `BffRest` / `createBffRest` / `BffRoute` / `BffRestOptions` / `RestIo` / `ScheduleCreatePort` | `bff-rest.ts` | 历史遗留的 REST BFF 薄分发层（router 仍引用）；九条路由等 REST 对等端点 3.0 已退役，仅供内部 |
 | `ChunkedUploadStore`（`open` / `writeChunk` / `complete` / `status` / `list` / `cancel` / `dispose`）/ `UPLOAD_CHUNK_BYTES` / `MAX_CHUNKED_UPLOAD_BYTES` / `CHUNKED_UPLOAD_TTL_MS` | `bff-upload.ts` | 分块上传票据与 spool 落盘（1 MiB 切片、1 小时、alreadyReceived 续传、缺块 409）；提交优先流式喂内核，不可流式才回落 base64（issue #23） |
 | `BffSchedule`（`list` / `create` / `patch` / `remove`）/ `validateCron` / `validateTimeZone` / `SCHEDULE_TEXT_MAX` / `SCHEDULE_TITLE_MAX` | `bff-schedule.ts` | cron 与时区校验、内核 ScheduleRecord ↔ REST cron 视图映射 |
 | `BffSpeech`（`catalog` / `transcribe` / `configure`）/ `unavailableView` / `SPEECH_UNAVAILABLE_REASON` / `SPEECH_REQUEST_MAX_BYTES` | `bff-speech.ts` | REST 官方语音：复用 ws-speech 的上限归一，缺服务回 200 available:false |
@@ -841,13 +845,13 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export function matchAuthorizedRoot` | `src/host/root-resolver.ts` | function |
 | `export function matchRoot` | `src/host/root-resolver.ts` | function（会话侧授权根匹配，取最长匹配） |
 | `export async function matchRootResolved` | `src/host/root-resolver.ts` | function（会话侧授权根匹配，realpath 归一 + 解析最深已存在祖先） |
-| `export function allowAllPathsFor` | `src/host/all-paths.ts` | function（「授权全部路径」唯一判据：设备看 principal 快照，admin 恒真） |
+| `export function allowAllPathsFor` | `src/host/all-paths.ts` | function（3.0 起恒真，逐设备授权位已取消） |
 | `export function isAllPathsRootId` | `src/host/all-paths.ts` | function |
 | `export function allPathsRoots` | `src/host/all-paths.ts` | function（合成盘符根，30s 缓存） |
 | `export function syntheticRootFor` | `src/host/all-paths.ts` | function |
 | `export function rootById` | `src/host/all-paths.ts` | function（已登记根优先，退合成根） |
-| `export function rootsForResolution` | `src/host/all-paths.ts` | function（**永远**含合成根，与授权位无关） |
-| `export function rootsForPrincipal` | `src/host/all-paths.ts` | function（可见根的唯一来源） |
+| `export function rootsForResolution` | `src/host/all-paths.ts` | function（3.0 起与 `rootsForPrincipal` 等价） |
+| `export function rootsForPrincipal` | `src/host/all-paths.ts` | function（3.0 起返回全部已登记根） |
 | `export function clampHistoryEvents` | `src/host/history-budget.ts` | function |
 | `export function compactHistoryEvents` | `src/host/history-budget.ts` | function |
 | `export function questionsFromEvents` | `src/host/history-questions.ts` | function（一页事件 → 提问清单，纯函数） |

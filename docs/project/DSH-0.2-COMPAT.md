@@ -138,7 +138,7 @@ history 走 follow 开场帧（且忽略其后的实时帧）、
 
 ### 4.3 真实设备验证
 
-使用真实配对令牌（含 `chat.read/write`、`files.*`、`settings.*` 全部 scope）：
+使用真实配对令牌（3.0 起配对即全权限，不再按 `chat.read/write`、`files.*`、`settings.*` 等 scope 分档）：
 
 - 8/8 接口 200
 - 验证完成后**立即吊销该探针设备**，不长期留存凭据

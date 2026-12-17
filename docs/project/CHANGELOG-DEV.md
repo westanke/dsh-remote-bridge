@@ -3640,7 +3640,7 @@ v2.9.0 次版本号（**新能力面**，不是补丁）：新增一条对外端
 ## v2.8.0 · REST BFF：分块上传 / 定时任务 / 官方语音（2026-10-28）
 
 **状态：代码与文档已齐，版本号已升到 2.8.0、未打 tag、未推送。** 依据
-[BFF-REST-CONTRACT.md](BFF-REST-CONTRACT.md) 新增九条只增不改的 REST 端点，让 App 在没有
+BFF-REST-CONTRACT.md 新增九条只增不改的 REST 端点，让 App 在没有
 `/ws/mobile` 或内核未注入对应服务时仍有同语义退路。
 
 ### 新增

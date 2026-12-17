@@ -48,7 +48,7 @@ workspace/pinSession   { request: { sessionId } }   scope: chat.write
 workspace/unpinSession { request: { sessionId } }   scope: chat.write
 ```
 
-（`src/host/bridge/kernel-allowlist.ts:128-129`；会话授权提取器读 `args.request.sessionId`，
+（`src/host/bridge/kernel-allowlist.ts:128-129`；`scope` 字段为 3.0 前的兼容元数据，权限体系取消后不再执法；会话授权提取器读 `args.request.sessionId`，
 所以**多一个顶层键都会被内核拒绝**。）
 
 **桥层，新通道（自 2.19.0 发布）**：`session-pin` 帧。见 §1.3。
@@ -264,9 +264,8 @@ UI 侧只把集合当布尔用：抽屉行尾圆点仅在「没有运行徽标�
 1. **客户端已迁移**：`dsh-Chat` 现在先按能力位探测 `session-pin-v1`、走专用帧，
    老桥（无位）才退回 kernel-call（`app/lib/bridge/gateway_api.dart:80-110`）；
    `workspaces` 帧的 `pinnedSessionIds` 恒为数组，字段缺席才保留本地集合，注释已同步。
-2. **`session-pin` 无 scope 校验**：与 `session-archive` 等会话帧一致，桥只做会话可见性校验
-   （`chat/sessions.ts:430-447`），不要求 `chat.write`；而 kernel-call 那条路要求
-   `chat.write`（`kernel-allowlist.ts:128-129`）。迁移时**别把「帧不需要 scope」理解成
-   「旧通道也不需要」**——旧通道的 scope 仍在执法。
+2. **权限口径（3.0 起）**：scope 体系已取消，配对设备对 `session-pin` 帧与 kernel-call 旧通道
+   均为全权限，原「帧不做 scope 校验、旧通道要 `chat.write`」的不一致不再适用；两条路都只做
+   会话可见性校验（`chat/sessions.ts` 与 kernel-allowlist 的会话授权提取器）。
 3. **以能力位为准**：`session-pin-v1` 自 2.19.0 随桥发布，本文契约即已发布行为；
    但客户端仍应探测能力位而不是判桥版本号 —— 老桥没有这个位，走 kernel-call 兜底。
