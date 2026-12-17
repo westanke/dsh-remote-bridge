@@ -88,9 +88,9 @@ export function DevicesCard(props: { open: boolean; onToggle(): void }): JSX.Ele
  */
 function DeviceRow(props: { device: DeviceView }): JSX.Element {
   const { api, roots, refresh, notify, setError } = useCards()
-  // locale 与 t 在原来的 `DeviceRow` 里就各要一份：时间要按当前语言格式化，标签要走字典。
-  // 这里必须用 `useWorkspaceI18n()` 而不是 `shared.tsx` 的 `useCardsI18n()`：后者的
-  // `locale` 是裸 `string`，而 `scopeLabel()` 要的是 `WorkspaceLocale` 字面量联合。
+  // locale 与 t 各要一份：时间要按当前语言格式化，标签要走字典。
+  // 这里用 `useWorkspaceI18n()` 而不是 `shared.tsx` 的 `useCardsI18n()`：后者
+  // 的 `locale` 是裸 `string`，前者给出可被时间格式化用的 `WorkspaceLocale`。
   const { locale, t } = useWorkspaceI18n()
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(props.device.name)
@@ -155,7 +155,7 @@ function DeviceRow(props: { device: DeviceView }): JSX.Element {
     </div>
     {props.device.revokedAt === undefined && <div>
       {editing && <button className="daw-command primary" onClick={saveAll}>{t('save')}</button>}
-      <button className="daw-command" onClick={() => { setName(props.device.name); setEditing(value => !value) }}>{editing ? t('cancel') : t('permissions')}</button>
+      <button className="daw-command" onClick={() => { setName(props.device.name); setEditing(value => !value) }}>{editing ? t('cancel') : t('deviceRename')}</button>
       <button
         className="daw-icon danger"
         title={t('revokeDevice')}

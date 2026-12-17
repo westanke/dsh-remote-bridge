@@ -21,7 +21,6 @@ describe('workspace translations', () => {
     expect(translate('zh-CN', 'rootsTab')).toBe('根目录')
     expect(translate('zh-CN', 'remoteTab')).toBe('远程访问')
     expect(translate('zh-CN', 'devicesTab')).toBe('设备与安装')
-    expect(translate('zh-CN', 'auditTab')).toBe('审计')
     expect(translate('en', 'rootsTab')).toBe('Roots')
     expect(translate('en', 'remoteTab')).toBe('Remote')
   })
@@ -51,7 +50,6 @@ describe('workspace translations', () => {
   it('translates every card description in both locales', () => {
     const keys = [
       'rootsTabDesc', 'remoteTabDesc', 'devicesTabDesc',
-      'auditTabDesc',
     ] as const
     for (const key of keys) {
       expect(translate('zh-CN', key)).not.toBe('')
@@ -69,9 +67,9 @@ describe('workspace translations', () => {
     expect(translate('en', 'errorRootBuiltin')).toContain('cannot be removed')
     expect(translate('zh-CN', 'builtinRootHint')).toContain('不可删除')
     expect(translate('en', 'builtinRootHint')).toContain('cannot be removed')
-    // 授权快照那两句：用户得知道「设置里有、手机里看不到」不是故障，以及去哪授权。
-    expect(translate('zh-CN', 'builtinRootNotice')).toContain('设备')
-    expect(translate('en', 'builtinRootNotice')).toContain('phone')
+    // 3.0 配对即全权限：提示要说明「所有已配对手机自动访问」，不再指向设备卡勾选。
+    expect(translate('zh-CN', 'builtinRootNotice')).toContain('配对')
+    expect(translate('en', 'builtinRootNotice')).toContain('paired')
   })
 
   // 上一条测试有个盲区：它只检查「我手写的这七条键」有文案，却没检查**代码里真正用的**

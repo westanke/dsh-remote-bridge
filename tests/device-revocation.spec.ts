@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WorkspaceDatabase } from '../src/host/database.ts'
 
-import { scopeLabel, translate } from '../src/client/i18n.tsx'
+import { translate } from '../src/client/i18n.tsx'
 
 /**
  * 撤销即删除，以及权限码的中文化。
@@ -107,33 +107,5 @@ describe('purging the old marker-style revocations', () => {
   })
 })
 
-describe('scope labels', () => {
-  it('reads as prose in Chinese and as prose in English', () => {
-    // 每一项都不能原样露出协议码 —— 用户要求的是「中文显示中文、英文显示英文」，
-    // 露出 chat.read 等于什么都没做。
-    for (const scope of []) {
-      const zh = scopeLabel('zh-CN', scope)
-      const en = scopeLabel('en', scope)
-      expect(zh).not.toBe(scope)
-      expect(en).not.toBe(scope)
-      expect(en).not.toBe(zh)
-    }
-    expect(scopeLabel('zh-CN', 'files.delete')).toBe('删文件')
-    expect(scopeLabel('en', 'files.delete')).toBe('Delete files')
-  })
-
-  it('shows the raw code for a scope this build does not know', () => {
-    // 老库里可能有已废弃的权限码。宁可难看也不要空白或 `scopeXxx` 键名。
-    expect(scopeLabel('zh-CN', 'legacy.thing')).toBe('legacy.thing')
-  })
-
-  it('never falls back to exposing a key name', () => {
-    // 映射表少一条就会退化成键名（translate 的降级行为），这里钉住。
-    for (const scope of []) {
-      expect(scopeLabel('zh-CN', scope)).not.toMatch(/^scope[A-Z]/)
-      expect(scopeLabel('en', scope)).not.toMatch(/^scope[A-Z]/)
-    }
-    expect(translate('zh-CN', 'noScopes')).toBe('没有任何权限')
-    expect(translate('en', 'noScopes')).toBe('No permissions')
-  })
-})
+// 3.0 起设备 scope 体系与 scopeLabel() 已删除：配对即全权限。
+// 原「scope labels」三例随功能移除；translate 的降级行为由 i18n.spec.ts 全量覆盖。

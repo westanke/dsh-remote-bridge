@@ -24,7 +24,7 @@ const zh = {
   // The plugin's settings, as seen from the DSH settings page. Renamed from 「工作区设置」 in 2.0.5:
   // the panel holds pairing, device permissions and the app download — the file workspace is not in it.
   phoneSettings: '手机设置',
-  phoneSettingsHint: '管理这台机器的手机访问：配对、权限、回收站与客户端下载。',
+  phoneSettingsHint: '管理这台机器的手机访问：配对、设备、回收站与客户端下载。',
   appDownloadTitle: '下载客户端',
   appDownloadHint: '用手机扫码打开下载页；也可以直接点击地址，或手动输入。',
   appDownloadClientsHint: '手机客户端 dsh-Chat；它连的是这个桥。',
@@ -63,14 +63,12 @@ const zh = {
   remoteTab: '远程访问',
   tunnelTab: '公网服务',
   devicesTab: '设备与安装',
-  auditTab: '审计',
   // 折叠卡片头部的描述行：每张卡片一句，取代旧的内联 <h3> 标题。
   rootsTabDesc: '授权手机访问这台机器上的哪些目录。新增、命名、移除都在这里。',
   remoteTabDesc: '绑定 IP 与端口、开关远程访问、生成配对码与配置文本。',
   tunnelTabDesc: '会合服务 + 两条公网通道：手机自动跟随地址，Cloudflare 与 iroh 各由你决定开不开。',
-  devicesTabDesc: '已配对设备的权限与吊销，以及客户端下载入口。',
+  devicesTabDesc: '已配对设备的改名与吊销，以及客户端下载入口。',
   devicesInstallTitle: '安装客户端',
-  auditTabDesc: '最近的操作记录：谁、在什么时间、动了哪个路径。',
   // 「高级设置」组：里面每个分区在主列表都不显示，但功能照旧 —— 点开就能改。
   advancedGroupTitle: '高级设置',
   advancedGroupDesc: '平时用不到的几项，收在这里，功能与主列表一致。',
@@ -84,25 +82,10 @@ const zh = {
   // 内置根（插件自动登记的 DSH 工作区）：显示出来、可以访问，但不给删。
   builtinRootBadge: '默认',
   builtinRootHint: '默认目录 · 不可删除',
-  builtinRootNotice: '新加的根目录默认不发给已配对的手机。需要的话，到「设备」里给对应手机勾上这个目录的访问权。',
+  builtinRootNotice: '所有已配对手机自动访问这里的每个根目录，无需逐台授权。',
   errorRootBuiltin: '这是 DSH 当前的工作目录，不能删除。你仍然可以在上面添加别的根目录。',
-  // 七个权限码的人话。设备列表和权限勾选都用它，中文界面不再露出 chat.read 这种协议码。
-  scopeChatRead: '读聊天',
-  scopeChatWrite: '发聊天',
-  scopeFilesRead: '读文件',
-  scopeFilesWrite: '写文件',
-  scopeFilesDelete: '删文件',
-  scopeSettingsRead: '读设置',
-  scopeSettingsWrite: '改设置',
-  noScopes: '没有任何权限',
-  // 远程访问那排勾选框：**选权限用**，不是展示。
-  // 链路：勾权限 → 生成访问码 → APP 输入码 → 权限随设备落库。
-  scopeGrantNotice: '勾选要授予的权限，然后点「启用并创建配对」。APP 输入配对码后，这些权限会跟着设备一起生效。',
-  scopeGrantNoticeEmpty: '还没选任何权限。至少勾一项，否则生成的访问码不会带上任何权限。',
-  scopeGrantNoticeExisting: '改这里只影响**新生成**的配对码。已在用的设备要改权限，请到「设备」里点对应手机的「权限」。',
-  // 配置文本刻意**不**跟随上面勾选：它发出去是给别人扫的，服务端会给一组不含
-  // files.delete / settings.write 的最小权限。这是有意的最小权限默认，得说清楚，
-  // 否则用户会以为「我勾了删除怎么没生效」。
+  // 3.0 起设备权限体系（scope / 逐根授权）已取消：配对即可访问全部根目录，
+  // 下列七个 scope 的展示文案与勾选提示一并移除，避免界面指向不存在的功能。
   remoteAccess: '远程访问',
   addRootBeforeRemote: '至少添加一个授权根目录后，才可以启用远程访问并创建配对码。',
   disableRemote: '关闭远程访问',
@@ -213,7 +196,7 @@ const zh = {
   configTextDevice: '设备名称',
   configTextDeviceNote: '（手机连上来时以此名字登记，之后可在设备列表里改名或吊销）',
 
-  configTextScopes: '配对成功后默认授予非破坏性权限（读写文件、读写会话、读取设置），不含删除文件与修改设置。',
+  configTextScopes: '配对成功后即可读写文件、读写会话与设置，无需逐项授权。',
   copy: '复制',
   copied: '已复制',
   copyManual: '无法自动复制：文本已选中，请按 Ctrl/Cmd+C 手动复制。',
@@ -372,7 +355,7 @@ const en: Messages = {
   refresh: 'Refresh',
   // See the Chinese comment: the panel is about phone access, not the file workspace.
   phoneSettings: 'Phone settings',
-  phoneSettingsHint: 'Manage phone access to this machine: pairing, permissions and the app download.',
+  phoneSettingsHint: 'Manage phone access to this machine: pairing, devices and the app download.',
   appDownloadTitle: 'Download the app',
   appDownloadHint: 'Scan with your phone to open the download page, click an address, or type it in.',
   appDownloadClientsHint: 'The mobile client dsh-Chat — it connects to this bridge.',
@@ -411,14 +394,12 @@ const en: Messages = {
   remoteTab: 'Remote',
   tunnelTab: 'Public services',
   devicesTab: 'Devices & install',
-  auditTab: 'Audit',
   // Disclosure-card header descriptions, mirroring the zh block above.
   rootsTabDesc: 'Which directories on this machine phones may reach. Add, rename and remove them here.',
   remoteTabDesc: 'Bind address and port, switch remote access on or off, mint pairing codes and config texts.',
   tunnelTabDesc: 'Rendezvous plus two public channels: the phone follows your address, and you decide whether Cloudflare and iroh are on.',
-  devicesTabDesc: 'Paired devices, their scopes and revocation — plus client download links.',
+  devicesTabDesc: 'Rename and revoke paired devices — plus client download links.',
   devicesInstallTitle: 'Install the client',
-  auditTabDesc: 'Recent activity: who, when, and which path was touched.',
   advancedGroupTitle: 'Advanced settings',
   advancedGroupDesc: 'The few sections nobody opens daily, kept here — every one of them works exactly as it would in the main list.',
   imageTitle: 'Image-reading path',
@@ -430,19 +411,10 @@ const en: Messages = {
   removeRoot: 'Remove root',
   builtinRootBadge: 'Default',
   builtinRootHint: 'Default directory · cannot be removed',
-  builtinRootNotice: 'New roots are not granted to already paired phones by default. To share one, open the Devices card and tick that directory for the phone in question.',
+  builtinRootNotice: 'Every paired phone can access all roots here automatically — no per-device grant needed.',
   errorRootBuiltin: 'This is the current DSH working directory, so it cannot be removed. You can still add other roots above.',
-  scopeChatRead: 'Read chat',
-  scopeChatWrite: 'Send chat',
-  scopeFilesRead: 'Read files',
-  scopeFilesWrite: 'Write files',
-  scopeFilesDelete: 'Delete files',
-  scopeSettingsRead: 'Read settings',
-  scopeSettingsWrite: 'Change settings',
-  noScopes: 'No permissions',
-  scopeGrantNotice: 'Tick the permissions to grant, then press "Enable and pair". Once the app enters the pairing code, these scopes take effect with the device.',
-  scopeGrantNoticeEmpty: 'No permission selected yet. Tick at least one, otherwise the pairing code will carry no scopes at all.',
-  scopeGrantNoticeExisting: 'Changing this only affects new pairing codes. To change an already paired device, open Devices and use its Permissions button.',
+  // 3.0: device scope / per-root grant model removed. All scope display strings and
+  // grant hints above were deleted; pairing now grants access to every root.
   remoteAccess: 'Remote access',
   addRootBeforeRemote: 'Add at least one authorized root before enabling remote access or creating a pairing code.',
   disableRemote: 'Disable remote access',
@@ -551,7 +523,7 @@ const en: Messages = {
   configTextDevice: 'Device name',
   configTextDeviceNote: ' (registered under this name when the phone connects; rename or revoke it later in the device list)',
 
-  configTextScopes: 'After pairing it grants non-destructive scopes (files read/write, chat read/write, settings read); no file deletion and no settings changes.',
+  configTextScopes: 'After pairing, the phone can read and write files, chats and settings — no per-item grant needed.',
   copy: 'Copy',
   copied: 'Copied',
   copyManual: 'Automatic copy failed: the text is selected, press Ctrl/Cmd+C to copy it manually.',
@@ -726,34 +698,6 @@ export function translate(locale: WorkspaceLocale, key: MessageKey, values: Reco
   // 控制台留痕：界面上露出键名已经是降级，真要修得从这里看。
   console.warn(`[dsh-remote-bridge] 缺少文案键 ${String(key)}（locale=${locale}），已降级显示键名`)
   return text
-}
-
-/**
- * 权限码 → 人话。
- *
- * 用户要求「中文状态下显示中文，英文显示英文」。文案刻意**用人话而不是协议码**：
- * `读文件` / `写文件` / `删文件` 自己就看得懂，而 `files.read` 要对照文档才知道指什么 ——
- * 出问题时用户把屏幕上的字念出来，比报一串码有用得多。
- *
- * 键名 `scope${码}`（`chat.read` → `scopeChatRead`）：与既有 `rootsTab` 一致的拼法。
- * 用**显式查表**而不是模板拼 —— 拼错会查不到键，而键查不到时 `translate` 会静默降级成
- * 露出键名（见上面），界面上会突然冒出一行 `scopeChatread`。白屏那次就是这么来的。
- */
-const SCOPE_LABEL_KEYS: Record<string, MessageKey> = {
-  'chat.read': 'scopeChatRead',
-  'chat.write': 'scopeChatWrite',
-  'files.read': 'scopeFilesRead',
-  'files.write': 'scopeFilesWrite',
-  'files.delete': 'scopeFilesDelete',
-  'settings.read': 'scopeSettingsRead',
-  'settings.write': 'scopeSettingsWrite',
-}
-
-export function scopeLabel(locale: WorkspaceLocale, scope: string): string {
-  const key = SCOPE_LABEL_KEYS[scope]
-  // 未知码（老库里可能有已废弃的权限）直接显示原值：宁可难看也不要空白或键名。
-  if (key === undefined) return scope
-  return translate(locale, key)
 }
 
 export function useWorkspaceI18n(): { locale: WorkspaceLocale; t: Translate; toggle(): void } {

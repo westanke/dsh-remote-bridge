@@ -12,7 +12,7 @@ import { RootsCard } from './cards/roots.tsx'
 import { delay, messageOf } from './cards/shared.tsx'
 import { AdvancedGroup } from './cards/shell.tsx'
 import { TunnelCard } from './cards/tunnel.tsx'
-import { LanguageToggle, type MessageKey, scopeLabel, useWorkspaceI18n } from './i18n.tsx'
+import { LanguageToggle, type MessageKey, useWorkspaceI18n } from './i18n.tsx'
 import { installWorkspaceStyles } from './styles.ts'
 import { PLUGIN_VERSION } from '../shared/version.ts'
 
