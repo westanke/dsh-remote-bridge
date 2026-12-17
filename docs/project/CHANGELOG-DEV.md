@@ -1,6 +1,19 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 2026-12-17 · 会合登录 config 读-改-写竞态（issue IL3IJ0，未发布）
+
+- 现象：私人令牌登录返回 200、`rendezvous.tokens.login` 正确，但面板 `config.login` 一直为空；
+  并发的旧快照回写还会让 `seq` 回退。根因是 `completeLogin` 持有 config 快照跨越
+  `ensureTunnel`（Cloudflare 429 退避数十秒）等多个 await，与 `publishOnce` 各自整对象覆盖。
+- 修复（源码层，issue 内此前只打在已构建产物 `lib/index.js` 上的补丁回落到 `src/`）：
+  `saveConfig(config, patch?)` 支持字段级合并；`completeLogin` 在耗时 await 前先合并落盘
+  身份/仓库字段，之后只合并 `lastError`；`publishOnce` 只合并 `seq`/`lastPublishedAt`/`lastError`。
+  两个写者各写各的字段，互不抹写。
+- 回归：`tests/rendezvous.spec.ts` +2 例（登录在隧道 await 前已落盘 login；并发发布只写自己
+  负责的字段、不抹掉别人的 login），对旧实现均失败、对修复通过。
+- 验证：`pnpm check` 全绿（typecheck / test / docs:check / build）。
+
 ## 3.0.3 · 会合令牌三平台 + 固定上报名 + 面板收敛（2026-12-16 发布，issue IL3GWH/IL3GQE/IL3GOC）
 
 ### 上报名称按机器名 + 端口固定（issue IL3GQE）

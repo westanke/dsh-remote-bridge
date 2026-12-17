@@ -618,6 +618,73 @@ describe('会合服务', () => {
     expect(status.enabled).toBe(true)
   })
 
+  it('登录跨隧道 await 期间并发发布不会抹掉 login（issue IL3IJ0）', async () => {
+    // issue IL3IJ0：completeLogin 跨越耗时隧道 await 时，若 login 拖到最后才
+    // 整对象落盘，几十秒窗口内的并发发布会用过期快照把它抹回空。
+    const database = memoryDatabase()
+    let enterTunnel!: () => void
+    const tunnelGate = new Promise<void>(resolve => { enterTunnel = resolve })
+    let tunnelEntered!: () => void
+    const tunnelSeen = new Promise<void>(resolve => { tunnelEntered = resolve })
+    const service = new RendezvousService({
+      database,
+      deviceId: 'dev-1',
+      deviceName: '电脑',
+      resolveAddresses: () => ['https://a.trycloudflare.com'],
+      ensureTunnel: async () => {
+        tunnelEntered()
+        await tunnelGate
+      },
+      client: fakeClient(),
+    })
+
+    const logging = service.login('me@example.com', 'pw')
+    await tunnelSeen // 登录卡在隧道 await
+    // 身份字段必须在耗时 await 之前就已落盘——这是不被并发发布抹掉的前提。
+    expect(JSON.parse(database.getSetting('rendezvous.config') ?? '{}').login).toBe('westanke')
+    enterTunnel()
+    await logging
+  })
+
+  it('并发发布只用过期快照写自己负责的字段，不抹掉别人的 login（issue IL3IJ0）', async () => {
+    const database = memoryDatabase()
+    let releaseWrite!: () => void
+    const writeGate = new Promise<void>(resolve => { releaseWrite = resolve })
+    let writeStarted!: () => void
+    const writeSeen = new Promise<void>(resolve => { writeStarted = resolve })
+    let blockWrites = false // 登录后才开始阻塞，避免把 login() 末尾自身的 publish 卡住
+    const client = fakeClient() as unknown as Record<string, unknown>
+    client.writeFile = async () => {
+      if (blockWrites) {
+        writeStarted()
+        await writeGate
+      }
+      return { sha: '' }
+    }
+    const service = new RendezvousService({
+      database,
+      deviceId: 'dev-1',
+      deviceName: '电脑',
+      resolveAddresses: () => ['https://a.trycloudflare.com'],
+      client: client as unknown as GiteeClient,
+    })
+    await service.login('me@example.com', 'pw')
+
+    blockWrites = true
+    // 发布持有旧快照并卡在 writeFile 网络 await
+    const publishing = service.publish()
+    await writeSeen
+    // 此刻另一个写者更新了 login（模拟并发登录/令牌刷新）
+    const latest = JSON.parse(database.getSetting('rendezvous.config') ?? '{}') as Record<string, unknown>
+    latest.login = 'other-login'
+    database.setSetting('rendezvous.config', JSON.stringify(latest))
+
+    releaseWrite()
+    await publishing
+    // 旧实现会用过期快照整对象覆盖，把 login 抹回 'westanke'；字段级合并不动它。
+    expect(JSON.parse(database.getSetting('rendezvous.config') ?? '{}').login).toBe('other-login')
+  })
+
   it('未登录时发布给明确的 NOT_LOGGED_IN，而不是空地址', async () => {
     const service = new RendezvousService({
       database: memoryDatabase(),

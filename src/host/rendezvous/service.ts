@@ -277,11 +277,21 @@ export class RendezvousService {
     // 隧道起不来不阻塞登录，失败原因写进 lastError。
     config.enabled = true
     this.saveTokens(tokens)
+    // 身份/仓库字段在耗时 await 之前先合并落盘（issue IL3IJ0）。
+    // ensureTunnel 在 Cloudflare 429 时会退避等待数十秒，期间隧道状态事件与轮询
+    // 触发的 publishOnce 也会 loadConfig→saveConfig。若这里拖到所有 await 之后
+    // 才整对象覆盖，两边各持过期快照互相抹写：login 被覆盖回空、seq 回退。
+    // 只合并本次真正设置的字段，不动并发写者负责的 seq/lastPublishedAt。
+    this.saveConfig(config, [
+      'platform', 'roomKey', 'privateKey', 'publicKey', 'codeExpiresAt',
+      'autoPairKey', 'login', 'repo', 'privateRepo', 'enabled', 'lastError',
+    ])
     if (this.ensureRemoteAccess !== undefined) {
       try {
         await this.ensureRemoteAccess()
       } catch (error) {
         config.lastError = safeMessage(error)
+        this.saveConfig(config, ['lastError'])
       }
     }
     if (this.ensureTunnel !== undefined) {
@@ -289,6 +299,7 @@ export class RendezvousService {
         await this.ensureTunnel()
       } catch (error) {
         config.lastError = safeMessage(error)
+        this.saveConfig(config, ['lastError'])
       }
     }
     if (this.ensureIroh !== undefined) {
@@ -296,14 +307,13 @@ export class RendezvousService {
         await this.ensureIroh()
       } catch (error) {
         config.lastError = safeMessage(error)
+        this.saveConfig(config, ['lastError'])
       }
     }
-    this.saveConfig(config)
     try {
       await this.publish()
     } catch {
-      config.enabled = false
-      this.saveConfig(config)
+      this.saveConfig({ ...config, enabled: false }, ['enabled'])
     }
     return this.status()
   }
@@ -330,7 +340,7 @@ export class RendezvousService {
         await this.ensureRemoteAccess()
       } catch (error) {
         config.lastError = safeMessage(error)
-        this.saveConfig(config)
+        this.saveConfig(config, ['lastError'])
       }
     }
     if (this.ensureTunnel !== undefined) {
@@ -338,7 +348,7 @@ export class RendezvousService {
         await this.ensureTunnel()
       } catch (error) {
         config.lastError = safeMessage(error)
-        this.saveConfig(config)
+        this.saveConfig(config, ['lastError'])
       }
     }
     if (this.ensureIroh !== undefined) {
@@ -346,14 +356,14 @@ export class RendezvousService {
         await this.ensureIroh()
       } catch (error) {
         config.lastError = safeMessage(error)
-        this.saveConfig(config)
+        this.saveConfig(config, ['lastError'])
       }
     }
     try {
       await this.publish()
     } catch (error) {
       config.lastError = safeMessage(error)
-      this.saveConfig(config)
+      this.saveConfig(config, ['lastError'])
     }
   }
 
@@ -433,7 +443,7 @@ export class RendezvousService {
     const addresses = this.resolveAddresses('all').filter((url) => /^https?:\/\//i.test(url))
     if (addresses.length === 0) {
       config.lastError = '当前没有可达地址：先开隧道或连上局域网'
-      this.saveConfig(config)
+      this.saveConfig(config, ['lastError'])
       throw new RendezvousUnavailableError('NO_ADDRESS', config.lastError)
     }
 
@@ -490,13 +500,16 @@ export class RendezvousService {
     } catch (error) {
       const message = safeMessage(error)
       config.lastError = message
-      this.saveConfig(config)
+      this.saveConfig(config, ['lastError'])
       throw error
     }
     config.seq = seq
     config.lastPublishedAt = this.now()
     config.lastError = null
-    this.saveConfig(config)
+    // 发布者只写自己负责的字段（issue IL3IJ0）。这里持有的 config 快照跨越了
+    // writeFile 的网络 await，期间登录流程可能刚写好 login；整对象覆盖会把它抹回空，
+    // 也会让 seq 被并发的旧快照回退。字段级合并让两个写者各写各的，互不覆盖。
+    this.saveConfig(config, ['seq', 'lastPublishedAt', 'lastError'])
     return seq
   }
 
@@ -582,7 +595,22 @@ export class RendezvousService {
     }
   }
 
-  private saveConfig(config: StoredConfig): void {
+  /**
+   * 写配置（issue IL3IJ0）。
+   *
+   * - 默认：整对象覆盖，兼容既有调用与测试。
+   * - 传 `patch` 字段名数组：重读库中最新 config，只覆盖这些字段后再写回。
+   *   用于跨越 network/隧道 await 的写者（completeLogin / publishOnce）：
+   *   它们各自持有过期快照，整对象覆盖会互相抹写（login 被抹空、seq 回退）。
+   *   字段级合并让每个写者只动自己负责的字段。
+   */
+  private saveConfig(config: StoredConfig, patch?: readonly (keyof StoredConfig)[]): void {
+    if (patch !== undefined && patch.length > 0) {
+      const current = this.loadConfig()
+      for (const key of patch) current[key] = config[key] as never
+      this.database.setSetting(CONFIG_KEY, JSON.stringify(current))
+      return
+    }
     this.database.setSetting(CONFIG_KEY, JSON.stringify(config))
   }
 
