@@ -1,7 +1,16 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
-## 2026-12-17 · REST 大规模退役：删除 52 个 operation（未发布）
+## 4.0.0 · 三条契约改名 + 取消权限/审计 + REST 大规模退役（2026-12-17 发布，破坏性）
+
+- **破坏性大版本，不做向前兼容**：三条对外契约按新名重做（REST 前缀 `/dsh-remote-bridge-api`、
+  状态目录 `dsh-remote-bridge`、管理头 `x-dsh-remote-bridge-admin`）；旧状态目录数据不自动迁移，
+  升级前自行备份；已配对旧客户端须同步升级到 `dsh-Chat` 3.0.0。
+- 取消设备权限体系（scope/rootIds/allowAllPaths）与审计：配对即全权限；新增分块帧补上 REST 退役后的能力缺口。
+- REST 退役 52 个 operation，只留无帧等价的永久例外；在线降权快照失效与背压丢状态帧、会合发布完整性与登录竞态均已修复。
+- 门禁：`pnpm check` 全绿（137 文件 / 1658 用例 + docs:check + build）。下列各段为本次发布的具体条目。
+
+## 2026-12-17 · REST 大规模退役：删除 52 个 operation
 
 - 用户口径：不考虑向前兼容，已标 `deprecated: true` 的端点不再等完整弃用流程，直接删除。
 - 从 `docs/api/openapi.yaml` 删除 **47 个**已弃用 operation，以及用户追加确认有帧替代的 **5 个**活跃端点
@@ -18,7 +27,7 @@
 - 文档同步：`API.md` 协议面状态表、`COMPATIBILITY.md` 迁移矩阵、`INTERFACES.md` §2/§3 路由清单。
 - 验证：`pnpm typecheck` + `pnpm docs:check` 全绿。REST 面移除导致的测试失效由 lead 统一处理。
 
-## 2026-12-17 · 三条契约按新名重做（不做向前兼容，未发布）
+## 2026-12-17 · 三条契约按新名重做（不做向前兼容）
 
 - 用户 2026-12-17 定：插件改名多个版本后仍留旧名，3.x 起**不再保留**。
   - REST 前缀 `/dsh-workspace-api` → `/dsh-remote-bridge-api`（`src/host/server.ts`）。
@@ -37,7 +46,7 @@
 - 影响：已配对旧客户端须同步升级（配套改动在 dsh-Chat 仓）；旧状态目录数据不自动迁移，
   升级前自行备份。验证：`pnpm check` 全绿。
 
-## 2026-12-17 · 在线降权失效 + 背压丢状态帧（业务完整性审查，未发布）
+## 2026-12-17 · 在线降权失效 + 背压丢状态帧（业务完整性审查）
 
 - **在线降权只更新 principal 快照**（security 维度高危）：设备已连接时桌面端收回
   scope/rootIds/allowAllPaths，`refreshDevicePrincipal` 只替换 `state.principal`，
@@ -53,7 +62,7 @@
   `tests/frame-hub-backpressure.spec.ts` 首次真正驱动 `chunkFrame()` +1 条。
   三条均做过「回退源码复验失败」。验证：`pnpm check` 全绿。
 
-## 2026-12-17 · 会合发布完整性：配对码丢失 + 部分写失败 seq 回退（未发布）
+## 2026-12-17 · 会合发布完整性：配对码丢失 + 部分写失败 seq 回退
 
 - 两个都是业务完整性审查发现的真实缺陷（config/persistence 维度）：
   1. **并发发布丢配对码**：`publish(input)` 撞上 `inFlight` 时旧实现只记一个布尔 `publishPending`，
@@ -69,7 +78,7 @@
   均做过「回退源码复验失败」——对旧实现分别报 pairing 0 条、seq 期望 2 实得 1，对修复通过。
 - 验证：`pnpm check` 全绿（143 文件 / 1745 用例 / typecheck / docs:check / build）。
 
-## 2026-12-17 · 会合登录 config 读-改-写竞态（issue IL3IJ0，未发布）
+## 2026-12-17 · 会合登录 config 读-改-写竞态（issue IL3IJ0）
 
 - 现象：私人令牌登录返回 200、`rendezvous.tokens.login` 正确，但面板 `config.login` 一直为空；
   并发的旧快照回写还会让 `seq` 回退。根因是 `completeLogin` 持有 config 快照跨越
