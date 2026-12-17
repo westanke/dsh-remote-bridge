@@ -21,8 +21,9 @@ import { cachedSessions, clearCaches } from '../src/host/chat/session-cache.ts'
  * 这里钉住第 1、2 条。**都不许「优化」回「失败就抛」**：列表可以旧，不能空。
  */
 
-function principal(rootIds: string[] = ['root-1']): Principal {
-  return { kind: 'device', id: 'device-1', rootIds: new Set(rootIds) } as unknown as Principal
+function principal(_rootIds: string[] = ['root-1'], id = 'device-1'): Principal {
+  void _rootIds
+  return { kind: 'device', id } as unknown as Principal
 }
 
 function view(id: string): ChatSessionView {
@@ -90,8 +91,8 @@ describe('cachedSessions', () => {
   it('keys entries per principal so one device never reads another device bucket', async () => {
     const a = vi.fn(async () => [view('a')])
     const b = vi.fn(async () => [view('b')])
-    expect((await cachedSessions(principal(['root-1']), false, a))[0]?.id).toBe('a')
-    expect((await cachedSessions(principal(['root-1', 'root-2']), false, b))[0]?.id).toBe('b')
+    expect((await cachedSessions(principal(['root-1'], 'device-a'), false, a))[0]?.id).toBe('a')
+    expect((await cachedSessions(principal(['root-1'], 'device-b'), false, b))[0]?.id).toBe('b')
     expect(a).toHaveBeenCalledOnce()
     expect(b).toHaveBeenCalledOnce()
   })

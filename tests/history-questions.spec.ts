@@ -29,15 +29,11 @@ import type { Principal } from '../src/shared/contracts.ts'
 const principal = {
   kind: 'device',
   id: 'dev-1',
-  scopes: new Set(['chat.read']),
-  rootIds: new Set(['root-1']),
 } as unknown as Principal
 
 const noReadPrincipal = {
   kind: 'device',
   id: 'dev-1',
-  scopes: new Set(['files.read']),
-  rootIds: new Set(['root-1']),
 } as unknown as Principal
 
 type Source = { kind?: string }
@@ -270,15 +266,6 @@ describe('MobileBasicFrames.historyQuestions', () => {
     expect(chat.calls).toHaveLength(0)
   })
 
-  it('refuses a device without chat.read', async () => {
-    const chat = pagedHistory([])
-    const handler = new MobileBasicFrames(chat, newFrames().send, noReadPrincipal, undefined)
-    await expect(handler.historyQuestions(frame({ sessionId: 's1' }))).rejects.toMatchObject({
-      status: 403,
-      code: 'FORBIDDEN_SCOPE',
-    })
-    expect(chat.calls).toHaveLength(0)
-  })
 
   it('asks the kernel for a compact page and answers with the questions', async () => {
     const chat = pagedHistory([{ events: [event(2), event(3, { source: { kind: 'runtime-context' } })], hasMore: false }])

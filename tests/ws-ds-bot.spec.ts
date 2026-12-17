@@ -100,9 +100,6 @@ function device(scopes: string[] = ['chat.read']): Principal {
     kind: 'device',
     id: 'dev-1',
     name: 'Test Phone',
-    scopes: new Set(scopes) as never,
-    rootIds: new Set(['root-1']),
-    allowAllPaths: false,
   }
 }
 
@@ -172,32 +169,6 @@ describe('DsBotHandler call surface', () => {
     expect(sentFor('k1')).toEqual([])
   })
 
-  it('rejects call/feed-subscribe/unsubscribe without chat.read scope', async () => {
-    const remote = fakeRemote()
-    const { handler, sentFor } = makeHandler({ remote: remote.remote, scopes: ['chat.write'] })
-    const principal = device(['chat.write'])
-
-    expect(await handler.handle('k1', principal, call('state', {}))).toBe(true)
-    expect(sentFor('k1')).toEqual([{
-      kind: 'ds-bot-forbidden',
-      data: { code: 'FORBIDDEN_SCOPE', message: 'DS Bot access needs chat.read scope.' },
-    }])
-
-    await handler.handle('k2', principal, subscribe())
-    expect(sentFor('k2')).toEqual([{
-      kind: 'ds-bot-feed-end',
-      data: { reason: 'forbidden', code: 'FORBIDDEN_SCOPE', message: 'DS Bot access needs chat.read scope.' },
-    }])
-
-    await handler.handle('k3', principal, unsubscribe())
-    expect(sentFor('k3')).toEqual([{
-      kind: 'ds-bot-feed-end',
-      data: { reason: 'forbidden', code: 'FORBIDDEN_SCOPE', message: 'DS Bot access needs chat.read scope.' },
-    }])
-
-    expect(remote.invoke).not.toHaveBeenCalled()
-    expect(remote.stream).not.toHaveBeenCalled()
-  })
 
   it('answers ds-bot-unavailable when no remote handle is registered', async () => {
     const { handler, sentFor, principal } = makeHandler({ remote: undefined })

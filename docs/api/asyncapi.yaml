@@ -345,6 +345,15 @@ channels:
       `plugin-versions`, `plugin-registries`), still answer `NOT_IMPLEMENTED`
       with the REST fallback. A client must therefore treat `NOT_IMPLEMENTED`
       here as "capability missing" and `UNKNOWN_TYPE` as "frame name is wrong".
+
+      ## Plugin settings namespaces (3.0.0)
+
+      `settings-namespaces {requestId?}` is the read counterpart of
+      `plugin-settings-mutate`: it answers `{writable, namespaces, requestId?}` in
+      the same projected shape the retired REST `GET /settings/namespaces` used
+      (secret values masked, per-namespace `writable` annotated). It is served by
+      the host settings adapter; when that adapter is missing it answers
+      `PLUGIN_SETTINGS_UNAVAILABLE`. Capability bit: `settings-namespaces-v1`.
     messages:
       clientFrame:
         $ref: '#/components/messages/MobileClientFrame'
@@ -922,6 +931,9 @@ components:
             - subscribe
             - unsubscribe
             - message
+            - message-open
+            - message-chunk
+            - message-finish
             - workspaces
             - sessions
             - history
@@ -1093,6 +1105,8 @@ components:
             - plugin-bundle-set-enabled
             - plugin-entry-set-enabled
             - plugin-settings-mutate
+             # 3.0.0 REST GET /settings/namespaces 退役后的读帧。
+            - settings-namespaces
             - plugin-version-exemptions
             - plugin-version-exemption-set
         requestId:
@@ -1177,6 +1191,9 @@ components:
             # 基础帧应答
             - subscribed
             - sent
+            - message-open
+            - message-chunk
+            - message-finish
             - error
             - event
             # 查询应答
@@ -1336,6 +1353,7 @@ components:
             - plugin-bundle-set-enabled
             - plugin-entry-set-enabled
             - plugin-settings-mutate
+            - settings-namespaces
             - plugin-version-exemptions
             - plugin-version-exemption-set
             - plugin-inspection

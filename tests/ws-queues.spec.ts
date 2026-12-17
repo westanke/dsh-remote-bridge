@@ -17,7 +17,7 @@ import type { WorkspaceEvent } from '../src/shared/contracts.ts'
  * 2. 推送器的去重与墓碑 —— 前者防「同一份快照刷屏」，后者防「清除后目标闪回」。
  */
 
-const principal = { kind: 'device', id: 'dev-1', scopes: new Set(['chat.read']), rootIds: new Set(['root-1']) } as unknown as Principal
+const principal = { kind: 'device', id: 'dev-1' } as unknown as Principal
 
 function chatStub(projections: { inbox?: unknown; turnOutline?: unknown; timeline?: unknown }): DshChatAdapter {
   return {

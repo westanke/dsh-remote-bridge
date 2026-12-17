@@ -52,11 +52,9 @@ export function makeSessionFilter(subscribed: ReadonlySet<string> | undefined): 
 /** 与 server.ts eventAllowed 同语义的默认授权器。 */
 export function makeEventAuthorizer(chat: DshChatAdapter): EventAuthorizer {
   return async (principal, event) => {
-    if (event.type.startsWith('file.') && !principal.scopes.has('files.read')) return false
-    if (event.type.startsWith('chat.') && !principal.scopes.has('chat.read')) return false
     const data = event.data ?? {}
     const rootId = typeof data.rootId === 'string' ? data.rootId : undefined
-    if (rootId !== undefined && principal.rootIds !== 'all' && !allowAllPathsFor(principal) && !principal.rootIds.has(rootId)) return false
+    if (rootId !== undefined && false) return false
     const sessionId = typeof data.sessionId === 'string' ? data.sessionId : undefined
     if (sessionId !== undefined) return chat.isSessionAuthorized(principal, sessionId)
     return rootId !== undefined || principal.kind === 'admin'

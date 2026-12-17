@@ -76,7 +76,7 @@ function errorFromUpstream(error: unknown): ApiError {
 }
 
 function hasAllRoots(principal: Principal): boolean {
-  return principal.kind === 'admin' || principal.allowAllPaths
+  return true
 }
 
 /**
@@ -127,17 +127,6 @@ export class DsBotHandler {
     if (!DS_BOT_TYPES.has(frame.type)) return false
     const send = this.sendFrameFor(key)
     const isWrite = frame.type === 'ds-bot-write'
-    if (!principal.scopes.has(isWrite ? 'chat.write' : 'chat.read')) {
-      const message = isWrite
-        ? 'DS Bot write access needs chat.write scope.'
-        : 'DS Bot access needs chat.read scope.'
-      if (frame.type === 'ds-bot-call' || isWrite) {
-        safeSend(send, { kind: 'ds-bot-forbidden', data: { code: 'FORBIDDEN_SCOPE', message } })
-      } else {
-        safeSend(send, { kind: 'ds-bot-feed-end', data: { reason: 'forbidden', code: 'FORBIDDEN_SCOPE', message } })
-      }
-      return true
-    }
 
     if (frame.type === 'ds-bot-call') return await this.handleCall(send, principal, frame)
     if (isWrite) return await this.handleWrite(send, principal, frame)

@@ -46,14 +46,11 @@
 | `GET`/`POST /settings/providers`、`PATCH`/`DELETE /settings/providers/{id}`、`POST …/discover`、`GET`/`PATCH /settings/plugins`、`GET /settings/models`、`PATCH /settings/namespaces/{ns}` | `kernel-call`（`dshrb-v1` 通用内核调用面） |
 | `GET /devices/self` | `hello`（已携带设备档案） |
 
-### 2. 暂缓删除：仍有客户端主路径依赖
+### 2. 暂缓删除：无
 
-以下两条**仍保留**在 `openapi.yaml`（`deprecated: true`），待 `dsh-Chat` 补齐对应帧后再删：
-
-| REST（老） | 替代帧（新） | 说明 |
-| --- | --- | --- |
-| `POST /chat/sessions/{sessionId}/messages` | `message` | 大消息：图片/文件附件内联在 payload 里（12 MiB 上限），客户端主路径仍走 REST |
-| `GET /settings/namespaces` | `kernel-call` | 按 schema 生成设置表单的读面，客户端主路径仍走 REST |
+3.0.0 起两条暂缓端点均已迁移：`GET /settings/namespaces` → `settings-namespaces` 帧，
+`POST /chat/sessions/{sessionId}/messages` → `message-open` / `message-chunk` /
+`message-finish` 三分块帧。`openapi.yaml` 中两条路径已删除。
 
 ### 3. 永久例外：没有帧等价物，不弃用
 
@@ -487,10 +484,10 @@ id 形如 `all-paths:D` / `all-paths:root`。它们**不落 roots 表**、不能
 
 ## 通用设置命名空间（2.6.0 起）
 
-DSH 的设置是**一份按插件命名空间划分的文档**（`ui-chat` 的 `transcriptView`、`ui-theme` 的 `fontSize` 等）。本桥不再为每个插件写专用接口，而是暴露一对通用端点，客户端按返回的 `schema` 自行生成表单：
+DSH 的设置是**一份按插件命名空间划分的文档**（`ui-chat` 的 `transcriptView`、`ui-theme` 的 `fontSize` 等）。本桥不再为每个插件写专用接口。3.0.0 起读走 `settings-namespaces` 帧、写走 `plugin-settings-mutate` 帧（能力位 `settings-namespaces-v1`），REST 端点已删；帧返回与下列端点**同形**的 `{ writable, namespaces: SettingsNamespaceSummary[] }`（secret 脱敏、逐条 `writable` 标注）：
 
-- `GET /settings/namespaces`（`settings.read`）→ `{ writable, namespaces: SettingsNamespaceSummary[] }`。
-- `PATCH /settings/namespaces/{ns}`（`settings.write`）→ 与上面数组里的**单个条目同形**。
+- `settings-namespaces {requestId?}` → `{ writable, namespaces, requestId? }`。
+- `plugin-settings-mutate {ns, expectedRevision, ops[]}` → 写入后的单个条目（CAS）。
 
 条目的形状：
 
@@ -1401,6 +1398,10 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | `plugin-bundle-set-enabled` | 开关一个插件包（能力位 `plugin-management-v1`） | `{name, enabled}`（`enabled` 必须是布尔）；落点 `pluginManager/setBundleEnabled`；需 `settings.write` |
 | `plugin-entry-set-enabled` | 开关一个插件条目（能力位 `plugin-management-v1`） | `{id, enabled}`（`enabled` 必须是布尔）；落点 `pluginManager/setPluginEnabled`；需 `settings.write` |
 | `plugin-settings-mutate` | 改插件设置命名空间（能力位 `plugin-management-v1`） | `{ns, expectedRevision, ops[]}`；`expectedRevision` 是**必填的非负安全整数**（CAS，缺省即拒）；`ops` 为 1–100 个 `{op:'set'\|'unset', path:[…], value?}`；落点是桥既有的命名空间写入路径（不另写一份校验）；缺命名空间写入服务回 `PLUGIN_SETTINGS_UNAVAILABLE`；需 `settings.write` |
+| `settings-namespaces` | 读插件设置命名空间（能力位 `settings-namespaces-v1`） | `{requestId?}` → `{writable, namespaces, requestId?}`，与退役的 REST `GET /settings/namespaces` **同形**（同一 `describeNamespaces()` 投影：secret 脱敏、逐条标 `writable`）；缺适配器回 `PLUGIN_SETTINGS_UNAVAILABLE` |
+| `message-open` | 开一次大消息上传（能力位 `large-message-v1`） | `{sessionId, mode, clientTimeZone, clientRequestId, totalBytes, locale?, requestId?}` → `{ok:true, uploadId, requestId?}`；`totalBytes` 是 content JSON 的字节数，上限 12 MiB（与退役 REST 对齐） |
+| `message-chunk` | 送一片 base64（能力位 `large-message-v1`） | `{uploadId, index, data(base64), requestId?}` → `{ok:true, uploadId, index, received, requestId?}`；单片 ≤512 KB base64、片数 <256；同 index 不同 data 回 `CHUNK_CONFLICT` |
+| `message-finish` | 组包并投递（能力位 `large-message-v1`） | `{uploadId, requestId?}` → `{ok:true, message, requestId?}`；按 index 拼回 JSON → `PromptContentPart[]`，走与 `message` 帧同一个 `chat.prompt`；finish 后 upload 即删，重放回 `UPLOAD_NOT_FOUND` |
 | `plugin-version-exemptions` | 列版本豁免（能力位 `plugin-management-v1`） | 无参；落点 `pluginManager/listVersionExemptions`；需 `settings.read` |
 
 ### 插件更新的两层结果与断线核实

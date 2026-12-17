@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { type IncomingMessage, type ServerResponse } from 'node:http'
-import { type DeviceScope, type Principal } from '../shared/contracts.ts'
+import { type Principal } from '../shared/contracts.ts'
 import { PLUGIN_VERSION } from '../shared/version.ts'
 import { type AuthService, isByteStreamRequest, requestAddress } from './auth.ts'
 import { createBffRest, type BffRest } from './bff-rest.ts'
@@ -52,7 +52,7 @@ export interface RemoteControl {
     tunnelPort?: number
     operation?: RemoteOperationView
   }
-  enable(rootIds: string[], scopes: DeviceScope[], candidateScope?: CandidateScope): RemoteOperationView
+  enable(rootIds: string[], candidateScope?: CandidateScope): RemoteOperationView
   disable(): RemoteOperationView
   configure(host: string, port: number): RemoteOperationView
 }
@@ -310,8 +310,6 @@ export class ApiRouter {
         throw new ApiError(401, 'PAIRING_INVALID', 'The auto-pair key is invalid.')
       }
       const result = this.options.database.pairTrustedDevice(body.deviceName, {
-        rootIds: this.options.database.listRoots().map(root => root.id),
-        scopes: [...DEFAULT_CONFIG_SCOPES],
         requestId,
       })
       sendJson(res, 201, result)

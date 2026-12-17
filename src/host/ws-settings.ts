@@ -71,10 +71,6 @@ export class SettingsHandler {
 
   private async handlePermissionOptions(principal: Principal): Promise<boolean> {
     try {
-      if (!principal.scopes.has('chat.read')) {
-        this.sendFrame({ kind: 'error', data: { code: 'FORBIDDEN_SCOPE', message: 'permission-options needs chat.read scope.' } })
-        return true
-      }
       const options = await this.chat.listPermissionPresets()
       this.sendFrame({ kind: 'permission-options', data: options })
     } catch (error) {
@@ -84,9 +80,6 @@ export class SettingsHandler {
   }
 
   private requireSettingsRead(principal: Principal): void {
-    if (!principal.scopes.has('settings.read')) {
-      throw new ApiError(403, 'FORBIDDEN_SCOPE', 'This frame needs settings.read scope.')
-    }
   }
 
   private reportError(error: unknown, fallbackMessage: string): void {

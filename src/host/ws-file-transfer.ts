@@ -255,10 +255,6 @@ export class FileTransferHandler {
       reply(failure('binary/unsupported', 'only upload chunks are accepted as binary frames', 'binary-chunk'))
       return true
     }
-    if (!principal.scopes.has('files.write')) {
-      reply(failure('FORBIDDEN_SCOPE', 'file upload needs files.write scope.', 'binary-chunk'))
-      return true
-    }
     const transfer = this.uploads.get(chunk.header.id)
     if (transfer === undefined || transfer.connectionKey !== connectionKey) {
       reply(failure('file-upload-not-found', 'upload is unknown or belongs to another connection', 'binary-chunk'))
@@ -314,10 +310,6 @@ export class FileTransferHandler {
    * 非普通文件回 file-not-regular，超出下载上限回 file-too-large。
    */
   private async fileResolve(principal: Principal, frame: ClientFrame, reply: TransferSendFrame): Promise<void> {
-    if (!principal.scopes.has('files.read')) {
-      reply(failure('FORBIDDEN_SCOPE', 'file-resolve needs files.read scope.', frame.type))
-      return
-    }
     const requestId = typeof frame.requestId === 'string' ? frame.requestId : undefined
     try {
       if (requestId === undefined) {
@@ -364,10 +356,6 @@ export class FileTransferHandler {
     reply: TransferSendFrame,
     replyBinary?: (payload: Buffer) => void,
   ): Promise<void> {
-    if (!principal.scopes.has('files.read')) {
-      reply(failure('FORBIDDEN_SCOPE', 'file download needs files.read scope.', frame.type))
-      return
-    }
     try {
       if (frame.type === 'file-download-open') {
         await this.downloadOpen(principal, frame, connectionKey, reply)
@@ -573,10 +561,6 @@ export class FileTransferHandler {
   // ───────────────────────── 上传 ─────────────────────────
 
   private async handleUpload(principal: Principal, frame: ClientFrame, connectionKey: string, reply: TransferSendFrame): Promise<void> {
-    if (!principal.scopes.has('files.write')) {
-      reply(failure('FORBIDDEN_SCOPE', 'file upload needs files.write scope.', frame.type))
-      return
-    }
     try {
       if (frame.type === 'file-upload-open') {
         await this.uploadOpen(principal, frame, connectionKey, reply)

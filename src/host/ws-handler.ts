@@ -16,8 +16,8 @@ import type { IncomingMessage } from 'node:http'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { WebSocket } from 'ws'
-import type { DevicePrincipal, DeviceScope, Principal } from '../shared/contracts.ts'
-import { DEVICE_SCOPES } from '../shared/contracts.ts'
+import type { DevicePrincipal, Principal } from '../shared/contracts.ts'
+
 import { AuthenticatedDevice } from './database.ts'
 import { WorkspaceDatabase } from './database.ts'
 import type { DshChatAdapter } from './chat-adapter.ts'
@@ -66,6 +66,7 @@ import { ImageTransferHandler } from './ws-image-transfer.ts'
 import { SettingsHandler } from './ws-settings.ts'
 import { HostHandler } from './ws-host.ts'
 import { PluginSettingsHandler } from './ws-plugin-settings.ts'
+import { MessageChunkHandler } from './ws-message-chunks.ts'
 import { TeamHandler } from './ws-team.ts'
 import { ScheduleHandler } from './ws-schedule.ts'
 import { KernelCallHandler } from './ws-kernel-call.ts'
@@ -188,6 +189,8 @@ interface MobileSocketState {
     deviceTools: DeviceToolFrameHandler
     /** 插件设置命名空间写入（issue IL00L0）；始终存在，缺写入服务时回结构化错误。 */
     pluginSettings: PluginSettingsHandler
+    /** 大消息分块上传（3.0.0 REST 退役）；连接级 upload 表，close 时清空。 */
+    messageChunks: MessageChunkHandler
     /** 后台任务拉取帧（job-list / job-output / job-kill）；adapter 缺席时回结构化 404。 */
     jobs?: JobsHandler
     /** 通用内核调用面：只有协商到 `dshrb-v1` 且内核服务齐全时才存在。 */
@@ -660,17 +663,11 @@ export class MobileGatewayWsHandler {
       kind: 'device',
       id: device.id,
       name: device.name,
-      // 3.0.0 取消设备权限体系：配对即全权限。
-      scopes: new Set(DEVICE_SCOPES),
-      rootIds: new Set(device.rootIds),
-      allowAllPaths: device.allowAllPaths === true,
     }
 
     this.acceptSocket(webSocket, principal, req, {
       id: device.id,
       name: device.name,
-      scopes: device.scopes,
-      rootIds: device.rootIds,
       pairingToken,
     })
 
@@ -736,7 +733,7 @@ export class MobileGatewayWsHandler {
 
   // ───────────────────────── 接受连接（公共）─────────────────────────
 
-  private acceptSocket(webSocket: WebSocket, principal: Principal, req: IncomingMessage, device?: { id: string; name: string; scopes: DeviceScope[]; rootIds: string[]; pairingToken?: string }): void {
+  private acceptSocket(webSocket: WebSocket, principal: Principal, req: IncomingMessage, device?: { id: string; name: string; pairingToken?: string }): void {
     // 分信道（移动端协议 v0.12.2）：客户端在 upgrade 头里声明
     // `X-DSH-Channel: control | conversation`。缺省或值不认识一律 legacy ——
     // 老客户端不带这个头，行为必须与引入前完全一致。
@@ -744,8 +741,6 @@ export class MobileGatewayWsHandler {
     const deviceView: MobileDeviceView | undefined = device === undefined ? undefined : {
       id: device.id,
       name: device.name,
-      scopes: device.scopes,
-      rootIds: device.rootIds,
     }
     // 通用内核调用面：**总是**建处理器，只有内核服务、目录都在 **且** 客户端声明了
     // dshrb-v1 时才启用。两者缺一就回 NOT_IMPLEMENTED —— 帧名已经在协议里，
@@ -877,6 +872,22 @@ export class MobileGatewayWsHandler {
           frame => this.sendFrame(webSocket, frame),
           this.pluginSettings ?? {},
         ),
+        messageChunks: new MessageChunkHandler({
+          chat: this.chat,
+          sendFrame: frame => this.sendFrame(webSocket, frame),
+          locale: localeOf(req.headers['accept-language']),
+          ...(() => {
+            const profile = parseClientBrief(req.headers[CLIENT_BRIEF_HEADER])
+            return profile === undefined ? {} : { clientProfile: profile }
+          })(),
+          onMessageOrigin: (sessionId, deviceId) => {
+            this.phoneSources?.capture(sessionId, deviceId)
+          },
+          writer: {
+            readIdempotent: (deviceId, key) => this.database.readIdempotent(deviceId, key),
+            saveIdempotent: (deviceId, key, status, body) => this.database.saveIdempotent(deviceId, key, status, body),
+          },
+        }),
         // 始终存在：adapter 缺席时三帧仍能识别并回 NOT_FOUND（不是 UNKNOWN_TYPE）。
         jobs: new JobsHandler(this.chat, this.jobsAdapter, (frame) => this.sendFrame(webSocket, frame)),
         ...(this.filesService === undefined ? {} : {
@@ -931,6 +942,8 @@ export class MobileGatewayWsHandler {
       void this.imageTransfer?.closeConnection(state.connectionKey)
       // 通用内核调用：中止该连接上在飞行中的调用（不要让它们挂到超时）。
       state.handlers.kernelCall?.dispose()
+      // 大消息分块：丢弃该连接在途上传（uploadId 不跨连接复用）。
+      state.handlers.messageChunks.dispose()
       // 设备工具 broker：结算该连接在途调用（写类调用按网关语义降级 outcome_unknown）。
       state.handlers.deviceTools?.close()
       // 后台任务 watcher：把该连接持有的会话引用全部释放，最后一条引用撤掉时 abort 内核流。
@@ -950,7 +963,6 @@ export class MobileGatewayWsHandler {
    * @param onlySessionId - 给 subscribe 帧用：只补推该会话的待处理项；缺省补全部。
    */
   private async replayPendingInteractions(webSocket: WebSocket, principal: Principal, onlySessionId?: string): Promise<void> {
-    if (!principal.scopes.has('chat.read')) return
     try {
       const events = [
         ...(await this.chat.replayPendingApprovals(principal)),
@@ -995,8 +1007,6 @@ export class MobileGatewayWsHandler {
         device: {
           id: state.device.id,
           name: state.device.name,
-          scopes: state.device.scopes,
-          rootIds: state.device.rootIds,
         },
       } : {}),
     }
@@ -1014,26 +1024,8 @@ export class MobileGatewayWsHandler {
     const device = this.database.getActiveDevice(state.principal.id)
     if (device === undefined) return false
     const current = state.principal
-    const scopes = new Set(DEVICE_SCOPES)
-    const rootIds = new Set(device.rootIds)
-    const allowAllPaths = device.allowAllPaths === true
-    const unchanged = device.name === current.name
-      && scopes.size === current.scopes.size
-      && [...scopes].every(scope => current.scopes.has(scope))
-      && rootIds.size === current.rootIds.size
-      && [...rootIds].every(rootId => current.rootIds.has(rootId))
-      // 「授权全部路径」也在快照里：漏掉这一项的比较，改完授权位已连着的
-      // 那条 WS 会一直用旧快照，直到日志里出现「以为没变」。
-      && allowAllPaths === current.allowAllPaths
-    if (!unchanged) {
-      state.principal = {
-        kind: 'device',
-        id: device.id,
-        name: device.name,
-        scopes,
-        rootIds,
-        allowAllPaths,
-      }
+    if (device.name !== current.name) {
+      state.principal = { kind: 'device', id: device.id, name: device.name }
     }
     return true
   }
@@ -1044,9 +1036,9 @@ export class MobileGatewayWsHandler {
     return state
   }
 
-  private principalToDeviceView(principal: Principal): { id: string; name: string; scopes: DeviceScope[]; rootIds: string[] } | undefined {
+  private principalToDeviceView(principal: Principal): { id: string; name: string } | undefined {
     if (principal.kind === 'device') {
-      return { id: principal.id, name: principal.name, scopes: [...principal.scopes], rootIds: [...principal.rootIds] }
+      return { id: principal.id, name: principal.name }
     }
     return undefined
   }
@@ -1175,6 +1167,11 @@ export class MobileGatewayWsHandler {
         return
       case 'message':
         await state.handlers.basic.message(clientFrame)
+        return
+      case 'message-open':
+      case 'message-chunk':
+      case 'message-finish':
+        await state.handlers.messageChunks.handle(state.principal, clientFrame)
         return
       case 'workspaces':
         await state.handlers.basic.workspaces()

@@ -106,9 +106,6 @@ describe('普通会话面隐藏 DS Bot 内部会话', () => {
       kind: 'device',
       id: 'phone',
       name: 'Phone',
-      scopes: new Set(['chat.read', 'chat.write']),
-      rootIds: new Set([root.id]),
-      allowAllPaths: false,
     }
     const sessions = await adapter.listSessions(principal)
     expect(sessions.map(item => item.id)).toEqual(['session-user'])

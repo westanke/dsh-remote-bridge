@@ -87,21 +87,4 @@ describe('prune inactive devices', () => {
     }
   })
 
-  it('writes one summary audit row per prune run, and none when nothing matched', async () => {
-    const { database } = await openDatabase()
-    try {
-      const stale = pairDevice(database, 'stale')
-      database.backdateDeviceForTest(stale, { lastSeenAt: Date.now() - 10 * DAY })
-      database.pruneInactiveDevices(7)
-
-      const actions = database.listAudit(50).map(row => row.action)
-      expect(actions).toContain('device.prune')
-
-      const before = database.listAudit(50).length
-      database.pruneInactiveDevices(7) // 没有可清的了
-      expect(database.listAudit(50).length).toBe(before)
-    } finally {
-      database.close()
-    }
-  })
 })

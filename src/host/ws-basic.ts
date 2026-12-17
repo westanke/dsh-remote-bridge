@@ -11,7 +11,7 @@
  * 线协议不变：帧名、载荷形状、错误码与拆分前逐字一致（`docs/api/asyncapi.yaml` 与 Kotlin
  * SDK 是跨仓契约）。拆出来的只是「谁持有这段逻辑」，不是「这段逻辑说什么」。
  */
-import type { DeviceScope, Principal } from '../shared/contracts.ts'
+import type { Principal } from '../shared/contracts.ts'
 import { withClientBrief } from './client-brief.ts'
 import { localeOf } from './i18n.ts'
 import type { DshChatAdapter } from './chat-adapter.ts'
@@ -27,8 +27,6 @@ export type MobileFrameSink = SendFrame
 export interface MobileDeviceView {
   id: string
   name: string
-  scopes: DeviceScope[]
-  rootIds: string[]
 }
 
 export class MobileBasicFrames {
@@ -74,10 +72,7 @@ export class MobileBasicFrames {
       // 自动建会话：在用户首个授权根目录下新建空会话。
       // 降权后 first-root 也必须跟着变：优先读实时 principal 的 rootIds（device 主体
       // 是 Set），不再用建连时 deviceView 的快照；admin（rootIds='all'）沿用旧路径。
-      const cp = this.currentPrincipal
-      const liveRoots = cp.kind === 'device' ? [...cp.rootIds] : undefined
-      const rootIds = liveRoots ?? this.device?.rootIds ?? [...cp.rootIds]
-      const rootId = rootIds[0] ?? ''
+      const rootId = ''
       const created = await this.chat.createSession(this.currentPrincipal, rootId, '', { reuseBlank: false })
       sessionId = created.id
     }
@@ -191,9 +186,6 @@ export class MobileBasicFrames {
         data: { code: 'MISSING_PARAMS', message: 'history-questions needs sessionId.' },
       })
       return
-    }
-    if (!this.currentPrincipal.scopes.has('chat.read')) {
-      throw new ApiError(403, 'FORBIDDEN_SCOPE', 'history-questions needs chat.read scope.')
     }
 
     const raw = frame as { beforeSeq?: unknown; maxQuestions?: unknown; maxPages?: unknown }

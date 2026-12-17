@@ -20,7 +20,7 @@
  */
 import { createContext, useContext } from 'react'
 
-import type { DeviceScope, ImageHandoffSettings, RootView } from '../../shared/contracts.ts'
+import type { ImageHandoffSettings, RootView } from '../../shared/contracts.ts'
 import type { CloudflareTunnelActivity, CloudflareTunnelState, ConfigTextResult, IrohSettings, IrohTunnelState, WorkspaceApi } from '../api.ts'
 import type { MessageKey, Translate } from '../i18n.tsx'
 

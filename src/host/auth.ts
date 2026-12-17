@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
-import type { DevicePrincipal, DeviceScope, Principal } from '../shared/contracts.ts'
-import { ADMIN_PRINCIPAL, DEVICE_SCOPES } from '../shared/contracts.ts'
+import type { DevicePrincipal, Principal } from '../shared/contracts.ts'
+import { ADMIN_PRINCIPAL} from '../shared/contracts.ts'
 import type { AuthenticatedDevice, WorkspaceDatabase } from './database.ts'
 import { describeDevice, parseDeviceIdentity } from './device-identity.ts'
 import { ApiError } from './errors.ts'
@@ -412,13 +412,6 @@ export class AuthService {
       kind: 'device',
       id: device.id,
       name: renamed ?? device.name,
-      // 3.0.0 取消设备权限体系：配对即全权限，不再按 scopes 过滤。
-      scopes: new Set(DEVICE_SCOPES),
-      rootIds: new Set(device.rootIds),
-      // 「授权全部路径」是逐设备的授权位，和 rootIds 一样在这里取快照。
-      // 判据只读 principal 不查库（文件帧是热路径）；改它会让设备版本号递增，
-      // 已连着的 WS 由 `server.ts` 的 `refreshPrincipal` 重建。
-      allowAllPaths: device.allowAllPaths === true,
     }
     return principal
   }
@@ -462,9 +455,6 @@ export class AuthService {
     return ADMIN_PRINCIPAL
   }
 
-  requireScope(principal: Principal, scope: DeviceScope): void {
-    if (!principal.scopes.has(scope)) throw new ApiError(403, 'SCOPE_REQUIRED', `The ${scope} scope is required.`)
-  }
 
   requireRoot(principal: Principal, rootId: string): void {
     // 3.0.0 取消授权目录：任何配对设备对每个已登记的根都可达，不再按 rootIds 过滤。

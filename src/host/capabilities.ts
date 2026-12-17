@@ -70,7 +70,7 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // AsyncAPI 的四个帧名（session-pin / session-unpin 及其同名应答 session-pinned /
   // session-unpinned）；`workspaces` 帧同时开始带 `pinnedSessionIds`。
   'session-pin-v1', // WS: session-pin / session-unpin / session-pinned / session-unpinned
-  'history-v1', // GET/POST /chat/sessions/{sessionId}/messages
+  'history-v1', // 会话历史读（历史 message 写已走 message-open/chunk/finish 帧）
   // 子会话（团队成员）历史的**只读**窄口（2026-10-30）。为什么必须是独立一位：
   // 子会话被 `sessions.list` 刻意滤掉，`history-v1` 那条路径对子会话 id 永远 404 ——
   // 客户端拿 history-v1 探测不到「这个桥能不能读团队成员的历史」。依据是新路径本身。
@@ -86,10 +86,12 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   'model-catalog-v1', // GET /settings/models
   'plugin-inventory-v1', // GET /settings/plugins
   'plugin-toggle-v1', // PATCH /settings/plugins
-  // 通用设置命名空间面（2.6.0）：不再为每个插件写专用接口，客户端按返回的 `schema` 自建表单。
-  // 这条**必须**是可探测的位，不能靠「收到就刷新」豁免：老桥（<2.6.0）根本没有这两个路径，
-  // 客户端拿不到区分「这台服务端没有这个能力面」与「有但读失败」的依据。
-  'settings-namespaces-v1', // GET /settings/namespaces、PATCH /settings/namespaces/{ns}
+  // 通用设置命名空间面（2.6.0 起；3.0.0 迁帧）：不再为每个插件写专用接口，
+  // 客户端按返回的 `schema` 自建表单。3.0.0 起读走 `settings-namespaces` 帧、
+  // 写走 `plugin-settings-mutate` 帧，REST 路径已删；能力位沿用不重命名。
+  'settings-namespaces-v1', // settings-namespaces / plugin-settings-mutate 帧
+  // 大消息分块上传（3.0.0）：相册原图 base64 2.5–9 MB 走三帧，绕过单帧 1 MiB 上限。
+  'large-message-v1', // message-open / message-chunk / message-finish 帧
   // —— 交互与事件 ——
   'approvals-v1', // GET …/approvals + POST …/decision + chat.approval.*
   'questions-v1', // GET …/questions + POST …/answer

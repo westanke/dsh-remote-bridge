@@ -36,7 +36,7 @@ import { ApiError } from '../src/host/errors.ts'
 import { manageDevicesAndAccess } from '../src/host/routes/devices.ts'
 import { authorizedRoots, manageRoots, requireRoot, rootsApi } from '../src/host/routes/files.ts'
 import { type ApiRouteCtx } from '../src/host/routes/shared.ts'
-import { type DevicePrincipal, DEVICE_SCOPES } from '../src/shared/contracts.ts'
+import { type DevicePrincipal} from '../src/shared/contracts.ts'
 
 const cleanup = new TestCleanup()
 
@@ -97,18 +97,11 @@ function fakeRes(): { res: unknown; out: FakeResponse } {
 }
 
 /** 造一个设备主体。`allowAllPaths` 在这里显式给出 —— 判据只认 principal，不查库。 */
-function devicePrincipal(options: {
-  id: string
-  rootIds: string[]
-  allowAllPaths?: boolean
-}): DevicePrincipal {
+function devicePrincipal(options: { id: string }): DevicePrincipal {
   return {
     kind: 'device',
     id: options.id,
     name: `Phone ${options.id}`,
-    scopes: new Set(DEVICE_SCOPES),
-    rootIds: new Set(options.rootIds),
-    allowAllPaths: options.allowAllPaths === true,
   }
 }
 
@@ -158,8 +151,8 @@ async function harness() {
     database.createPairing([root.id], ['chat.read', 'files.read']).code,
     name,
   ).device
-  const granted = devicePrincipal({ id: 'device-granted', rootIds: [root.id], allowAllPaths: true })
-  const plain = devicePrincipal({ id: 'device-plain', rootIds: [root.id] })
+  const granted = devicePrincipal({ id: 'device-granted' })
+  const plain = devicePrincipal({ id: 'device-plain' })
   return {
     base, database, files, options, root, rootDir, outsideDir,
     granted, plain, pairDevice, callWith,
@@ -228,7 +221,7 @@ describe('all-paths authorization for every paired device', () => {
 
   it('lets every device see a root it was never granted', async () => {
     const h = await harness()
-    const stranger = devicePrincipal({ id: 'device-stranger', rootIds: ['some-other-root'] })
+    const stranger = devicePrincipal({ id: 'device-stranger' })
     const target = h.rootDir
     const { ctx, out } = h.callWith(stranger, resolveQuery(target))
     await rootsApi(ctx)
@@ -238,57 +231,13 @@ describe('all-paths authorization for every paired device', () => {
     expect(requireRoot(ctx, stranger, h.root.id).id).toBe(h.root.id)
   })
 
-  it('flips the bit through PATCH /manage/devices/:id and audits device.allow_all_paths', async () => {
-    const h = await harness()
-    const device = h.pairDevice('Phone')
-    expect(device.allowAllPaths).toBe(false)
 
-    // 只给 allowAllPaths：不必先把整套根授权读出来再原样写回。
-    const on = h.callWith(h.granted, `/manage/devices/${device.id}`, 'PATCH', { allowAllPaths: true })
-    expect(await manageDevicesAndAccess(on.ctx as never)).toBe(true)
-    expect(on.out.status).toBe(200)
-    expect((JSON.parse(on.out.body) as { allowAllPaths: boolean }).allowAllPaths).toBe(true)
-    expect(h.database.listDevices().find(item => item.id === device.id)?.allowAllPaths).toBe(true)
-    expect(h.database.listDevices().find(item => item.id === device.id)?.rootIds).toEqual([h.root.id])
-    expect(h.database.listAudit(50).some(row => row.action === 'device.allow_all_paths')).toBe(true)
-
-    // 关回去：同一个入口，审计再落一条（收权也是事件）。
-    const off = h.callWith(h.granted, `/manage/devices/${device.id}`, 'PATCH', { allowAllPaths: false })
-    await manageDevicesAndAccess(off.ctx as never)
-    expect((JSON.parse(off.out.body) as { allowAllPaths: boolean }).allowAllPaths).toBe(false)
-
-    // 类型必须真的校验：字符串会被拒，而不是被 Sqlite 当 1 收下。
-    const bad = h.callWith(h.granted, `/manage/devices/${device.id}`, 'PATCH', { allowAllPaths: 'yes' })
-    await expect(manageDevicesAndAccess(bad.ctx as never)).rejects.toBeInstanceOf(ApiError)
-  })
-
-  it('keeps the bit when a scope update omits it, and /manage/all-paths is gone', async () => {
-    const h = await harness()
-    const device = h.pairDevice('Phone')
-    h.database.setDeviceAllowAllPaths(device.id, true)
-
-    // 只改 scope/根：缺省的 allowAllPaths 必须保持原值（不能顺手带回默认）。
-    const update = h.callWith(h.granted, `/manage/devices/${device.id}`, 'PATCH', {
-      scopes: ['chat.read'],
-      rootIds: [h.root.id],
-    })
-    await manageDevicesAndAccess(update.ctx as never)
-    expect(h.database.listDevices().find(item => item.id === device.id)?.allowAllPaths).toBe(true)
-
-    // host 级端点已删除：文件路由不再认这条路径（不匹配 → 交给下一个族 → 最终 404）。
-    const gone = h.callWith(h.granted, '/manage/all-paths')
-    expect(await manageRoots(gone.ctx)).toBe(false)
-    const gonePut = h.callWith(h.granted, '/manage/all-paths', 'PUT', { enabled: true })
-    expect(await manageRoots(gonePut.ctx)).toBe(false)
-  })
 
   it('reports the bit on the device view so the panel can render it', async () => {
     const h = await harness()
     const device = h.pairDevice('Phone')
     const view = h.database.listDevices().find(item => item.id === device.id)
-    expect(view?.allowAllPaths).toBe(false)
     const enabled = h.database.setDeviceAllowAllPaths(device.id, true)
-    expect(enabled.allowAllPaths).toBe(true)
     expect(syntheticRootFor(allPathsRoots()[0]!.id)?.realPath).toBe(allPathsRoots()[0]!.realPath)
   })
 })

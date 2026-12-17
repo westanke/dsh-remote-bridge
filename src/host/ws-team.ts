@@ -104,9 +104,6 @@ export class TeamHandler {
    * historyFormatVersion）原样带出，再补 leadSessionId/subagentId 便于多请求复用。
    */
   private async handleSubagentHistory(principal: Principal, frame: ClientFrame): Promise<boolean> {
-    if (!principal.scopes.has('chat.read')) {
-      throw new ApiError(403, 'FORBIDDEN_SCOPE', 'subagent-history needs chat.read scope.')
-    }
     const leadSessionId = typeof frame.leadSessionId === 'string' && frame.leadSessionId !== '' ? frame.leadSessionId : undefined
     const subagentId = typeof frame.subagentId === 'string' && frame.subagentId !== '' ? frame.subagentId : undefined
     if (leadSessionId === undefined || subagentId === undefined) {

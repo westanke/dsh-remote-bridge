@@ -23,7 +23,7 @@ import type { ClientFrame, SessionWaitFrame, SendFrame } from './ws-protocol.ts'
  */
 function defaultRootId(database: WorkspaceDatabase | undefined, principal: Principal): string {
   if (database !== undefined) return rootsForPrincipal(database, principal)[0]?.id ?? ''
-  return principal.rootIds === 'all' ? '' : [...principal.rootIds][0] ?? ''
+  return ''
 }
 
 /** 会话生命周期处理器。 */
@@ -287,9 +287,6 @@ export class SessionHandler {
    * 与 REST 一样先判 `chat.write`：写权限缺失不该等到业务分支深处才报。
    */
   private async handleWorkspaceUpdate(principal: Principal, frame: ClientFrame): Promise<boolean> {
-    if (!principal.scopes.has('chat.write')) {
-      throw new ApiError(403, 'FORBIDDEN_SCOPE', 'workspace-update needs chat.write scope.')
-    }
     const workspaceId = typeof frame.workspaceId === 'string' && frame.workspaceId !== '' ? frame.workspaceId : undefined
     const name = typeof frame.name === 'string' ? frame.name : undefined
     if (workspaceId === undefined || name === undefined) {
@@ -307,9 +304,6 @@ export class SessionHandler {
    * 只注销工作区，**不动**磁盘目录 —— 与 REST 完全一致，避免「删卡片连文件一起删」）。
    */
   private async handleWorkspaceDelete(principal: Principal, frame: ClientFrame): Promise<boolean> {
-    if (!principal.scopes.has('chat.write')) {
-      throw new ApiError(403, 'FORBIDDEN_SCOPE', 'workspace-delete needs chat.write scope.')
-    }
     const workspaceId = typeof frame.workspaceId === 'string' && frame.workspaceId !== '' ? frame.workspaceId : undefined
     if (workspaceId === undefined) {
       throw new ApiError(400, 'MISSING_PARAMS', 'workspace-delete needs workspaceId.')

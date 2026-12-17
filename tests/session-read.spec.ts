@@ -12,14 +12,11 @@ import { SessionReadHandler } from '../src/host/ws-session-read.ts'
 import type { HostRemoteHandle } from '../src/host/ws-host-services.ts'
 import type { Principal } from '../src/shared/contracts.ts'
 
-function device(scopes: string[]): Principal {
+function device(_scopes?: string[]): Principal {
   return {
     kind: 'device',
     id: 'dev-1',
     name: 'Test Phone',
-    scopes: new Set(scopes) as never,
-    rootIds: new Set(['root-1']),
-    allowAllPaths: false,
   }
 }
 
@@ -30,12 +27,11 @@ function frames(): { send: (frame: unknown) => void; sent: Record<string, unknow
 
 function harness(
   remote: HostRemoteHandle | undefined,
-  scopes: string[] = ['chat.read', 'chat.write'],
   visible: (principal: Principal, sessionId: string) => Promise<boolean> = async () => true,
 ) {
   const out = frames()
   const handler = new SessionReadHandler(remote, () => out.send as never, visible)
-  return { handler, ...out, principal: device(scopes) }
+  return { handler, ...out, principal: device() }
 }
 
 /** 假句柄：follow 推一次 baseline 与一次 changed 后自然结束。 */
@@ -58,17 +54,7 @@ describe('SessionReadHandler', () => {
     expect(await handler.handle('k1', principal, { type: 'ping' })).toBe(false)
   })
 
-  it('read scope 缺失时拒绝 subscribe（403）', async () => {
-    const { handler, principal } = harness(fakeRemote(), ['chat.write'])
-    await expect(handler.handle('k1', principal, { type: 'session-read-subscribe' }))
-      .rejects.toMatchObject({ status: 403, code: 'FORBIDDEN_SCOPE' })
-  })
 
-  it('write scope 缺失时拒绝 mark（403）', async () => {
-    const { handler, principal } = harness(fakeRemote(), ['chat.read'])
-    await expect(handler.handle('k1', principal, { type: 'session-read-mark', sessionId: 's1', mark: { type: 'unread' } }))
-      .rejects.toMatchObject({ status: 403, code: 'FORBIDDEN_SCOPE' })
-  })
 
   it('订阅后原样透传 baseline 与 changed，流结束时补 end', async () => {
     const { handler, principal, sent } = harness(fakeRemote())
@@ -187,7 +173,7 @@ describe('SessionReadHandler', () => {
         ] }
       })()) as never,
     })
-    const { handler, principal, sent } = harness(remote, undefined, async (_p, id) => id.startsWith('root-1/'))
+    const { handler, principal, sent } = harness(remote, async (_p: unknown, id: string) => id.startsWith('root-1/'))
     await handler.handle('k1', principal, { type: 'session-read-subscribe' })
     await vi.waitFor(() => expect(sent[0]).toMatchObject({ kind: 'session-read' }))
     expect(sent[0]).toEqual({
@@ -199,7 +185,7 @@ describe('SessionReadHandler', () => {
   })
 
   it('baseline 全不可见时回空 items 而不是不发基线', async () => {
-    const { handler, principal, sent } = harness(fakeRemote(), undefined, async () => false)
+    const { handler, principal, sent } = harness(fakeRemote(), async () => false)
     await handler.handle('k1', principal, { type: 'session-read-subscribe' })
     await vi.waitFor(() => expect(sent.length).toBeGreaterThanOrEqual(1))
     expect(sent[0]).toEqual({ kind: 'session-read', data: { type: 'baseline', items: [] } })
@@ -211,7 +197,7 @@ describe('SessionReadHandler', () => {
         yield { type: 'changed', state: { sessionId: 'root-2/secret', completedTurn: 9, failed: true, readTurn: 0, manualUnread: true } }
       })()) as never,
     })
-    const { handler, principal, sent } = harness(remote, undefined, async () => false)
+    const { handler, principal, sent } = harness(remote, async () => false)
     await handler.handle('k1', principal, { type: 'session-read-subscribe' })
     await vi.waitFor(() => expect(sent.length).toBe(1))
     expect(sent[0]).toMatchObject({ kind: 'session-read-end', data: { reason: 'closed' } })
@@ -219,7 +205,7 @@ describe('SessionReadHandler', () => {
 
   it('mark 未授权会话回 SESSION_FORBIDDEN 且不调内核', async () => {
     const invoke = vi.fn(async () => undefined)
-    const { handler, principal, sent } = harness(fakeRemote({ invoke }), undefined, async () => false)
+    const { handler, principal, sent } = harness(fakeRemote({ invoke }), async () => false)
     await handler.handle('k1', principal, { type: 'session-read-mark', sessionId: 'root-2/secret', mark: { type: 'unread' } })
     expect(invoke).not.toHaveBeenCalled()
     expect(sent[0]).toMatchObject({ kind: 'error', data: { code: 'SESSION_FORBIDDEN' } })

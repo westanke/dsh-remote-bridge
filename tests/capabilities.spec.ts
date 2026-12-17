@@ -54,10 +54,14 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   'model-catalog-v1': { asyncapi: ['kernel-call'] },
   'plugin-inventory-v1': { asyncapi: ['kernel-call'] },
   'plugin-toggle-v1': { asyncapi: ['kernel-call'] },
-  // `GET /settings/namespaces` 暂缓删除仍在；`PATCH …/{ns}` 已删，补其替代帧。
+  // 3.0.0 起 REST `GET /settings/namespaces` / `PATCH …/{ns}` 均退役，读走
+  // `settings-namespaces` 帧、写走 `plugin-settings-mutate` 帧。
   'settings-namespaces-v1': {
-    openapi: ['/settings/namespaces'],
-    asyncapi: ['kernel-call'],
+    asyncapi: ['settings-namespaces', 'plugin-settings-mutate'],
+  },
+  // 3.0.0 起大消息走分块帧；REST POST /chat/sessions/{id}/messages 退役。
+  'large-message-v1': {
+    asyncapi: ['message-open', 'message-chunk', 'message-finish'],
   },
   // 审批/提问的 REST 列表与决策端点已删，但能力位仍要在（客户端按位出卡片），
   // 依据改成承载它们的 HITL 帧（原 x-dsh-replaced-by）。

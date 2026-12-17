@@ -61,9 +61,6 @@ function setup(remote: HostRemoteHandle) {
     kind: 'device',
     id: 'dev-1',
     name: 'Test Phone',
-    scopes: new Set(['chat.read']) as never,
-    rootIds: new Set(['root-1']),
-    allowAllPaths: false,
   }
   const call = (endpoint: string, payload: unknown): ClientFrame => ({ type: 'ds-bot-call', endpoint, payload })
   return { handler, frames, principal, call }

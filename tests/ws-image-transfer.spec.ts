@@ -26,7 +26,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { WorkspaceDatabase } from '../src/host/database.ts'
 import { BINARY_KIND_IMAGE, encodeBinaryChunk } from '../src/host/binary-framing.ts'
 import { ImageTransferHandler } from '../src/host/ws-image-transfer.ts'
-import type { DeviceScope, Principal } from '../src/shared/contracts.ts'
+import type { Principal } from '../src/shared/contracts.ts'
 import { TestCleanup } from './test-cleanup.ts'
 
 const cleanup = new TestCleanup()
@@ -37,14 +37,11 @@ afterEach(async () => {
 
 const ALL_SCOPES = ['chat.read', 'chat.write', 'files.read', 'files.write'] as const
 
-function device(scopes: readonly DeviceScope[] = ALL_SCOPES): Principal {
+function device(scopes: readonly string[] = ALL_SCOPES): Principal {
   return {
     kind: 'device',
     id: 'dev-1',
     name: 'phone',
-    scopes: new Set<DeviceScope>(scopes),
-    rootIds: new Set<string>(),
-  allowAllPaths: false,
 }
 }
 
@@ -208,17 +205,6 @@ describe('图片分块上传（会话面 · 零膨胀）', () => {
     expect(calls.uploads).toBe(0)
   })
 
-  it('缺 files.write scope 时拒绝', async () => {
-    const calls: KernelCalls = { streamed: [], streamChunks: 0, uploads: 0 }
-    const handler = await startHandler(chat(calls))
-    const payload = Buffer.from([1, 2, 3])
-
-    const { frames } = await runUpload(handler, device(['chat.read', 'chat.write']), payload)
-
-    expect(frames[0]!.kind).toBe('error')
-    expect(frames[0]!.data?.code).toBe('FORBIDDEN_SCOPE')
-    expect(calls.uploads).toBe(0)
-  })
 
   it('SHA-256 与声明不一致时拒绝', async () => {
     const calls: KernelCalls = { streamed: [], streamChunks: 0, uploads: 0 }
@@ -355,28 +341,6 @@ describe('图片分块上传（会话面 · 零膨胀）', () => {
 })
 
 describe('图片分块下载（会话面）', () => {
-  it('会话不可见或缺 files.read 时拒绝', async () => {
-    const calls: KernelCalls = { streamed: [], streamChunks: 0, uploads: 0 }
-    const hidden = await startHandler(chat(calls, false))
-    const c = collector()
-    await hidden.handle(
-      device(),
-      { type: 'image-download-open', requestId: 'r', sessionId: 's', attachmentId: 'a' } as never,
-      'conn-1',
-      c.reply as never,
-    )
-    expect(c.frames[0]!.data?.code).toBe('session/not-found')
-
-    const noScope = await startHandler(chat(calls))
-    const scopeReply = collector()
-    await noScope.handle(
-      device(['chat.read', 'chat.write']),
-      { type: 'image-download-open', requestId: 'r', sessionId: 's', attachmentId: 'a' } as never,
-      'conn-1',
-      scopeReply.reply as never,
-    )
-    expect(scopeReply.frames[0]!.data?.code).toBe('FORBIDDEN_SCOPE')
-  })
 
   it('下载按块下发二进制副本并回文本元数据', async () => {
     const calls: KernelCalls = { streamed: [], streamChunks: 0, uploads: 0 }

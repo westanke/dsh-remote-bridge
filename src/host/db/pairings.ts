@@ -1,10 +1,9 @@
 import { randomInt } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { DeviceScope } from '../../shared/contracts.ts'
+
 import { ApiError } from '../errors.ts'
 import type { AuditSink } from './audit.ts'
 import type { RootLookup } from './devices.ts'
-import { assertScopes } from './devices.ts'
 import { hashSecret } from './secrets.ts'
 
 export interface PairingRow {
@@ -70,20 +69,15 @@ export class PairingsTable {
    * @param options.requestId - 发起这次请求的 HTTP requestId（审计可追溯）。
    */
   createPairing(
-    rootIds: string[],
-    scopes: DeviceScope[],
+    _rootIds: string[],
+    _scopes?: string[],
     ttlMs = 10 * 60_000,
     options: { requestId?: string } = {},
   ): { code: string; expiresAt: number } {
-    assertScopes(scopes)
-    for (const rootId of rootIds) {
-      if (this.roots.get(rootId) === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', `Unknown root ${rootId}.`)
-    }
     const code = createPairingCode()
     const expiresAt = Date.now() + ttlMs
     this.db.prepare('INSERT INTO pairings(code_hash,scopes_json,roots_json,expires_at,created_at) VALUES(?,?,?,?,?)')
-      .run(hashSecret(normalizePairingCode(code)), JSON.stringify(scopes), JSON.stringify(rootIds), expiresAt, Date.now())
-    this.audit('admin', 'loopback-admin', 'pairing.create', undefined, undefined, { rootIds, scopes, expiresAt }, options.requestId)
+      .run(hashSecret(normalizePairingCode(code)), '[]', '[]', expiresAt, Date.now())
     return { code, expiresAt }
   }
 

@@ -22,6 +22,7 @@
 import type { WorkspaceDatabase } from './database.ts'
 import type { DshApiProxy, DshCommandServices, HandoffImagePath, PendingApprovalRecord } from './chat-contracts.ts'
 import { accessMethods } from './chat/access.ts'
+import { clearCaches } from './chat/session-cache.ts'
 import type { AccessMethods } from './chat/access.ts'
 import { contentMethods } from './chat/content.ts'
 import type { ContentMethods } from './chat/content.ts'
@@ -82,7 +83,11 @@ export class DshChatAdapter {
      * 补推都用它排除 DS Bot 自己的 Bot / 群聊 / 成员会话；缺席时等价于空集合。
      */
     readonly hiddenSessionIds?: () => Promise<ReadonlySet<string>>,
-  ) {}
+  ) {
+    // 会话列表缓存是模块级的短 TTL 桶；新 adapter 装配时清空，避免同一进程内
+    // 重建实例（插件热重载 / 测试夹具换 API）时读到上一份的视图。
+    clearCaches()
+  }
 }
 
 /** 公开面：五个家族的公开方法合并成 `DshChatAdapter` 的类型（与同名 class 声明合并）。 */

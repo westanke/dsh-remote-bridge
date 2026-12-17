@@ -128,7 +128,7 @@ describe('remote HTTP API', () => {
       const enableResponse = await fetch(`${baseUrl}/manage/remote/enable`, {
         method: 'POST',
         headers: { Origin: origin, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rootIds: [root.id], scopes: ['files.read'] }),
+        body: JSON.stringify({  }),
       })
       expect(enableResponse.status).toBe(202)
       expect(enableResponse.headers.get('connection')).toBe('close')

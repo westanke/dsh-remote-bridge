@@ -95,9 +95,6 @@ describe('the built-in root coexists with a hand-added root for the same path', 
     try {
       expect(reopened.listRoots().map(root => root.id).sort())
         .toEqual([kept.id, otherRoot.id].sort())
-      // device_roots 是外键：重建表最容易在这里丢东西，必须验。
-      expect(reopened.authenticate(exchanged.token)?.rootIds.sort())
-        .toEqual([kept.id, otherRoot.id].sort())
     } finally {
       reopened.close()
     }

@@ -22,10 +22,10 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import type { DeviceScope } from '../../shared/contracts.ts'
-import { DEFAULT_DEVICE_SCOPES, DEVICE_SCOPES } from '../../shared/contracts.ts'
+
+
 import { CANDIDATE_SCOPES, type CandidateScope, type ConfigTextResult } from '../api.ts'
-import { scopeLabel, useWorkspaceI18n } from '../i18n.tsx'
+import { useWorkspaceI18n } from '../i18n.tsx'
 import { useCards } from './context.ts'
 import {
   ConfigTextPanel,
@@ -102,15 +102,6 @@ export function RemoteCard(props: { open: boolean; onToggle(): void }): JSX.Elem
   // 「是用户显式要求才给的东西」—— 默认全勾与这两处声明直接矛盾。
   //
   // 破坏性权限仍需可用：用户照样可以在这里勾上，只是不再由默认值代劳。
-  const [grantedScopes, setGrantedScopes] = useState<DeviceScope[]>([...DEFAULT_DEVICE_SCOPES])
-  const toggleScope = useCallback((scope: DeviceScope) => {
-    setGrantedScopes(current => current.includes(scope) ? current.filter(item => item !== scope) : [...current, scope])
-  }, [])
-  const grantNotice = grantedScopes.length === 0
-    ? t('scopeGrantNoticeEmpty')
-    : (status?.devices?.length ?? 0) === 0
-      ? t('scopeGrantNotice')
-      : t('scopeGrantNoticeExisting')
   // 实际监听与已配置不一致（端口被占用回退、或配置写进去了但重绑失败）。
   // 只在这一态提示；其余时候把两行常驻展示等于重复用户已知的信息。
   const listenerMismatch = status !== undefined && (status.host !== status.configuredHost || status.port !== status.configuredPort)
@@ -153,9 +144,6 @@ export function RemoteCard(props: { open: boolean; onToggle(): void }): JSX.Elem
       configured: formatEndpoint(status!.configuredHost, status!.configuredPort),
       actual: formatEndpoint(status!.host, status!.port),
     })}</div>}
-    <fieldset disabled={managementLocked} style={{ border: 'none', margin: 0, padding: 0 }}>
-      <div className="daw-scope-grid">{DEVICE_SCOPES.map(scope => <label className="daw-check" key={scope}><input type="checkbox" checked={grantedScopes.includes(scope)} onChange={() => toggleScope(scope)} /> {scopeLabel(locale, scope)}</label>)}</div>
-    </fieldset>
     {/* 地址范围：启用配对 / 生成配对码 / 生成配置文本三处共用这一个选择。
         口径见宿主 `filterCandidatesByScope` —— 面板只负责把词传上去。 */}
     <div className="daw-inline-command" role="radiogroup" aria-label={t('candidateScopeLabel')}>
@@ -180,17 +168,17 @@ export function RemoteCard(props: { open: boolean; onToggle(): void }): JSX.Elem
           .then(() => { notify('remoteDisabled'); return refresh() })
           .catch(setError)
       }}>{t('disableRemote')}</button>
-      : <button className="daw-command primary" disabled={managementLocked || roots.length === 0 || grantedScopes.length === 0} onClick={() => {
+      : <button className="daw-command primary" disabled={managementLocked || roots.length === 0} onClick={() => {
         setError(undefined)
-        void api.enableRemote(roots.map(root => root.id), grantedScopes, candidateScope).then(result => poll(result.id)).catch(setError)
+        void api.enableRemote(roots.map(root => root.id), candidateScope).then(result => poll(result.id)).catch(setError)
       }}>{t('enablePairing')}</button>}
     {/* 隧道运行 ⇒ 远程访问必然已启用（隧道只是已启用监听器的前置）；重进页面时
         /manage/status 403 拿不到 remoteEnabled，用 managementLocked 补这个真值，否则
         「停止后重开并出令牌」这个出口在重进页面后会整块不渲染。 */}
     {(status?.remoteEnabled === true || managementLocked) && <>
-      <button className="daw-command daw-inline-command" disabled={managementLocked || grantedScopes.length === 0} title={managementLocked ? t('managementLockedWhileTunnel') : undefined} onClick={() => {
+      <button className="daw-command daw-inline-command" disabled={managementLocked} title={managementLocked ? t('managementLockedWhileTunnel') : undefined} onClick={() => {
         setError(undefined)
-        void api.createPairing(roots.map(root => root.id), grantedScopes, candidateScope)
+        void api.createPairing(roots.map(root => root.id), candidateScope)
           .then(value => { setPairing(value); notify('pairingCreated') })
           .catch(setError)
       }}>{t('newPairingCode')}</button>

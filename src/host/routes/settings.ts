@@ -1,7 +1,7 @@
 // settings/host-services/namespaces 路由块 —— 从 router.ts 纯搬移（issue #3）。
 // URL、方法、状态码、错误码、响应体逐字未动；鉴权调用贴着原 handler。
-// 3.0.x 起 providers/plugins/models 与 namespaces PATCH 已随 REST 退役删除，
-// 通用内核调用改走 dshrb-v1 的 kernel-call 帧；namespaces GET 暂缓删除。
+// 3.0.x 起 providers/plugins/models 与 namespaces（GET/PATCH）已随 REST 退役删除；
+// 命名空间读走 settings-namespaces 帧、写走 plugin-settings-mutate 帧。
 import { ApiError } from '../errors.ts'
 import { sendJson, readMetricsSnapshot, type ApiRouteCtx } from './shared.ts'
 
@@ -23,7 +23,6 @@ export async function hostServiceProbe(ctx: ApiRouteCtx): Promise<boolean> {
   // （`DEVICE_SCOPES` 已有），注入面正是宿主配置的一部分；不新增 scope 就不会
   // 让已发布的客户端因为「不认识这个 scope」而拿不到它该有的能力。
   if (method === 'GET' && pathname === '/api/v1/debug/host-services') {
-    options.auth.requireScope(principal, 'settings.read')
     const report = options.hostServiceReport
     if (report === undefined) {
       throw new ApiError(404, 'NOT_FOUND', 'host service probe is not available in this build.')
@@ -35,22 +34,6 @@ export async function hostServiceProbe(ctx: ApiRouteCtx): Promise<boolean> {
     // 读取抛错时省略该字段而不是让整个端点 500 —— 诊断端点自己不能成为新的故障点。
     const metrics = await readMetricsSnapshot()
     sendJson(res, 200, metrics === undefined ? report : { ...report, metrics })
-    return true
-  }
-  return false
-}
-
-
-// providersAndNamespaces：只剩 GET /api/v1/settings/namespaces（暂缓删除）。
-export async function providersAndNamespaces(ctx: ApiRouteCtx): Promise<boolean> {
-  const { method, pathname, principal, res, options } = ctx
-
-  // 通用设置命名空间面（2.6.0）：手机端不必为每个插件写专用端点，就能读到、
-  // 改到本机 DSH 按插件划分的设置（ui-chat 的 transcriptView、ui-theme 的 fontSize…）。
-  // 能不能写由 adapter 的策略裁决（高危 ns 默认只读，见 docs/project/SECURITY.md）。
-  if (method === 'GET' && pathname === '/api/v1/settings/namespaces') {
-    options.auth.requireScope(principal, 'settings.read')
-    sendJson(res, 200, await options.settings.describeNamespaces())
     return true
   }
   return false

@@ -4,13 +4,12 @@
 // 3.0.x REST 退役：已删 deviceSelf / workspacesAndPresets / pluginRoutes /
 // providerItemRoutes / sessionActions / uploadsApi / schedulesAndSpeech 七个块。
 import type { ApiRouteCtx, RouteCtx } from './shared.ts'
-import { sessionsApi } from './chat.ts'
 import { manageCloudflare } from './cloudflare.ts'
 import { manageIroh } from './iroh.ts'
 import { manageStatus, manageDevicesAndAccess } from './devices.ts'
 import { rootsApi, attachmentsAndImage, manageRoots, manageFiles } from './files.ts'
 import { manageRendezvous } from './rendezvous.ts'
-import { hostServiceProbe, providersAndNamespaces } from './settings.ts'
+import { hostServiceProbe } from './settings.ts'
 
 export interface ApiRouteBlock {
   name: string
@@ -27,8 +26,6 @@ export interface ManageRouteBlock {
 export const API_ROUTE_BLOCKS: readonly ApiRouteBlock[] = [
   { name: 'hostServiceProbe', routes: ['/api/v1/debug/host-services'], handler: hostServiceProbe },
   { name: 'rootsApi', routes: ['/api/v1/roots', '/api/v1/roots/resolve', '/api/v1/trash'], handler: rootsApi },
-  { name: 'providersAndNamespaces', routes: ['/api/v1/settings/namespaces'], handler: providersAndNamespaces },
-  { name: 'sessionsApi', routes: ['/api/v1/chat/sessions/{sessionId}/messages'], handler: sessionsApi },
   { name: 'attachmentsAndImage', routes: ['/api/v1/image-handoff'], handler: attachmentsAndImage },
 ]
 

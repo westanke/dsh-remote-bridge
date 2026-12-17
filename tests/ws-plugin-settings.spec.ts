@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../src/host/errors.ts'
 import { PluginSettingsHandler } from '../src/host/ws-plugin-settings.ts'
-import type { DeviceScope, Principal } from '../src/shared/contracts.ts'
+import type { Principal } from '../src/shared/contracts.ts'
 import type { ClientFrame, ServerFrame } from '../src/host/ws-protocol.ts'
 
 /**
@@ -16,25 +16,17 @@ const DEVICE_WITH_WRITE: Principal = {
   kind: 'device',
   id: 'dev-1',
   name: 'phone',
-  scopes: new Set<DeviceScope>(['settings.read', 'settings.write']),
-  rootIds: new Set<string>(),
-allowAllPaths: false,
 }
 
 const DEVICE_READ_ONLY: Principal = {
   kind: 'device',
   id: 'dev-2',
   name: 'phone-readonly',
-  scopes: new Set<DeviceScope>(['settings.read']),
-  rootIds: new Set<string>(),
-allowAllPaths: false,
 }
 
 const ADMIN: Principal = {
   kind: 'admin',
   id: 'loopback-admin',
-  scopes: new Set<DeviceScope>(),
-  rootIds: 'all',
 }
 
 interface Harness {
@@ -69,19 +61,6 @@ function errorCode(frame: ServerFrame | undefined): string | undefined {
 }
 
 describe('plugin-settings-mutate frame', () => {
-  it('rejects a device without the settings.write scope', async () => {
-    const { handler, sent, mutateCalls } = harness()
-    const handled = await handler.handle(DEVICE_READ_ONLY, {
-      type: 'plugin-settings-mutate',
-      requestId: 'r1',
-      ns: 'plugin-foo',
-      expectedRevision: 0,
-      ops: [{ op: 'set', path: ['enabled'], value: true }],
-    } as ClientFrame)
-    expect(handled).toBe(true)
-    expect(errorCode(sent.at(-1))).toBe('FORBIDDEN_SCOPE')
-    expect(mutateCalls).toHaveLength(0)
-  })
 
   it('lets an admin through without any scope', async () => {
     const { handler, sent, mutateCalls } = harness()
@@ -208,5 +187,34 @@ describe('plugin-settings-mutate frame', () => {
     const handled = await handler.handle(DEVICE_WITH_WRITE, { type: 'ping' } as ClientFrame)
     expect(handled).toBe(false)
     expect(sent).toHaveLength(0)
+  })
+})
+
+describe('settings-namespaces frame', () => {
+  it('returns the projected {writable, namespaces} with a requestId echo', async () => {
+    const sent: ServerFrame[] = []
+    const view = {
+      writable: true,
+      namespaces: [{ ns: 'ui-chat', revision: 3, value: { transcriptView: 'compact' }, writable: true }],
+    }
+    const handler = new PluginSettingsHandler(frame => sent.push(frame), {
+      describeNamespaces: async () => view,
+    })
+    await expect(handler.handle(ADMIN, {
+      type: 'settings-namespaces',
+      requestId: 'r-ns',
+    } as ClientFrame)).resolves.toBe(true)
+
+    expect(sent.at(-1)).toMatchObject({ kind: 'settings-namespaces' })
+    expect(sent.at(-1)?.data).toMatchObject({ writable: true, requestId: 'r-ns' })
+    expect((sent.at(-1)?.data as { namespaces: unknown[] }).namespaces).toEqual(view.namespaces)
+  })
+
+  it('reports a structured unavailable when no reader is injected', async () => {
+    const sent: ServerFrame[] = []
+    const handler = new PluginSettingsHandler(frame => sent.push(frame), {})
+    await handler.handle(DEVICE_WITH_WRITE, { type: 'settings-namespaces' } as ClientFrame)
+    expect(sent.at(-1)).toMatchObject({ kind: 'error' })
+    expect(errorCode(sent.at(-1))).toBe('PLUGIN_SETTINGS_UNAVAILABLE')
   })
 })

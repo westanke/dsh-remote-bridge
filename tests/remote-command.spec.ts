@@ -21,7 +21,7 @@ import {
   type RemoteCommandResult,
 } from '../src/host/remote-command.ts'
 import type { CandidateScope } from '../src/host/config-text.ts'
-import { DEFAULT_DEVICE_SCOPES } from '../src/shared/contracts.ts'
+
 import type { RemoteOperationView, RouterOptions } from '../src/host/router.ts'
 
 /**
@@ -297,7 +297,7 @@ describe('openRemoteForCommand / closeRemoteForCommand', () => {
   it('没开时先 enable（根目录 + 默认权限 + 范围），再用 operation 里的码与地址', async () => {
     const { options, enable, createPairing, audit } = fakeOptions({ enabled: false, urls: ['http://192.168.1.126:3090'] })
     const value = await openRemoteForCommand(options, 'lan')
-    expect(enable).toHaveBeenCalledWith(['root-1'], [...DEFAULT_DEVICE_SCOPES], 'lan')
+    expect(enable).toHaveBeenCalledWith(['root-1'], 'lan')
     expect(createPairing).not.toHaveBeenCalled()
     expect(value.enabled).toBe(true)
     expect(value.pairingCode).toBe(CODE)
@@ -314,7 +314,7 @@ describe('openRemoteForCommand / closeRemoteForCommand', () => {
     const { options, enable } = fakeOptions({ enabled: false, roots, ensureWorkspaceRoot })
     const value = await openRemoteForCommand(options, 'all')
     expect(ensureWorkspaceRoot).toHaveBeenCalledTimes(1)
-    expect(enable).toHaveBeenCalledWith(['root-workspace'], [...DEFAULT_DEVICE_SCOPES], 'all')
+    expect(enable).toHaveBeenCalledWith(['root-workspace'], 'all')
     expect(value.rootCount).toBe(1)
   })
 
@@ -323,7 +323,7 @@ describe('openRemoteForCommand / closeRemoteForCommand', () => {
     const { options, enable } = fakeOptions({ enabled: false, roots: [], ensureWorkspaceRoot })
     const value = await openRemoteForCommand(options, 'all')
     expect(ensureWorkspaceRoot).toHaveBeenCalledTimes(1)
-    expect(enable).toHaveBeenCalledWith([], [...DEFAULT_DEVICE_SCOPES], 'all')
+    expect(enable).toHaveBeenCalledWith([], 'all')
     expect(value.rootCount).toBe(0)
     expect(formatRemoteReply(value)).toContain('还没有授权根目录')
   })
@@ -333,7 +333,7 @@ describe('openRemoteForCommand / closeRemoteForCommand', () => {
     const { options, enable } = fakeOptions({ enabled: false, roots: ['root-1'], ensureWorkspaceRoot })
     const value = await openRemoteForCommand(options, 'all')
     expect(ensureWorkspaceRoot).not.toHaveBeenCalled()
-    expect(enable).toHaveBeenCalledWith(['root-1'], [...DEFAULT_DEVICE_SCOPES], 'all')
+    expect(enable).toHaveBeenCalledWith(['root-1'], 'all')
     expect(value.rootCount).toBe(1)
     expect(formatRemoteReply(value)).not.toContain('还没有授权根目录')
   })
@@ -352,10 +352,10 @@ describe('openRemoteForCommand / closeRemoteForCommand', () => {
   })
 
   it('已经开着时直接签发新码，地址用 present 状态现算', async () => {
-    const { options, enable, createPairing, audit, } = fakeOptions({ enabled: true, host: '::', port: 3090 })
+    const { options, enable, createPairing, audit } = fakeOptions({ enabled: true, host: '::', port: 3090 })
     const value = await openRemoteForCommand(options, 'all')
     expect(enable).not.toHaveBeenCalled()
-    expect(createPairing).toHaveBeenCalledWith(['root-1'], [...DEFAULT_DEVICE_SCOPES], undefined, expect.anything())
+    expect(createPairing).toHaveBeenCalledWith(['root-1'], [...[]], undefined, expect.anything())
     expect(value.pairingCode).toBe(CODE)
     // 本机只有回环之外的地址才算候选；这份假数据库没有网卡信息，空表要报可读错误。
     expect(audit).toHaveBeenCalled()
@@ -367,7 +367,7 @@ describe('openRemoteForCommand / closeRemoteForCommand', () => {
   it('没有根目录也照开照发码，只在回执里提醒（issue #8）', async () => {
     const { options, enable } = fakeOptions({ enabled: false, roots: [] })
     const value = await openRemoteForCommand(options, 'all')
-    expect(enable).toHaveBeenCalledWith([], [...DEFAULT_DEVICE_SCOPES], 'all')
+    expect(enable).toHaveBeenCalledWith([], 'all')
     expect(value.rootCount).toBe(0)
     expect(formatRemoteReply(value)).toContain('看不到任何文件')
   })

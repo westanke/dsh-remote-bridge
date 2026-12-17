@@ -55,9 +55,6 @@ export class DeviceToolFrameHandler {
       throw new ApiError(403, 'FORBIDDEN_SCOPE', `${frame.type} is only available to device connections.`)
     }
     // 需要 chat.read：设备侧登记与状态查询是「这台设备能做什么」的读面。
-    if (!principal.scopes.has('chat.read')) {
-      throw new ApiError(403, 'FORBIDDEN_SCOPE', `${frame.type} needs chat.read scope.`)
-    }
     const client = this.client
     if (client === undefined || this.broker === undefined) {
       throw new ApiError(404, 'DEVICE_TOOLS_UNAVAILABLE', 'Device tools are not available in this build.')

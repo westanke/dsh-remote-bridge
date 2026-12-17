@@ -5,8 +5,8 @@ import type { AddressInfo } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { WebSocket, WebSocketServer } from 'ws'
-import type { DevicePrincipal, DeviceScope, Principal, WorkspaceEvent } from '../shared/contracts.ts'
-import { DEVICE_SCOPES } from '../shared/contracts.ts'
+import type { DevicePrincipal, Principal, WorkspaceEvent } from '../shared/contracts.ts'
+
 import { allowAllPathsFor } from './all-paths.ts'
 import type { AuthService } from './auth.ts'
 import { connectionReadyData, type CapabilityFlags } from './capabilities.ts'
@@ -79,7 +79,6 @@ interface OperationState extends RemoteOperationView {
   configuredHost?: string
   configuredPort?: number
   rootIds?: string[]
-  scopes?: DeviceScope[]
   /** 这条 enable 请求要的地址范围（issue #3）；缺省 all。 */
   candidateScope?: CandidateScope
 }
@@ -447,14 +446,13 @@ export class RemoteApiServer implements RemoteControl {
     }
   }
 
-  enable(rootIds: string[], scopes: DeviceScope[], candidateScope?: CandidateScope): RemoteOperationView {
+  enable(rootIds: string[], candidateScope?: CandidateScope): RemoteOperationView {
     return this.scheduleChange({
       kind: 'enable',
       targetHost: this.configuredHost,
       targetPort: this.configuredPort,
       nextRemoteEnabled: true,
       rootIds,
-      scopes,
       ...(candidateScope === undefined ? {} : { candidateScope }),
     })
   }
@@ -532,7 +530,7 @@ export class RemoteApiServer implements RemoteControl {
       this.remoteEnabled = operation.nextRemoteEnabled
       this.options.database.setSetting('remote_enabled', String(this.remoteEnabled))
       if (this.remoteEnabled) {
-        const pairing = this.options.database.createPairing(operation.rootIds ?? [], operation.scopes ?? [])
+        const pairing = this.options.database.createPairing(operation.rootIds ?? [], [])
         operation.pairingCode = pairing.code
         operation.pairingExpiresAt = pairing.expiresAt
         // 码要配地址用（issue #3）：这里用**实际**绑定的 host/port 算候选，
@@ -1049,10 +1047,6 @@ export class RemoteApiServer implements RemoteControl {
       kind: 'device',
       id: device.id,
       name: device.name,
-      // 3.0.0 取消设备权限体系：配对即全权限。
-      scopes: new Set(DEVICE_SCOPES),
-      rootIds: new Set(device.rootIds),
-      allowAllPaths: device.allowAllPaths === true,
     }
     state.principal = next
     state.devicesRevision = revision
@@ -1060,10 +1054,7 @@ export class RemoteApiServer implements RemoteControl {
   }
 
   private async eventAllowed(principal: Principal, event: WorkspaceEvent): Promise<boolean> {
-    if (event.type.startsWith('file.') && !principal.scopes.has('files.read')) return false
-    if (event.type.startsWith('chat.') && !principal.scopes.has('chat.read')) return false
     const rootId = typeof event.data.rootId === 'string' ? event.data.rootId : undefined
-    if (rootId !== undefined && principal.rootIds !== 'all' && !allowAllPathsFor(principal) && !principal.rootIds.has(rootId)) return false
     const sessionId = typeof event.data.sessionId === 'string' ? event.data.sessionId : undefined
     if (sessionId !== undefined) return this.options.chat.isSessionAuthorized(principal, sessionId)
     return rootId !== undefined || principal.kind === 'admin'

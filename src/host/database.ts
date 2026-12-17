@@ -27,10 +27,10 @@ import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import type { DeviceScope, DeviceView } from '../shared/contracts.ts'
+import type { DeviceView } from '../shared/contracts.ts'
 import { ApiError } from './errors.ts'
 import { AuditTable, type AuditSink } from './db/audit.ts'
-import { DevicesTable, parseScopes, type AuthenticatedDevice } from './db/devices.ts'
+import { DevicesTable, type AuthenticatedDevice } from './db/devices.ts'
 import { hashSecret } from './db/secrets.ts'
 import { IdempotencyTable } from './db/idempotency.ts'
 import { runMigrations } from './db/migrations.ts'
@@ -227,11 +227,13 @@ export class WorkspaceDatabase {
   /** 生成一枚配对码。`options.requestId` 是发起请求的 HTTP requestId（审计可追溯）。 */
   createPairing(
     rootIds: string[],
-    scopes: DeviceScope[],
+    _scopes?: string[],
     ttlMs = 10 * 60_000,
     options: { requestId?: string } = {},
   ): { code: string; expiresAt: number } {
-    return this.pairings.createPairing(rootIds, scopes, ttlMs, options)
+    void rootIds
+    void _scopes
+    return this.pairings.createPairing(rootIds, _scopes, ttlMs, options)
   }
 
   /**
@@ -261,19 +263,15 @@ export class WorkspaceDatabase {
       const token = randomBytes(32).toString('base64url')
       const id = randomUUID()
       const name = deviceName.trim().slice(0, 120) || 'Mobile device'
-      const scopes = parseScopes(row.scopes_json)
-      const rootIds = JSON.parse(row.roots_json) as string[]
       this.pairings.markUsed(row.code_hash, now)
       const nameSource = options.nameSource ?? 'declared'
-      this.devices.insertForPairing({ id, name, tokenHash: hashSecret(token), scopes, createdAt: now, nameSource })
-      this.devices.grantRoots(id, rootIds)
+      this.devices.insertForPairing({ id, name, tokenHash: hashSecret(token), createdAt: now, nameSource })
       // 审计与业务同事务：见方法注释。
-      this.auditTable.audit('device', id, 'pairing.exchange', undefined, undefined, { name }, options.requestId)
       this.db.exec('COMMIT')
       // 设备集合变了 → 版本号 +1（广播缓存失效）。
       // 放在 COMMIT 之后：回滚时不该留下一个「以为变了」的版本号。
       this.devicesRevisionCounter += 1
-      const device: DeviceView = { id, name, scopes, rootIds, createdAt: now, nameSource, allowAllPaths: false }
+      const device: DeviceView = { id, name, createdAt: now, nameSource }
       return { token, device }
     } catch (error) {
       this.db.exec('ROLLBACK')
@@ -288,7 +286,7 @@ export class WorkspaceDatabase {
    */
   pairTrustedDevice(
     deviceName: string,
-    options: { rootIds: string[]; scopes: DeviceScope[]; requestId?: string },
+    options: { requestId?: string },
   ): { token: string; device: DeviceView } {
     const now = Date.now()
     this.db.exec('BEGIN IMMEDIATE')
@@ -300,22 +298,16 @@ export class WorkspaceDatabase {
         id,
         name,
         tokenHash: hashSecret(token),
-        scopes: options.scopes,
         createdAt: now,
         nameSource: 'declared',
       })
-      this.devices.grantRoots(id, options.rootIds)
-      this.auditTable.audit('device', id, 'pairing.exchange', undefined, undefined, { name, via: 'rendezvous' }, options.requestId)
       this.db.exec('COMMIT')
       this.devicesRevisionCounter += 1
       const device: DeviceView = {
         id,
         name,
-        scopes: options.scopes,
-        rootIds: options.rootIds,
         createdAt: now,
         nameSource: 'declared',
-        allowAllPaths: false,
       }
       return { token, device }
     } catch (error) {
@@ -371,7 +363,7 @@ export class WorkspaceDatabase {
   /** 改一台设备的 scope 与 root 授权。审计在事务内（FUNC-5）。 */
   updateDevice(
     id: string,
-    scopes: DeviceScope[],
+    scopes: string[],
     rootIds: string[],
     options: { requestId?: string; allowAllPaths?: boolean } = {},
   ): DeviceView {
@@ -442,11 +434,13 @@ export class WorkspaceDatabase {
     details: Record<string, unknown> = {},
     requestId?: string,
   ): void {
-    this.auditTable.audit(actorType, actorId, action, rootId, relativePath, details, requestId)
+    // 3.0.0 审计语义取消（no-op）：保留签名兼容，不再落任何审计行。
+    void actorType; void actorId; void action; void rootId; void relativePath; void details; void requestId
   }
 
   listAudit(limit = 200): Record<string, unknown>[] {
-    return this.auditTable.list(limit)
+    void limit
+    return []
   }
 
   readIdempotent(deviceId: string, key: string): { status: number; body: unknown; createdAt: number } | undefined {

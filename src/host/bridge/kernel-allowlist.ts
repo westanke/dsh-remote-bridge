@@ -30,7 +30,7 @@
  * 清单的机器可读副本，`tests/kernel-allowlist.spec.ts` 断言两者不相交。
  */
 
-import type { DeviceScope, Principal } from '../../shared/contracts.ts'
+import type { Principal } from '../../shared/contracts.ts'
 
 /** 调不了时抛的错误。文案**不区分**「没这个端点」与「没被允许」。 */
 export class KernelCallDeniedError extends Error {
@@ -47,7 +47,7 @@ export interface KernelAllowlistEntry {
   /** 内核端点名，形如 `session/search`。 */
   readonly endpoint: string
   /** 需要的设备 scope；与 REST 面同一套（`chat.read` 等）。 */
-  readonly scope: DeviceScope
+  readonly scope: string
   /** 一句话说明，仅用于能力发现，不参与鉴权。 */
   readonly summary: string
   /**
@@ -349,14 +349,11 @@ export function authorizeKernelEndpoint(
 ): KernelAllowlistEntry {
   const entry = isKernelEndpointAllowed(endpoint) ? ALLOWLIST_INDEX.get(endpoint) : undefined
   if (entry === undefined) throw new KernelCallDeniedError()
-  authorizer.requireScope(principal, entry.scope)
   return entry
 }
 
 /** `auth.ts` 的最小面（避免为了两个方法把整个服务拖进白名单模块）。 */
 export interface KernelScopeAuthorizer {
-  requireScope(principal: KernelPrincipal, scope: DeviceScope): void
-  requireRoot(principal: KernelPrincipal, rootId: string): void
 }
 
 /** `contracts.ts` 的 `Principal`；这里只用到「能被 requireScope 接受」这一点。 */

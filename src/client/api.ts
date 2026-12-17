@@ -1,5 +1,4 @@
 import type {
-  DeviceScope,
   DeviceView,
   FileEntryView,
   ImageHandoffSettings,
@@ -57,7 +56,7 @@ export interface ConfigTextDraft {
   scope?: CandidateScope
   displayName?: string
   deviceName?: string
-  scopes?: DeviceScope[]
+  scopes?: string[]
   rootIds?: string[]
   port?: number
   endpoints?: ConfigTextEndpointDraft[]
@@ -292,10 +291,10 @@ export class WorkspaceApi {
     await this.manageJson(`/roots/${encodeURIComponent(rootId)}`, { method: 'DELETE' })
   }
 
-  async enableRemote(rootIds: string[], scopes: DeviceScope[], scope?: CandidateScope): Promise<{ id: string }> {
+  async enableRemote(rootIds: string[], scope?: CandidateScope): Promise<{ id: string }> {
     return this.manageJson('/remote/enable', {
       method: 'POST',
-      body: JSON.stringify({ rootIds, scopes, ...(scope === undefined ? {} : { scope }) }),
+      body: JSON.stringify({ rootIds, ...(scope === undefined ? {} : { scope }) }),
     })
   }
 
@@ -312,10 +311,10 @@ export class WorkspaceApi {
    *
    * 回 `urls`（issue #3）：码是「地址 + 码」的一半，面板要在码下面把地址也列出来。
    */
-  async createPairing(rootIds: string[], scopes: DeviceScope[], scope?: CandidateScope): Promise<{ code: string; expiresAt: number; urls: string[]; scope?: CandidateScope }> {
+  async createPairing(rootIds: string[], scope?: CandidateScope): Promise<{ code: string; expiresAt: number; urls: string[]; scope?: CandidateScope }> {
     return this.manageJson('/pairings', {
       method: 'POST',
-      body: JSON.stringify({ rootIds, scopes, ...(scope === undefined ? {} : { scope }) }),
+      body: JSON.stringify({ rootIds, ...(scope === undefined ? {} : { scope }) }),
     })
   }
 
@@ -335,15 +334,11 @@ export class WorkspaceApi {
    * 「授权全部路径」必须**显式**才提交：不给等于保持原值（服务端同口径），
    * 免得一次只调 scope 的调用顺手把最敏感的那一位带回默认。
    */
-  async updateDevice(
-    deviceId: string,
-    scopes: DeviceScope[],
-    rootIds: string[],
-    allowAllPaths?: boolean,
-  ): Promise<void> {
+  async updateDevice(deviceId: string): Promise<void> {
+    // 3.0.0 权限字段全为死列：PATCH 保留端点兼容，但不再提交任何授权数据。
     await this.manageJson(`/devices/${encodeURIComponent(deviceId)}`, {
       method: 'PATCH',
-      body: JSON.stringify({ scopes, rootIds, ...(allowAllPaths === undefined ? {} : { allowAllPaths }) }),
+      body: JSON.stringify({}),
     })
   }
 

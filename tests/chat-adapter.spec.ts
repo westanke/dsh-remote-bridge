@@ -79,9 +79,6 @@ describe('DSH chat choices', () => {
       kind: 'device',
       id: 'phone',
       name: 'Phone',
-      scopes: new Set(['chat.read', 'chat.write']),
-      rootIds: new Set([root.id]),
-    allowAllPaths: false,
 }
 
     try {
@@ -227,9 +224,6 @@ describe('DSH chat choices', () => {
       kind: 'device',
       id: 'phone',
       name: 'Phone',
-      scopes: new Set(['chat.read']),
-      rootIds: new Set([root.id]),
-    allowAllPaths: false,
 }
 
     const sessions = await adapter.listSessions(principal)
@@ -285,9 +279,6 @@ describe('DSH chat choices', () => {
       kind: 'device',
       id: 'phone',
       name: 'Phone',
-      scopes: new Set(['chat.read']),
-      rootIds: new Set([root.id]),
-    allowAllPaths: false,
 }
 
     // ① subagentCatalog[].id 背书
@@ -343,9 +334,6 @@ describe('DSH chat choices', () => {
       kind: 'device',
       id: 'phone',
       name: 'Phone',
-      scopes: new Set(['chat.read']),
-      rootIds: new Set([root.id]),
-    allowAllPaths: false,
 }
 
     await expect(adapter.subagentHistory(principal, 'lead-1', 'sub-catalog', {}))
@@ -787,9 +775,6 @@ describe('DSH chat choices', () => {
       kind: 'device',
       id: 'phone',
       name: 'Phone',
-      scopes: new Set(['chat.read', 'chat.write']),
-      rootIds: new Set([root.id]),
-    allowAllPaths: false,
 }
     const abort = new AbortController()
     try {
@@ -890,9 +875,6 @@ describe('DSH chat choices', () => {
       kind: 'device',
       id: 'phone',
       name: 'Phone',
-      scopes: new Set(['chat.read', 'chat.write']),
-      rootIds: new Set([root.id]),
-    allowAllPaths: false,
 }
     const abort = new AbortController()
     try {
@@ -1184,11 +1166,8 @@ describe('blank session reuse', () => {
       kind: 'device',
       id: 'phone',
       name: 'Phone',
-      scopes: new Set(['chat.read', 'chat.write']),
-      rootIds: new Set([root.id]),
-    allowAllPaths: false,
 }
-    return { adapter, principal, created }
+    return { adapter, principal, created, rootId: root.id }
   }
 
   it('reuses a blank whose preset matches and skips the one that does not', async () => {
@@ -1227,14 +1206,9 @@ describe('blank session reuse', () => {
   })
 
   it('reuses a blank at the same absolute cwd on the legacy rootId + path entry', async () => {
-    const { adapter, principal, created } = await setup('standard')
-    await adapter.createSession(principal, rootIdOf(principal), 'ws', { agentPreset: 'standard' })
+    const { adapter, principal, created, rootId } = await setup('standard')
+    await adapter.createSession(principal, rootId, 'ws', { agentPreset: 'standard' })
     expect(created[0]).toMatchObject({ sessionId: 'session-blank-standard' })
   })
 })
 
-function rootIdOf(principal: DevicePrincipal): string {
-  const [rootId] = principal.rootIds as Set<string>
-  if (rootId === undefined) throw new Error('test principal has no root')
-  return rootId
-}

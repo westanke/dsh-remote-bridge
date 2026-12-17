@@ -15,10 +15,10 @@ import { TestCleanup } from './test-cleanup.ts'
 /**
  * 通用设置命名空间面（2.6.0）的契约测试。
  *
- * 3.0.0 REST 退役后 `PATCH /api/v1/settings/namespaces/{ns}` 已删除（写操作改走
- * kernel-call 帧），该端点的 8 条 HTTP 用例随之移除；`GET /settings/namespaces`
- * 暂缓删除仍保留，下面继续钉它的可见性与脱敏语义。最后一组是绕过 HTTP 的
- * `DshSettingsAdapter` 纯逻辑测试（含写侧），不受 REST 退役影响。
+ * 3.0.0 REST 退役：`GET /settings/namespaces` 与 `PATCH …/{ns}` 都已删除。
+ * 读走 `settings-namespaces` 帧、写走 `plugin-settings-mutate` 帧，两帧共用
+ * `DshSettingsAdapter` 的投影（脱敏 / writable / HOST_READONLY），下面直接钉
+ * 这份投影语义，不再经过已删除的 HTTP 路由。
  */
 
 const cleanup = new TestCleanup()
@@ -157,7 +157,7 @@ function chatApi() {
 }
 
 interface TestServer {
-  baseUrl: string
+  settings: DshSettingsAdapter
   database: WorkspaceDatabase
   calls: ReturnType<typeof createFakeSettings>['calls']
   close: () => Promise<void>
@@ -195,22 +195,11 @@ async function startServer(options: {
   router = new ApiRouter({ database, auth, files, chat, settings, remote, maxUploadBytes: 1024 * 1024 })
   await remote.start()
   return {
-    baseUrl: `http://127.0.0.1:${remote.status().port}`,
+    settings,
     database,
     calls: fake.calls,
     close: () => remote.stop(),
   }
-}
-
-function deviceToken(database: WorkspaceDatabase, scopes: Array<'settings.read' | 'settings.write' | 'files.read'>): string {
-  const pairing = database.createPairing([], scopes)
-  return database.exchangePairing(pairing.code, 'Settings namespace test').token
-}
-
-function getNamespaces(server: TestServer, token: string) {
-  return fetch(`${server.baseUrl}/api/v1/settings/namespaces`, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
 }
 
 interface NamespaceEntryView {
@@ -222,37 +211,13 @@ interface NamespaceEntryView {
   reason?: string
 }
 
-describe('GET /api/v1/settings/namespaces', () => {
-  it('rejects an unauthenticated request', async () => {
-    const server = await startServer()
-    try {
-      const response = await fetch(`${server.baseUrl}/api/v1/settings/namespaces`)
-      expect(response.status).toBe(401)
-    } finally {
-      await server.close()
-    }
-  })
+describe('settings-namespaces projection（帧与 REST 共用）', () => {
 
-  it('allows any paired device regardless of its former scopes', async () => {
-    const server = await startServer()
-    try {
-      // 3.0.0 起取消设备 scope：所有配对设备 scope 恒为全量。
-      const token = deviceToken(server.database, ['files.read'])
-      const response = await getNamespaces(server, token)
-      expect(response.status).toBe(200)
-    } finally {
-      await server.close()
-    }
-  })
 
   it('lists ui-* namespaces as writable and high-risk ones as read-only with a reason', async () => {
     const server = await startServer()
     try {
-      const token = deviceToken(server.database, ['settings.read'])
-      const response = await getNamespaces(server, token)
-
-      expect(response.status).toBe(200)
-      const body = await response.json() as { writable: boolean; namespaces: NamespaceEntryView[] }
+      const body = await server.settings.describeNamespaces() as { writable: boolean; namespaces: NamespaceEntryView[] }
       expect(body.writable).toBe(true)
 
       const byName = new Map(body.namespaces.map(entry => [entry.ns, entry]))
@@ -277,11 +242,7 @@ describe('GET /api/v1/settings/namespaces', () => {
   it('reports HOST_READONLY for every namespace when the host document is read-only', async () => {
     const server = await startServer({ writable: false })
     try {
-      const token = deviceToken(server.database, ['settings.read'])
-      const response = await getNamespaces(server, token)
-
-      expect(response.status).toBe(200)
-      const body = await response.json() as { writable: boolean; namespaces: NamespaceEntryView[] }
+      const body = await server.settings.describeNamespaces() as { writable: boolean; namespaces: NamespaceEntryView[] }
       expect(body.writable).toBe(false)
       for (const entry of body.namespaces) {
         expect(entry.writable).toBe(false)
@@ -313,17 +274,14 @@ describe('GET /api/v1/settings/namespaces', () => {
       }],
     })
     try {
-      const token = deviceToken(server.database, ['settings.read'])
-      const response = await getNamespaces(server, token)
-      expect(response.status).toBe(200)
-      const raw = await response.text()
+      const body = await server.settings.describeNamespaces() as { namespaces: NamespaceEntryView[] }
+      const raw = JSON.stringify(body)
 
       expect(raw).not.toContain('sk-live-abcdef')
       expect(raw).not.toContain('p@ssw0rd')
       expect(raw).not.toContain('ACME_API_KEY')
       expect(raw).not.toContain('cred-value')
 
-      const body = JSON.parse(raw) as { namespaces: NamespaceEntryView[] }
       const chat = body.namespaces.find(entry => entry.ns === 'ui-chat')
       expect(chat?.value).toMatchObject({ transcriptView: 'compact', apiKey: '***' })
       expect(chat?.value.nested).toMatchObject({ password: '***', token: 12345 })

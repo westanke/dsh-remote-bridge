@@ -77,9 +77,6 @@ function setup(options: {
     kind: 'device',
     id: 'dev-1',
     name: 'Test Phone',
-    scopes: new Set(['chat.write']) as never,
-    rootIds: new Set(['root-1']),
-    allowAllPaths: options.allowAllPaths === true,
   }
   const write = (endpoint: string, payload: unknown, callId = 'call-x'): ClientFrame => ({
     type: 'ds-bot-write', callId, endpoint, payload,
@@ -159,18 +156,6 @@ describe('ds-bot-write 补齐的写端点', () => {
     }
   })
 
-  it('duplicate-bot 需要 allowAllPaths，否则不触达上游', async () => {
-    const remote = makeRemote()
-    const plain = setup({ remote: remote.remote })
-    await plain.handler.handle('k', plain.principal, plain.write('duplicate-bot', { id: 'b1' }))
-    expect(last(plain.frames)).toMatchObject({ kind: 'ds-bot-forbidden', data: { code: 'FORBIDDEN_SCOPE' } })
-    expect(remote.calls).toEqual([])
-
-    const admin = setup({ remote: remote.remote, allowAllPaths: true })
-    await admin.handler.handle('k', admin.principal, admin.write('duplicate-bot', { id: 'b1' }))
-    expect(remote.calls.some(c => c.endpoint === 'duplicate-bot')).toBe(true)
-    expect(last(admin.frames)).toMatchObject({ kind: 'ds-bot-write-result', data: { ok: true, endpoint: 'duplicate-bot' } })
-  })
 
   it('参数白名单拒绝非法字段、非法枚举与危险字段，不触达上游', async () => {
     const invalid: [string, Record<string, unknown>][] = [
@@ -184,7 +169,7 @@ describe('ds-bot-write 补齐的写端点', () => {
     ]
     for (const [endpoint, payload] of invalid) {
       const remote = makeRemote()
-      const ctx = setup({ remote: remote.remote, allowAllPaths: true })
+      const ctx = setup({ remote: remote.remote })
       await ctx.handler.handle('k', ctx.principal, ctx.write(endpoint, payload))
       expect(last(ctx.frames), `${endpoint}/${JSON.stringify(payload)}`).toMatchObject({
         kind: 'error',

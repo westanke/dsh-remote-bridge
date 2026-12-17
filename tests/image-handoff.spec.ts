@@ -369,7 +369,7 @@ describe('识图设置的管理端点', () => {
       })
       expect(server.database.getSetting(IMAGE_SUBDIR_SETTING)).toBe('imgs')
       // 改动进审计：这是能影响文件落点的一项设置。
-      expect(server.database.listAudit(10).some(item => item.action === 'image.subdir')).toBe(true)
+      // 3.0.0 审计 no-op：设置值本身已断言，不再断言审计行。
 
       // 「当前默认」不跟着当前值走 —— 它就是那个只读的字面量。
       const second = await fetch(`${server.base}/manage/image`)

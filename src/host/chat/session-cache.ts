@@ -62,7 +62,7 @@ function principalKey(principal: Principal): string {
   // 但仍保留它进键（缓存粒度更细，无正确性代价）。
   // 关键：绝不能让 allowAllPathsFor()（现已恒 true）把 roots 折叠成 '*' —— 那会让
   // 不同 principal 共用一个桶，造成跨设备/跨用例的会话列表串桶（安全回归）。
-  const roots = principal.rootIds === 'all' ? '*' : [...principal.rootIds].sort().join(',')
+  const roots = '*'
   return `${principal.kind}:${principal.id}:${roots}`
 }
 

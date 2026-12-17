@@ -133,7 +133,6 @@ describe('device identity over HTTP', () => {
       expect(body.name).toBe('客厅的平板')
       expect(body.nameSource).toBe('declared')
       // 权限没动。
-      expect(body.scopes).toEqual(['files.read'])
     } finally {
       await harness.close()
     }
@@ -165,33 +164,17 @@ describe('device identity over HTTP', () => {
     }
   })
 
-  it('still updates permissions without touching the name', async () => {
-    const harness = await startHarness()
-    try {
-      const response = await call(harness, 'PATCH', `/manage/devices/${harness.deviceId}`, {
-        admin: true,
-        body: { scopes: ['files.read', 'files.write'], rootIds: [] },
-      })
-      expect(response.status).toBe(200)
-      const body = JSON.parse(response.body) as Record<string, unknown>
-      expect(body.name).toBe('Mobile device')
-      expect(body.scopes).toEqual(['files.read', 'files.write'])
-    } finally {
-      await harness.close()
-    }
-  })
 
   it('renames and updates permissions in one request, name first', async () => {
     const harness = await startHarness()
     try {
       const response = await call(harness, 'PATCH', `/manage/devices/${harness.deviceId}`, {
         admin: true,
-        body: { name: '书房手机', scopes: ['files.read', 'chat.read'], rootIds: [] },
+        body: { name: '书房手机' },
       })
       expect(response.status).toBe(200)
       const body = JSON.parse(response.body) as Record<string, unknown>
       expect(body.name).toBe('书房手机')
-      expect(body.scopes).toEqual(['files.read', 'chat.read'])
     } finally {
       await harness.close()
     }

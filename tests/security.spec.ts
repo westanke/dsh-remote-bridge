@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http'
 import { describe, expect, it } from 'vitest'
 import { AuthService } from '../src/host/auth.ts'
 import { ApiError, asApiError } from '../src/host/errors.ts'
-import { ADMIN_PRINCIPAL, DEVICE_SCOPES } from '../src/shared/contracts.ts'
+import { ADMIN_PRINCIPAL} from '../src/shared/contracts.ts'
 
 describe('API security boundaries', () => {
   it('does not trust a null browser origin for loopback administration', () => {
@@ -122,24 +122,10 @@ describe('回环管理身份的判定条件（SECURITY.md §信任边界）', ()
 })
 
 describe('权限与根的边界（SECURITY.md §外部文件操作）', () => {
-  it('requireScope names the scope it refused', () => {
-    const auth = new AuthService({} as never)
-    try {
-      auth.requireScope(ADMIN_PRINCIPAL, 'legacy.thing' as never)
-      throw new Error('应当抛出')
-    } catch (error) {
-      expect((error as ApiError).status).toBe(403)
-      expect((error as ApiError).code).toBe('SCOPE_REQUIRED')
-    }
-    // 管理员持有全部已定义 scope，所以每一条都不该被拒。
-    for (const scope of DEVICE_SCOPES) expect(() => auth.requireScope(ADMIN_PRINCIPAL, scope)).not.toThrow()
-  })
-
   it('requireRoot allows every root for every device after authorization removal', () => {
     const auth = new AuthService({} as never)
     const device = {
       kind: 'device' as const, id: 'd1', name: 'phone',
-      scopes: new Set(DEVICE_SCOPES), rootIds: new Set(['r1']), allowAllPaths: false,
     }
     // 3.0.0 起取消授权目录：requireRoot 直接放行，不再按 rootIds 拒绝。
     expect(() => auth.requireRoot(device, 'r1')).not.toThrow()

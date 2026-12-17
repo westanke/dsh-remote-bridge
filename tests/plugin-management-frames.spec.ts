@@ -13,7 +13,7 @@ import { KernelFrameHandler } from '../src/host/ws-kernel-frames.ts'
  * 3. **更新进度归属**：内核事件只带 requestId，进度必须只发给发起方。
  */
 
-const ADMIN = { kind: 'admin', id: 'loopback-admin', scopes: new Set(), rootIds: 'all' } as unknown as Principal
+const ADMIN = { kind: 'admin', id: 'loopback-admin' } as unknown as Principal
 
 function harness(options: { enabled?: boolean; result?: KernelCallResult } = {}) {
   const sent: ServerFrame[] = []

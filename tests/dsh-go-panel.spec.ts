@@ -39,8 +39,6 @@ import type { DeviceView } from '../src/shared/contracts.ts'
 const device = (over: Partial<DeviceView> = {}): DeviceView => ({
   id: 'dev-1',
   name: 'Pixel 9',
-  scopes: ['chat.read', 'chat.write'],
-  rootIds: [],
   createdAt: 1_700_000_000_000,
   lastSeenAt: 1_700_000_060_000,
   platform: 'android',
@@ -158,8 +156,6 @@ describe('readState', () => {
     const bare: DeviceView = {
       id: 'dev-1',
       name: 'Pixel 9',
-      scopes: ['chat.read', 'chat.write'],
-      rootIds: [],
       createdAt: 1_700_000_000_000,
     }
     const state = readState(source({ devices: [bare] }))

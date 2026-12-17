@@ -101,7 +101,6 @@ export class WorkspaceChangesHandler {
       const requestId = requiredRequestId(frame.requestId)
       const sessionId = requiredSessionId(frame.sessionId)
       const seq = requiredSeq(frame.seq)
-      requireScope(principal, 'chat.read', frame.type)
       const changes = this.requireChanges()
       await this.requireSession(principal, sessionId)
 
@@ -161,11 +160,6 @@ export class WorkspaceChangesHandler {
   }
 }
 
-function requireScope(principal: Principal, scope: 'chat.read' | 'chat.write', type: string): void {
-  if (!principal.scopes.has(scope)) {
-    throw new ApiError(403, 'FORBIDDEN_SCOPE', `${type} needs ${scope} scope.`)
-  }
-}
 
 function requiredRequestId(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0 || value.length > 128) {

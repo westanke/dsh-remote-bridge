@@ -12,7 +12,7 @@ import { WorkspaceEventBus } from '../src/host/event-bus.ts'
 import { decodeBinaryChunk, decodeBinaryDelta, BINARY_KIND_DELTA } from '../src/host/binary-framing.ts'
 import type { Principal } from '../src/shared/contracts.ts'
 
-const principal = { kind: 'device', id: 'dev-1', name: 'phone', scopes: new Set(['chat.read', 'files.read']), rootIds: 'all' } as unknown as Principal
+const principal = { kind: 'device', id: 'dev-1', name: 'phone' } as unknown as Principal
 
 describe('消息增量的二进制投递', () => {
   it('文本增量事件同时产生一条文本投递与一条二进制块', async () => {

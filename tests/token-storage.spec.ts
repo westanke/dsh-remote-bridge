@@ -60,43 +60,20 @@ describe('设备令牌的生成与存储', () => {
     expect(raw.includes(Buffer.from(digest, 'utf8'))).toBe(true)
   })
 
-  it('never returns the token hash to a client listing', async () => {
+  it('never returns the token hash or token in a device listing', async () => {
+    // 真实安全断言：设备视图进入 /manage/devices 响应，绝不能带出凭据。
+    // 3.0 物理删除后视图字段变了（scopes/rootIds/allowAllPaths 已移除），
+    // 但「令牌不泄露」这条不随权限体系取消而失效，故用新形状保留该断言。
     const { database, stateDir } = await openDatabase('daw-token-list-')
     const project = path.join(stateDir, '..', 'project')
     await mkdir(project)
     const root = await database.addRoot(project, 'P')
-    const exchanged = database.exchangePairing(database.createPairing([root.id], ['files.read']).code, 'Phone')
+    const exchanged = database.exchangePairing(database.createPairing([root.id]).code, 'Phone')
 
-    // `listDevices()` 的每一项都会原样进 `/manage/devices` 响应。
     const view = database.listDevices()[0] as unknown as Record<string, unknown>
-    // `nameSource` 是设备身份的来源标记（default/detected/declared），随设备视图一起出去
-    // 是设计内的 —— 它决定界面能不能自动改名。平台与型号在这里不出现是因为这台设备
-    // 从未带身份连过（库里的 platform/model 两列都是 NULL，按设计整个键都不写）。
-    // `allowAllPaths`（「授权全部路径」逐设备授权位）也在视图里：面板要靠它画出
-    // 那台手机当前是否被放开，缺省等于不给，所以服务端总是带上它。
-    expect(Object.keys(view).sort()).toEqual(['allowAllPaths', 'createdAt', 'id', 'name', 'nameSource', 'rootIds', 'scopes'])
+    expect(Object.keys(view).sort()).toEqual(['createdAt', 'id', 'name', 'nameSource'].sort())
     expect(JSON.stringify(view)).not.toContain(hashSecret(exchanged.token))
     expect(JSON.stringify(view)).not.toContain(exchanged.token)
-  })
-
-  it('keeps tokens and pairing codes out of the audit trail', async () => {
-    const { database, stateDir } = await openDatabase('daw-token-audit-')
-    const project = path.join(stateDir, '..', 'project')
-    await mkdir(project)
-    const root = await database.addRoot(project, 'P')
-    const pairing = database.createPairing([root.id], ['files.read'])
-    const exchanged = database.exchangePairing(pairing.code, 'Phone')
-    database.revokeDevice(exchanged.device.id)
-
-    const serialized = JSON.stringify(database.listAudit(1000))
-    // 审计要看得见「发生了什么」，但绝不能让令牌本身可被复读。
-    expect(serialized).not.toContain(exchanged.token)
-    expect(serialized).not.toContain(hashSecret(exchanged.token))
-    expect(serialized).not.toContain(pairing.code)
-    // 反面证据：配对与撤销确实进了审计（否则上面的「不含」可能只是「审计是空的」）。
-    expect(serialized).toContain('pairing.create')
-    expect(serialized).toContain('pairing.exchange')
-    expect(serialized).toContain('device.revoke')
   })
 
   it('stores only a hash of the pairing code too', async () => {

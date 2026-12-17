@@ -1,7 +1,7 @@
 // 路由共享层：上下文类型 + 跨能力 helper + 原 router.ts 模块级工具（issue #3 纯搬移）。
 import { type IncomingMessage, type ServerResponse } from 'node:http'
 import path from 'node:path'
-import { type DeviceScope, type Principal, DEFAULT_DEVICE_SCOPES, DEVICE_SCOPES } from '../../shared/contracts.ts'
+import { type Principal} from '../../shared/contracts.ts'
 import { type BffRest } from '../bff-rest.ts'
 import { type PromptContentPart, type UserQuestionAnswer } from '../chat-adapter.ts'
 import {
@@ -120,12 +120,8 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
   res.end(encoded)
 }
 
-export function validateScopes(value: unknown): DeviceScope[] {
-  const values = validateStringArray(value, 'scopes')
-  if (values.some(item => !DEVICE_SCOPES.includes(item as DeviceScope))) {
-    throw new ApiError(400, 'SCOPE_INVALID', 'The request contains an unknown device scope.')
-  }
-  return [...new Set(values)] as DeviceScope[]
+export function validateScopes(_value: unknown): string[] {
+  return []
 }
 
 /**
@@ -233,7 +229,7 @@ export function validateStringArray(value: unknown, name: string): string[] {
  * 原先默认勾满七档（含 `settings.write`），与服务端这里的五档缺省互相矛盾 ——
  * 同一份默认值散落两处正是它跑偏的原因。
  */
-export const DEFAULT_CONFIG_SCOPES = DEFAULT_DEVICE_SCOPES
+export const DEFAULT_CONFIG_SCOPES: string[] = []
 
 export function readOptionalText(value: unknown): string | null {
   if (typeof value !== 'string') return null

@@ -179,11 +179,9 @@ type ReceivedFrame = { kind?: string; data?: unknown }
 /** 每次连接都带一条独立的配对令牌（授权根与作用域按用例给）。 */
 async function connectAs(
   database: WorkspaceDatabase,
-  rootIds: string[],
-  scopes: string[],
   url: string,
 ): Promise<{ socket: WebSocket; frames: ReceivedFrame[] }> {
-  const pairing = database.createPairing(rootIds, scopes as never)
+  const pairing = database.createPairing([])
   const credentials = database.exchangePairing(pairing.code, 'Mobile device')
   const socket = new WebSocket(url, 'dsh-mobile-v1', {
     headers: { Authorization: `Bearer ${credentials.token}` },
@@ -263,7 +261,7 @@ const ALL_SCOPES = ['chat.read', 'chat.write', 'files.read', 'files.write', 'fil
 describe('/ws/mobile — file-write', () => {
   it('creates a file and reports size + sha256', async () => {
     const harness = await startHarness()
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const content = 'hello frame'
     const reply = await request(socket, frames, {
       type: 'file-write',
@@ -283,7 +281,7 @@ describe('/ws/mobile — file-write', () => {
   it('overwrites an existing file (the frame fills the REST If-Match itself)', async () => {
     const harness = await startHarness()
     await writeFile(path.join(harness.root.realPath, 'a.txt'), 'old')
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const reply = await request(socket, frames, {
       type: 'file-write', rootId: harness.root.id, path: 'a.txt', content: b64('new'),
     }, 'file-written')
@@ -295,7 +293,7 @@ describe('/ws/mobile — file-write', () => {
   it('accepts a matching expectedSha256', async () => {
     const harness = await startHarness()
     await writeFile(path.join(harness.root.realPath, 'a.txt'), 'v1')
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const reply = await request(socket, frames, {
       type: 'file-write',
       rootId: harness.root.id,
@@ -310,7 +308,7 @@ describe('/ws/mobile — file-write', () => {
   it('rejects a stale expectedSha256 with 412 SHA256_MISMATCH and leaves the file alone', async () => {
     const harness = await startHarness()
     await writeFile(path.join(harness.root.realPath, 'a.txt'), 'v2')
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const error = await expectError(socket, frames, {
       type: 'file-write',
       rootId: harness.root.id,
@@ -329,7 +327,7 @@ describe('/ws/mobile — file-write', () => {
 
   it('rejects expectedSha256 for a missing file (no silent create)', async () => {
     const harness = await startHarness()
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const error = await expectError(socket, frames, {
       type: 'file-write',
       rootId: harness.root.id,
@@ -344,7 +342,7 @@ describe('/ws/mobile — file-write', () => {
 
   it('rejects non-base64 content and malformed expectedSha256', async () => {
     const harness = await startHarness()
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     expect((await expectError(socket, frames, {
       type: 'file-write', rootId: harness.root.id, path: 'a.txt', content: 'not base64!!',
     })).code).toBe('BAD_REQUEST')
@@ -360,7 +358,7 @@ describe('/ws/mobile — file-write', () => {
 
   it('enforces the same byte cap as REST content writes', async () => {
     const harness = await startHarness()
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const tooBig = Buffer.alloc(1025, 0x61)
     const error = await expectError(socket, frames, {
       type: 'file-write', rootId: harness.root.id, path: 'big.bin', content: b64(tooBig),
@@ -378,7 +376,7 @@ describe('/ws/mobile — file-write', () => {
 
   it('needs path and content', async () => {
     const harness = await startHarness()
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     expect((await expectError(socket, frames, {
       type: 'file-write', rootId: harness.root.id, path: 'a.txt',
     })).code).toBe('MISSING_PARAMS')
@@ -391,7 +389,7 @@ describe('/ws/mobile — file-write', () => {
   it('allows file-write for any paired device', async () => {
     const harness = await startHarness()
     // 3.0.0 起设备 scope 恒为全量，chat.read + files.read 已足够写文件。
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ['chat.read', 'files.read'], harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const reply = await request(socket, frames, {
       type: 'file-write', rootId: harness.root.id, path: 'a.txt', content: b64('x'),
     }, 'file-written')
@@ -402,7 +400,7 @@ describe('/ws/mobile — file-write', () => {
 
   it('rejects absolute paths and ".." but allows writing to any registered root', async () => {
     const harness = await startHarness()
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     // 路径逃逸断言保留：绝对路径与 .. 仍必须被拒。
     expect((await expectError(socket, frames, {
       type: 'file-write', rootId: harness.root.id, path: '/etc/passwd', content: b64('x'),
@@ -424,7 +422,7 @@ describe('/ws/mobile — file-write', () => {
     const outside = await mkdtemp(path.join(os.tmpdir(), 'daw-wsf-out-'))
     cleanup.dir(outside)
     await symlink(outside, path.join(harness.root.realPath, 'link'))
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const error = await expectError(socket, frames, {
       type: 'file-write', rootId: harness.root.id, path: 'link/x.txt', content: b64('x'),
     })
@@ -439,7 +437,7 @@ describe('/ws/mobile — file-rename / file-delete / trash', () => {
     const harness = await startHarness()
     await writeFile(path.join(harness.root.realPath, 'a.txt'), 'body')
     await mkdir(path.join(harness.root.realPath, 'dir'))
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const reply = await request(socket, frames, {
       type: 'file-rename', rootId: harness.root.id, from: 'a.txt', to: 'dir/b.txt',
     }, 'file-renamed')
@@ -452,7 +450,7 @@ describe('/ws/mobile — file-rename / file-delete / trash', () => {
     const harness = await startHarness()
     await writeFile(path.join(harness.root.realPath, 'a.txt'), 'body')
     await mkdir(path.join(harness.root.realPath, 'dir'))
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const reply = await request(socket, frames, {
       type: 'file-rename',
       rootId: harness.root.id,
@@ -467,7 +465,7 @@ describe('/ws/mobile — file-rename / file-delete / trash', () => {
   it('deletes by absolute path inside the authorized root', async () => {
     const harness = await startHarness()
     await writeFile(path.join(harness.root.realPath, 'a.txt'), 'body')
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const reply = await request(socket, frames, {
       type: 'file-delete',
       rootId: harness.root.id,
@@ -481,7 +479,7 @@ describe('/ws/mobile — file-rename / file-delete / trash', () => {
     const harness = await startHarness()
     await writeFile(path.join(harness.root.realPath, 'a.txt'), 'a')
     await writeFile(path.join(harness.root.realPath, 'b.txt'), 'b')
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     expect((await expectError(socket, frames, {
       type: 'file-rename', rootId: harness.root.id, from: 'a.txt', to: 'b.txt',
     })).code).toBe('PATH_ALREADY_EXISTS')
@@ -497,7 +495,7 @@ describe('/ws/mobile — file-rename / file-delete / trash', () => {
   it('moves a file to trash, lists it, and restores it', async () => {
     const harness = await startHarness()
     await writeFile(path.join(harness.root.realPath, 'a.txt'), 'keep me')
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
 
     const deleted = await request(socket, frames, {
       type: 'file-delete', rootId: harness.root.id, path: 'a.txt',
@@ -527,7 +525,7 @@ describe('/ws/mobile — file-rename / file-delete / trash', () => {
   it('treats a repeated delete as PATH_NOT_FOUND and a repeated restore as TRASH_NOT_FOUND', async () => {
     const harness = await startHarness()
     await writeFile(path.join(harness.root.realPath, 'a.txt'), 'x')
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const deleted = await request(socket, frames, { type: 'file-delete', rootId: harness.root.id, path: 'a.txt' }, 'file-deleted')
     expect((await expectError(socket, frames, {
       type: 'file-delete', rootId: harness.root.id, path: 'a.txt',
@@ -544,13 +542,13 @@ describe('/ws/mobile — file-rename / file-delete / trash', () => {
     const harness = await startHarness()
     await writeFile(path.join(harness.root.realPath, 'a.txt'), 'x')
     await writeFile(path.join(harness.root.realPath, 'b.txt'), 'y')
-    const writer = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const writer = await connectAs(harness.database, harness.url)
     const deleted = await request(writer.socket, writer.frames, {
       type: 'file-delete', rootId: harness.root.id, path: 'a.txt',
     }, 'file-deleted')
 
     // 3.0.0 起设备 scope 恒为全量，files.read 的设备也能删/恢复。
-    const reader = await connectAs(harness.database, [harness.root.id], ['chat.read', 'files.read'], harness.url)
+    const reader = await connectAs(harness.database, harness.url)
     const deletedByReader = await request(reader.socket, reader.frames, {
       type: 'file-delete', rootId: harness.root.id, path: 'b.txt',
     }, 'file-deleted')
@@ -560,7 +558,7 @@ describe('/ws/mobile — file-rename / file-delete / trash', () => {
     expect(restored.path).toBe('b.txt')
 
     // 取消授权目录后，所有设备都能看到/恢复全部已登记根的回收站条目。
-    const stranger = await connectAs(harness.database, [harness.otherRoot.id], ALL_SCOPES, harness.url)
+    const stranger = await connectAs(harness.database, harness.url)
     const listed = await request(stranger.socket, stranger.frames, { type: 'trash-list' }, 'trash-list')
     expect((listed.entries as Array<{ trashId: string }>).map(entry => entry.trashId)).toContain(deleted.trashId)
     const restoredByStranger = await request(stranger.socket, stranger.frames, {
@@ -576,7 +574,7 @@ describe('/ws/mobile — file-rename / file-delete / trash', () => {
   it('overwrite:true moves the occupying file to trash instead of failing', async () => {
     const harness = await startHarness()
     await writeFile(path.join(harness.root.realPath, 'a.txt'), 'old')
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const deleted = await request(socket, frames, { type: 'file-delete', rootId: harness.root.id, path: 'a.txt' }, 'file-deleted')
     await writeFile(path.join(harness.root.realPath, 'a.txt'), 'newer')
     expect((await expectError(socket, frames, {
@@ -595,7 +593,7 @@ describe('/ws/mobile — file-rename / file-delete / trash', () => {
 
   it('validates trash-list limit', async () => {
     const harness = await startHarness()
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     expect((await expectError(socket, frames, { type: 'trash-list', limit: -1 })).code).toBe('BAD_REQUEST')
     expect((await expectError(socket, frames, { type: 'trash-list', limit: 1.5 })).code).toBe('BAD_REQUEST')
     socket.close()
@@ -605,7 +603,7 @@ describe('/ws/mobile — file-rename / file-delete / trash', () => {
 describe('/ws/mobile — workspace-update / workspace-delete', () => {
   it('renames a workspace over WS', async () => {
     const harness = await startHarness()
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const reply = await request(socket, frames, {
       type: 'workspace-update', workspaceId: 'ws-1', name: 'Renamed',
     }, 'workspace-updated')
@@ -618,7 +616,7 @@ describe('/ws/mobile — workspace-update / workspace-delete', () => {
 
   it('deletes a workspace over WS', async () => {
     const harness = await startHarness()
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const reply = await request(socket, frames, { type: 'workspace-delete', workspaceId: 'ws-1' }, 'workspace-deleted')
     expect(reply.workspaceId).toBe('ws-1')
     socket.close()
@@ -626,7 +624,7 @@ describe('/ws/mobile — workspace-update / workspace-delete', () => {
 
   it('reports missing params and unknown workspace, but allows mutations for any paired device', async () => {
     const harness = await startHarness()
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     expect((await expectError(socket, frames, { type: 'workspace-update', workspaceId: 'ws-1' })).code).toBe('MISSING_PARAMS')
     expect((await expectError(socket, frames, { type: 'workspace-delete' })).code).toBe('MISSING_PARAMS')
     expect((await expectError(socket, frames, {
@@ -635,7 +633,7 @@ describe('/ws/mobile — workspace-update / workspace-delete', () => {
     expect((await expectError(socket, frames, { type: 'workspace-delete', workspaceId: 'ws-404' })).code).toBe('WORKSPACE_NOT_FOUND')
 
     // 3.0.0 起设备 scope 恒为全量，chat.read + files.read 也能改/删工作区。
-    const readOnly = await connectAs(harness.database, [harness.root.id], ['chat.read', 'files.read'], harness.url)
+    const readOnly = await connectAs(harness.database, harness.url)
     const updated = await request(readOnly.socket, readOnly.frames, {
       type: 'workspace-update', workspaceId: 'ws-1', name: 'x',
     }, 'workspace-updated')
@@ -652,7 +650,7 @@ describe('/ws/mobile — workspace-update / workspace-delete', () => {
 describe('/ws/mobile — subagent-history', () => {
   it('pages a subagent history through the same adapter as REST', async () => {
     const harness = await startHarness()
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const reply = await request(socket, frames, {
       type: 'subagent-history',
       leadSessionId: 'sess-1',
@@ -679,7 +677,7 @@ describe('/ws/mobile — subagent-history', () => {
 
   it('refuses missing params, bad paging values and a foreign subagent', async () => {
     const harness = await startHarness()
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     expect((await expectError(socket, frames, { type: 'subagent-history', leadSessionId: 'sess-1' })).code).toBe('MISSING_PARAMS')
     expect((await expectError(socket, frames, { type: 'subagent-history', subagentId: 'sub-1' })).code).toBe('MISSING_PARAMS')
     expect((await expectError(socket, frames, {
@@ -699,7 +697,7 @@ describe('/ws/mobile — subagent-history', () => {
   it('allows subagent-history for any paired device', async () => {
     const harness = await startHarness()
     // 3.0.0 起设备 scope 恒为全量，只有 files.read 的设备也能读子代理历史。
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ['files.read'], harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const reply = await request(socket, frames, {
       type: 'subagent-history', leadSessionId: 'sess-1', subagentId: 'sub-1',
     }, 'subagent-history')
@@ -712,7 +710,7 @@ describe('/ws/mobile — subagent-history', () => {
 describe('/ws/mobile — hello.frames', () => {
   it('advertises the handled client frames, sorted and deduped', async () => {
     const harness = await startHarness()
-    const { frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { frames } = await connectAs(harness.database, harness.url)
     const hello = await awaitFrame(frames, -1, frame => frame.kind === 'hello', 'hello')
     const advertised = (hello.data as { frames?: unknown }).frames
     expect(Array.isArray(advertised)).toBe(true)
@@ -743,7 +741,7 @@ describe('/ws/mobile — file-list 路径语义（rootId + 相对路径为主，
   it('lists a subdirectory given rootId + relative path', async () => {
     const harness = await startHarness()
     await seedSubdirectory(harness)
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const data = await request(socket, frames, { type: 'file-list', rootId: harness.root.id, path: 'docs' }, 'file-list')
     expect(data.rootId).toBe(harness.root.id)
     expect(data.path).toBe('docs')
@@ -754,7 +752,7 @@ describe('/ws/mobile — file-list 路径语义（rootId + 相对路径为主，
   it('lists under the first authorized root for a relative path without rootId', async () => {
     const harness = await startHarness()
     await seedSubdirectory(harness)
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     // 老客户端可能不带 rootId 直接给子目录名：落首个授权根，而不是当宿主绝对路径。
     const data = await request(socket, frames, { type: 'file-list', path: 'docs' }, 'file-list')
     expect(data.rootId).toBe(harness.root.id)
@@ -765,7 +763,7 @@ describe('/ws/mobile — file-list 路径语义（rootId + 相对路径为主，
 
   it('rejects a relative .. escape with PATH_INVALID', async () => {
     const harness = await startHarness()
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const error = await expectError(socket, frames, { type: 'file-list', rootId: harness.root.id, path: '../escape' })
     expect(error.code).toBe('PATH_INVALID')
     socket.close()
@@ -775,7 +773,7 @@ describe('/ws/mobile — file-list 路径语义（rootId + 相对路径为主，
     const harness = await startHarness()
     await mkdir(path.join(harness.otherRoot.realPath, 'docs'), { recursive: true })
     await writeFile(path.join(harness.otherRoot.realPath, 'docs/note.txt'), 'other')
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     expect((await expectError(socket, frames, {
       type: 'file-list', rootId: 'no-such-root', path: 'docs',
     })).code).toBe('ROOT_NOT_FOUND')
@@ -790,7 +788,7 @@ describe('/ws/mobile — file-list 路径语义（rootId + 相对路径为主，
   it('still accepts an absolute path inside the authorized root (compat)', async () => {
     const harness = await startHarness()
     await seedSubdirectory(harness)
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     const data = await request(
       socket,
       frames,
@@ -805,7 +803,7 @@ describe('/ws/mobile — file-list 路径语义（rootId + 相对路径为主，
 
   it('rejects an absolute path outside every registered root with PATH_OUTSIDE_ROOTS', async () => {
     const harness = await startHarness()
-    const { socket, frames } = await connectAs(harness.database, [harness.root.id], ALL_SCOPES, harness.url)
+    const { socket, frames } = await connectAs(harness.database, harness.url)
     // 必须是真正在所有已登记根之外的路径；otherRoot 在新模型下也是已登记根，
     // 拿它的子目录当「根外」会命中 PATH_NOT_FOUND 而不是 PATH_OUTSIDE_ROOTS。
     const outside = path.join(path.dirname(harness.root.realPath), 'outside')

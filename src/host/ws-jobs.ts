@@ -42,7 +42,6 @@ export class JobsHandler {
     try {
       if (frame.type === 'job-list') {
         const sessionId = requiredString(frame.sessionId, 'job-list needs a non-empty sessionId.')
-        requireScope(principal, 'chat.read', frame.type)
         const jobs = this.requireJobs()
         await this.requireSession(principal, sessionId)
         const result = await jobs.list(sessionId, AbortSignal.timeout(15_000))
@@ -53,7 +52,6 @@ export class JobsHandler {
         const sessionId = requiredString(frame.sessionId, 'job-output needs a non-empty sessionId.')
         const jobId = requiredString(frame.jobId, 'job-output needs a non-empty jobId.')
         const cursor = optionalCursor(frame.cursor)
-        requireScope(principal, 'chat.read', frame.type)
         const jobs = this.requireJobs()
         await this.requireSession(principal, sessionId)
         const result = await jobs.follow(sessionId, jobId, cursor, AbortSignal.timeout(30_000))
@@ -71,7 +69,6 @@ export class JobsHandler {
       // job-kill
       const sessionId = requiredString(frame.sessionId, 'job-kill needs a non-empty sessionId.')
       const jobId = requiredString(frame.jobId, 'job-kill needs a non-empty jobId.')
-      requireScope(principal, 'chat.write', frame.type)
       const jobs = this.requireJobs()
       await this.requireSession(principal, sessionId)
       const result = jobs.kill(sessionId, jobId)
@@ -114,7 +111,6 @@ export class JobWatchers {
 
   async retain(connectionKey: string, principal: Principal, sessionId: string): Promise<void> {
     // 推送是读面：没有 chat.read 的连接不启动内核流（事件桥也会再过滤一次）。
-    if (!principal.scopes.has('chat.read')) return
     this.connections.add(connectionKey)
     let visible = false
     try {
@@ -207,11 +203,6 @@ interface WatchEntry {
   active: boolean
 }
 
-function requireScope(principal: Principal, scope: 'chat.read' | 'chat.write', type: string): void {
-  if (!principal.scopes.has(scope)) {
-    throw new ApiError(403, 'FORBIDDEN_SCOPE', `${type} needs ${scope} scope.`)
-  }
-}
 
 function requiredString(value: unknown, message: string): string {
   if (typeof value !== 'string' || value.length === 0) {

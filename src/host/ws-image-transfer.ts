@@ -194,10 +194,6 @@ export class ImageTransferHandler {
     if (chunk.header.kind !== BINARY_KIND_IMAGE) {
       return false
     }
-    if (!principal.scopes.has('files.write')) {
-      reply(failure('FORBIDDEN_SCOPE', 'image upload needs files.write scope.', 'image-chunk'))
-      return true
-    }
     const upload = this.uploads.get(chunk.header.id)
     if (upload === undefined || upload.connectionKey !== connectionKey) {
       reply(failure('image-upload-not-found', 'upload is unknown or belongs to another connection', 'image-chunk'))
@@ -303,10 +299,6 @@ export class ImageTransferHandler {
     }
     if (sha256 === undefined || !HEX_SHA256.test(sha256)) {
       reply(failure('BAD_REQUEST', 'sha256 must be 64 hexadecimal characters.', 'image-upload-open'))
-      return
-    }
-    if (!principal.scopes.has('files.write')) {
-      reply(failure('FORBIDDEN_SCOPE', 'image upload needs files.write scope.', 'image-upload-open'))
       return
     }
     if (!(await this.chat.isSessionAuthorized(principal, sessionId))) {
@@ -505,10 +497,6 @@ export class ImageTransferHandler {
       reply(failure('BAD_REQUEST', 'requestId, sessionId and attachmentId are required.', 'image-download-open'))
       return
     }
-    if (!principal.scopes.has('files.read')) {
-      reply(failure('FORBIDDEN_SCOPE', 'image download needs files.read scope.', 'image-download-open'))
-      return
-    }
     if (!(await this.chat.isSessionAuthorized(principal, sessionId))) {
       reply(failure('session/not-found', 'session is not visible to this device.', 'image-download-open'))
       return
@@ -569,10 +557,6 @@ export class ImageTransferHandler {
     const download = this.downloads.get(imageId)
     if (download === undefined || download.connectionKey !== connectionKey) {
       reply(failure('image-download-not-found', 'download is unknown or belongs to another connection', 'image-download-read'))
-      return
-    }
-    if (!principal.scopes.has('files.read')) {
-      reply(failure('FORBIDDEN_SCOPE', 'image download needs files.read scope.', 'image-download-read'))
       return
     }
     if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) {

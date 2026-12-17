@@ -128,9 +128,8 @@ interface ReceivedFrame {
 
 async function connect(
   harness: Awaited<ReturnType<typeof startHarness>>,
-  scopes: string[] = ['chat.read', 'chat.write'],
 ): Promise<{ socket: WebSocket; frames: ReceivedFrame[] }> {
-  const pairing = harness.database.createPairing([harness.root.id], scopes as never)
+  const pairing = harness.database.createPairing([harness.root.id])
   const credentials = harness.database.exchangePairing(pairing.code, 'Mobile device')
   const socket = new WebSocket(harness.url, 'dsh-mobile-v1', {
     headers: { Authorization: `Bearer ${credentials.token}` },
@@ -244,7 +243,7 @@ describe('workspace-changes WS frames', () => {
 
   it('allows a paired device regardless of its former scopes', async () => {
     const harness = await startHarness(fakeChanges())
-    const { socket, frames } = await connect(harness, ['chat.write'])
+    const { socket, frames } = await connect(harness)
 
     // 3.0.0 起设备 scope 恒为全量，不再按 chat.read 拒绝。
     send(socket, { type: 'workspace-changes-summary', requestId: 'req-5', sessionId: 'sess-1', seq: 0 })

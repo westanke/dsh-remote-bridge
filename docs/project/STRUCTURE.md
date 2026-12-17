@@ -359,7 +359,6 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/all-paths.ts` | file | 「授权全部路径」逐设备授权位（`devices.allow_all_paths`）与它派生的**合成盘符根**：`allowAllPathsFor(principal)`（唯一判据，设备看 principal 快照、admin 恒真）/`isAllPathsRootId`/`allPathsRoots`（Windows 每盘一条、POSIX 一条，30s 缓存）/`syntheticRootFor`（`all-paths:D` 不落 roots 表）/`rootById`/`rootsForResolution`（**永远**含合成根、与授权位无关，「路径属于哪个根」是设备无关的事实，按会话 id 缓存）/`rootsForPrincipal`（可见根的唯一来源，授权位开着时整份忽略设备根授权） |
 | `src/host/router.ts` | file | 唯一路由分派点（组合根：healthz / 配对兑换 / `/manage` 门 + routes 循环） |
 | `src/host/routes/` | dir | 路由按 capability 拆的模块（2026-10-31 自 router.ts 拆出，issue #3） |
-| `src/host/routes/chat.ts` | file | chat 域路由块：workspaces/presets/sessions/幂等回放/会话动作/schedules/speech |
 | `src/host/routes/cloudflare.ts` | file | 隧道域：manageCloudflare 路由块 + createTunnel/openTunnelForCommand/buildConfigText/tunnelStateFor |
 | `src/host/routes/iroh.ts` | file | iroh 隧道域：manageIroh 路由块（status/settings/start/stop） |
 | `src/client/cards/iroh.tsx` | file | iroh 隧道分区（开关 / relay 选择 / 启动停止 / ticket），挂在「公网服务」卡内 |
@@ -417,6 +416,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/chat/message-text.ts` | file | 消息正文的文本与引用部分序列化（issue IL00L0）：排队编辑的 text/textParts 互斥校验、quote 段的 `> ` Markdown 化与反向解析，供 ws-queues.ts 与 phone-tools.ts 共用 |
 | `src/host/phone-request-sources.ts` | file | 消息来源绑定（issue IL00L0）：记录「哪个会话的消息来自哪台设备」，供 phone_* 工具在省略 deviceId 时隐式绑定；刻意不用 globalThis 槽位（宿主可能装多份桥） |
 | `src/host/ws-plugin-settings.ts` | file | 移动端网关 WS 插件设置命名空间写入域（issue IL00L0，能力位 plugin-management-v1）：plugin-settings-mutate 帧复用桥既有的命名空间写入路径（白名单 → ops 校验 → CAS → 审计只记路径），不另写一套判据 |
+| `src/host/ws-message-chunks.ts` | file | 大消息分块上传帧域（3.0.0，能力位 large-message-v1）：message-open/chunk/finish 三帧，按连接隔离、12 MB 总量上限、5 min 空闲清理、finish 后即删；组包后走与 `message` 帧同一个 `chat.prompt` 路径 |
 | `src/host/tailscale-addresses.ts` | file | Tailscale 地址探测：IPv4 的 100.64/10 与 IPv6 的 `fd7a:115c:a1e0:` 段判据、只认 Tailscale 接口、按监听地址生成 ws:// URL；供 `/manage/status` 的 `tailscale` 字段使用 |
 | `src/host/ws-schedule.ts` | file | 移动端网关 WS 定时任务域（schedule-*，代理内核 schedule Remote，缺失回 unavailable）；阶段 7 起含五个直通帧（schedule-create/edit/view/run/delete-inactive，`{request}` 原样进内核，同 kind 回 `{ok,value\|error}`） |
 | `src/host/ws-sessions.ts` | file | 移动端网关 WS 会话生命周期域（session-create/cancel/archive/rename/pin/unpin、fork、session-wait、workspace-create/update/delete，/ws/mobile） |

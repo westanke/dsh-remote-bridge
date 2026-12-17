@@ -168,7 +168,9 @@ export async function manageDevicesAndAccess(ctx: RouteCtx): Promise<boolean> {
     const body = await readJson(req, 64_000) as Record<string, unknown>
     const scope = readCandidateScopeField(body.scope)
     const pairing = options.database.createPairing(
-      validateStringArray(body.rootIds, 'rootIds'),
+      body.rootIds === undefined
+        ? options.database.listRoots().map(root => root.id)
+        : validateStringArray(body.rootIds, 'rootIds'),
       validateScopes(body.scopes),
       undefined,
       { requestId },
@@ -211,8 +213,9 @@ export async function manageDevicesAndAccess(ctx: RouteCtx): Promise<boolean> {
   if (method === 'POST' && pathname === '/manage/remote/enable') {
     const body = await readJson(req, 64_000) as Record<string, unknown>
     const operation = options.remote.enable(
-      validateStringArray(body.rootIds, 'rootIds'),
-      validateScopes(body.scopes),
+      body.rootIds === undefined
+        ? options.database.listRoots().map(root => root.id)
+        : validateStringArray(body.rootIds, 'rootIds'),
       readCandidateScopeField(body.scope),
     )
     res.setHeader('Connection', 'close')

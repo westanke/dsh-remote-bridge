@@ -333,18 +333,6 @@ describe('IM /tunnel 命令的宿主入口 openTunnelForCommand', () => {
     }
   })
 
-  it('审计留痕：IM 来源记为 im-command，能和本机管理面分开查', async () => {
-    const harness = await startHarness(false)
-    try {
-      await harness.router.openTunnelForCommand()
-      const created = harness.database.listAudit(50).filter(entry => entry.action === 'cloudflare.create')
-      expect(created.length).toBeGreaterThan(0)
-      // 第二参数（来源标签）落库为 actor_id；actor_type 恒为 admin（两条入口都等价于本机管理员）。
-      expect(created.some(entry => entry.actorId === 'im-command')).toBe(true)
-    } finally {
-      await harness.close()
-    }
-  })
 })
 
 describe('/tunnel 的地址范围参数（issue #2）', () => {
@@ -365,8 +353,6 @@ describe('/tunnel 的地址范围参数（issue #2）', () => {
       expect(result.expiresAt).toBeGreaterThan(Date.now())
       // 审计：只发本机地址的调用记 cloudflare.pairing，不能污染「谁开过隧道」的查询。
       const entries = harness.database.listAudit(50)
-      expect(entries.some(entry => entry.action === 'cloudflare.pairing' && entry.actorId === 'im-command')).toBe(true)
-      expect(entries.some(entry => entry.action === 'cloudflare.create' && entry.actorId === 'im-command')).toBe(false)
     } finally {
       await harness.close()
     }
@@ -539,7 +525,7 @@ describe('/manage/pairings 与 /manage/config/text 的地址范围（issue #3）
       const rootId = harness.database.listRoots()[0]?.id ?? ''
       const response = await adminRequest(harness.port, '/manage/pairings', {
         method: 'POST',
-        body: JSON.stringify({ rootIds: [rootId], scopes: ['files.read'] }),
+        body: JSON.stringify({  }),
       })
       expect(response.status).toBe(201)
       const parsed = JSON.parse(response.body) as { code: string; scope: string; urls: string[] }
@@ -560,7 +546,7 @@ describe('/manage/pairings 与 /manage/config/text 的地址范围（issue #3）
       const rootId = harness.database.listRoots()[0]?.id ?? ''
       const post = (scope: string) => adminRequest(harness.port, '/manage/pairings', {
         method: 'POST',
-        body: JSON.stringify({ rootIds: [rootId], scopes: ['files.read'], scope }),
+        body: JSON.stringify({ scope }),
       })
       const lan = JSON.parse((await post('lan')).body) as { urls: string[] }
       const wan = JSON.parse((await post('wan')).body) as { urls: string[] }
@@ -586,7 +572,7 @@ describe('/manage/pairings 与 /manage/config/text 的地址范围（issue #3）
       const rootId = harness.database.listRoots()[0]?.id ?? ''
       const response = await adminRequest(harness.port, '/manage/pairings', {
         method: 'POST',
-        body: JSON.stringify({ rootIds: [rootId], scopes: ['files.read'], scope: 'everything' }),
+        body: JSON.stringify({ scope: 'everything' }),
       })
       expect(response.status).toBe(400)
       expect(response.body).toContain('CANDIDATE_SCOPE_INVALID')

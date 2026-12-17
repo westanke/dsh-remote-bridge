@@ -532,7 +532,6 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     if (remote.status().remoteEnabled) return
     remote.enable(
       database.listRoots().map(root => root.id),
-      [...DEFAULT_CONFIG_SCOPES],
     )
     for (let i = 0; i < 50; i += 1) {
       if (remote.status().remoteEnabled) return

@@ -119,10 +119,6 @@ export class FilesHandler {
   }
 
   private async handleFileList(principal: Principal, frame: ClientFrame): Promise<boolean> {
-    if (!principal.scopes.has('files.read')) {
-      this.sendFrame({ kind: 'error', data: { code: 'FORBIDDEN_SCOPE', message: 'file-list needs files.read scope.' } })
-      return true
-    }
 
     // 入参：rootId? + path?。以「rootId + 根内相对 path」为主；绝对路径是兼容入口，
     // 仍走授权根 realpath 归一（见 resolveListTarget）。
@@ -197,10 +193,6 @@ export class FilesHandler {
 
   /** directory-create：{rootId?, path} → 走 FileService.createEntry(root, path, 'directory')。 */
   private async handleDirectoryCreate(principal: Principal, frame: ClientFrame): Promise<boolean> {
-    if (!principal.scopes.has('files.write')) {
-      this.sendFrame({ kind: 'error', data: { code: 'FORBIDDEN_SCOPE', message: 'directory-create needs files.write scope.', requestType: 'directory-create' } })
-      return true
-    }
     const requestId = typeof frame.requestId === 'string' ? frame.requestId : undefined
     const relativeInput = typeof frame.path === 'string' ? frame.path : ''
     const rootIdHint = typeof frame.rootId === 'string' ? frame.rootId : undefined
@@ -244,9 +236,6 @@ export class FilesHandler {
    * `ETAG_MISMATCH`（412），与 REST 同码同义。
    */
   private async handleFileWrite(principal: Principal, frame: ClientFrame): Promise<boolean> {
-    if (!principal.scopes.has('files.write')) {
-      throw new ApiError(403, 'FORBIDDEN_SCOPE', 'file-write needs files.write scope.')
-    }
     const rawContent = typeof frame.content === 'string' ? frame.content : undefined
     if (rawContent === undefined) {
       throw new ApiError(400, 'MISSING_PARAMS', 'file-write needs content (base64).')
@@ -302,9 +291,6 @@ export class FilesHandler {
    * - 宿主绝对路径：realpath 归一后必须落在授权根内，`to` 也必须在同一根内。
    */
   private async handleFileRename(principal: Principal, frame: ClientFrame): Promise<boolean> {
-    if (!principal.scopes.has('files.write')) {
-      throw new ApiError(403, 'FORBIDDEN_SCOPE', 'file-rename needs files.write scope.')
-    }
     const rawFrom = this.requirePathString(frame, 'file-rename', 'from')
     const rawTo = this.requirePathString(frame, 'file-rename', 'to')
     const rootHint = typeof frame.rootId === 'string' ? frame.rootId : undefined
@@ -324,9 +310,6 @@ export class FilesHandler {
 
   /** file-delete：{rootId?, path} → `file-deleted {rootId,path,trashId}`（进回收站，可恢复）。 */
   private async handleFileDelete(principal: Principal, frame: ClientFrame): Promise<boolean> {
-    if (!principal.scopes.has('files.delete')) {
-      throw new ApiError(403, 'FORBIDDEN_SCOPE', 'file-delete needs files.delete scope.')
-    }
     const rawPath = this.requirePathString(frame, 'file-delete')
     const rootHint = typeof frame.rootId === 'string' ? frame.rootId : undefined
     const target = await this.resolveListTarget(principal, rootHint, rawPath)
@@ -342,9 +325,6 @@ export class FilesHandler {
 
   /** trash-list：{limit?} → `trash-list {entries:[{trashId,rootId,path,kind,deletedAt,size}]}`。 */
   private async handleTrashList(principal: Principal, frame: ClientFrame): Promise<boolean> {
-    if (!principal.scopes.has('files.read')) {
-      throw new ApiError(403, 'FORBIDDEN_SCOPE', 'trash-list needs files.read scope.')
-    }
     let limit = DEFAULT_TRASH_LIST_LIMIT
     if (frame.limit !== undefined) {
       if (typeof frame.limit !== 'number' || !Number.isInteger(frame.limit) || frame.limit <= 0) {
@@ -352,7 +332,7 @@ export class FilesHandler {
       }
       limit = Math.min(frame.limit, MAX_TRASH_LIST_LIMIT)
     }
-    const rootIds = allowAllPathsFor(principal) ? undefined : new Set(principal.rootIds)
+    const rootIds: undefined = undefined
     const entries = this.files
       .listTrash(rootIds)
       .slice(0, limit)
@@ -377,9 +357,6 @@ export class FilesHandler {
    * **移进回收站**（不是删除）再重试恢复 —— 恢复是「把旧版本拿回来」，两者都能救回。
    */
   private async handleTrashRestore(principal: Principal, frame: ClientFrame): Promise<boolean> {
-    if (!principal.scopes.has('files.delete')) {
-      throw new ApiError(403, 'FORBIDDEN_SCOPE', 'trash-restore needs files.delete scope.')
-    }
     const trashId = typeof frame.trashId === 'string' && frame.trashId !== '' ? frame.trashId : undefined
     if (trashId === undefined) {
       throw new ApiError(400, 'MISSING_PARAMS', 'trash-restore needs trashId.')
@@ -387,9 +364,6 @@ export class FilesHandler {
     const record = this.database.getTrash(trashId)
     if (record === undefined) {
       throw new ApiError(404, 'TRASH_NOT_FOUND', 'The trash item does not exist.')
-    }
-    if (principal.rootIds !== 'all' && !allowAllPathsFor(principal) && !principal.rootIds.has(record.rootId)) {
-      throw new ApiError(403, 'ROOT_FORBIDDEN', 'This device is not authorized for the requested root.')
     }
     const root = rootById(this.database, record.rootId)
     if (root === undefined) {

@@ -111,7 +111,7 @@ describe('AuthService：读桶与主桶分开计', () => {
 
   it('defaults to the main bucket when the caller does not ask for the read bucket', () => {
     // 一个永远认证成功的假库：这条用例只关心「哪个桶被扣」，不关心身份细节。
-    const device = { id: 'd1', name: 'probe', scopes: ['files.read'], rootIds: [], allowAllPaths: false }
+    const device = { id: 'd1', name: 'probe' }
     const auth = new AuthService({
       authenticate: () => device,
       recordDeviceIdentity: () => false,

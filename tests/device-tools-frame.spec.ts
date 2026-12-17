@@ -100,9 +100,8 @@ interface ReceivedFrame {
 
 async function connect(
   harness: Awaited<ReturnType<typeof startHarness>>,
-  scopes: string[] = ['chat.read', 'chat.write'],
 ): Promise<{ socket: WebSocket; frames: ReceivedFrame[]; deviceId: string }> {
-  const pairing = harness.database.createPairing([harness.root.id], scopes as never)
+  const pairing = harness.database.createPairing([harness.root.id])
   const credentials = harness.database.exchangePairing(pairing.code, 'Mobile device')
   const socket = new WebSocket(harness.url, 'dsh-mobile-v1', {
     headers: { Authorization: `Bearer ${credentials.token}` },
@@ -161,7 +160,7 @@ describe('device-tools WS frames', () => {
   it('registers for any paired device regardless of former scopes', async () => {
     const harness = await startHarness()
     // 3.0.0 起设备 scope 恒为全量，files.read 配对的设备同样能注册。
-    const { socket, frames } = await connect(harness, ['files.read'])
+    const { socket, frames } = await connect(harness)
 
     send(socket, REGISTER)
     const frame = await waitFor(frames, item => item.kind === 'device-tools-registered', 'device-tools-registered')

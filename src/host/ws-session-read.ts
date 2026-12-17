@@ -164,9 +164,6 @@ export class SessionReadHandler {
     if (!SESSION_READ_TYPES.has(frame.type)) return false
     // 帧级 scope：读面要 chat.read，写读位要 chat.write。
     const needed = frame.type === 'session-read-mark' ? 'chat.write' : 'chat.read'
-    if (!principal.scopes.has(needed)) {
-      throw new ApiError(403, 'FORBIDDEN_SCOPE', `${frame.type} needs ${needed} scope.`)
-    }
 
     const send = this.sendFrameFor(key)
 

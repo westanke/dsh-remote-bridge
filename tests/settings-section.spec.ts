@@ -148,14 +148,10 @@ describe('设备行跟随服务端值', () => {
     // 编辑态必须跳过：轮询会冲掉用户正在改的勾选。
     expect(body).toMatch(/if \(editing\) return/)
     // 三样草稿态都要跟回来：权限 scope、授权根、名字。
-    expect(body).toMatch(/setScopes\(props\.device\.scopes\)/)
-    expect(body).toMatch(/setRootIds\(props\.device\.rootIds\)/)
     expect(body).toMatch(/setName\(props\.device\.name\)/)
   })
 
   it('草稿态的初值仍然来自 props（首屏不能是空的）', () => {
-    expect(source).toMatch(/useState<[^>]*>\(props\.device\.scopes\)/)
-    expect(source).toMatch(/useState<[^>]*>\(props\.device\.rootIds\)/)
     expect(source).toMatch(/useState\(props\.device\.name\)/)
   })
 })

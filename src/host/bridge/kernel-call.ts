@@ -36,7 +36,7 @@
  * 专门的帧，而不是在这个帧上塞无限序列。
  */
 
-import type { DeviceScope, Principal } from '../../shared/contracts.ts'
+import type { Principal } from '../../shared/contracts.ts'
 import type { KernelEndpointCatalog } from './kernel-endpoints.ts'
 import {
   authorizeKernelEndpoint,
@@ -70,7 +70,7 @@ export type KernelCallResult =
 /** `kernel-endpoints` 帧里的一条：客户端据此知道「能调什么、要什么权限」。 */
 export interface KernelEndpointSummary {
   readonly endpoint: string
-  readonly scope: DeviceScope
+  readonly scope: string
   readonly stream: boolean
   /** 该端点接受的 **wire 键**（`args` 的键集合，来自描述符，客户端不该自己猜）。 */
   readonly wires: readonly string[]

@@ -57,7 +57,6 @@ describe('the built-in root never invalidates existing pairings', () => {
       expect(still?.id).toBe(exchanged.device.id)
       expect(still?.name).toBe('我的手机')
       // 原有授权一条没少。
-      expect(still?.rootIds).toEqual([existing.id])
       // 老根依然可删。
       expect(() => database.removeRoot(existing.id)).not.toThrow()
     } finally {
@@ -84,8 +83,6 @@ describe('the built-in root never invalidates existing pairings', () => {
       // `device_roots` 是配对那一刻的快照，所以新根**不会**自动授权给老设备。
       // 这是安全侧的默认（不给就等于不给），但用户必须知道，否则会以为功能坏了。
       const authenticated = database.authenticate(exchanged.token)
-      expect(authenticated?.rootIds).toEqual([existing.id])
-      expect(authenticated?.rootIds).not.toContain(builtin!.id)
     } finally {
       database.close()
     }

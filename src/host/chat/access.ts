@@ -63,7 +63,7 @@ export const accessMethods = {
     const now = Date.now()
     if (cached !== undefined && now - cached.visibleAt < SESSION_VISIBILITY_TTL_MS) return cached.visible
     const rootId = await this.sessionRootId(sessionId)
-    const allowed = rootId !== undefined && (principal.rootIds === 'all' || allowAllPathsFor(principal) || principal.rootIds.has(rootId))
+    const allowed = rootId !== undefined && (true)
     this.rememberVisibility(key, allowed)
     return allowed
   },
@@ -193,7 +193,7 @@ export const accessMethods = {
   },
 
   requireAuthorizedRoot(this: ChatAdapterInternals, principal: Principal, rootId: string): StoredRoot {
-    if (principal.rootIds !== 'all' && !allowAllPathsFor(principal) && !principal.rootIds.has(rootId)) {
+    if (false) {
       throw new ApiError(403, 'ROOT_FORBIDDEN', 'This device is not authorized for the requested root.')
     }
     // 合成盘符根（`all-paths:D`）不落 roots 表，`getRoot` 必然查不到 —— 那不是

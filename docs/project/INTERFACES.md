@@ -123,7 +123,7 @@
 回执形状与 `/tunnel` 一致：第一行 `<url1>,<url2>…#<pairingCode>`（**原样回给用户**），第二行注明范围/监听位置/有效期，
 关时只报监听位置。**裸 `tun` 明确不接受**：要公网隧道写全 `/remote tunnel tun`；本命令**不启动 cloudflared**（家用访问不该依赖它能否下载，见 issue #1）。
 `/remote iroh` 只读（`IrohTunnelManager.publicState`）：回 ticket 第一行 + 中继一句；没在跑就指回 WebUI「手机设置 → iroh 隧道」，不开不停。
-未开启时走 `remote.enable(rootIds, DEFAULT_DEVICE_SCOPES, scope)` 并用 operation 的 `pairingCode`/`pairingUrls`
+未开启时走 `remote.enable(rootIds)` 并用 operation 的 `pairingCode`/`pairingUrls`
 （审计 `listener.enable`）；已开启时直接 `createPairing()` 补齐新码（审计 `remote.pairing`）。没有授权根目录时先报错，不改监听。
 实现 `src/host/remote-command.ts`，宿主侧入口 `ApiRouter.openRemoteForCommand(scope, via?)` / `closeRemoteForCommand()`；
 `via` 进审计（默认 `im-command`，dsh-Go 面板传 `dsh-go-panel`，见 issue #7）。
@@ -494,7 +494,6 @@ export class FileService {  // 构造 (database, emit)
 ### 4.9 共享层 `src/shared/`
 
 ```ts
-export const DEVICE_SCOPES         // 'files.read' | 'files.write' | 'files.delete' | 'chat.read' | 'chat.write' …
 export type DeviceScope
 export interface RootView / DeviceView / FileEntryView / ImageHandoffSettings / WorkspaceEvent / AdminPrincipal / DevicePrincipal
 export type Principal = AdminPrincipal | DevicePrincipal
@@ -895,7 +894,7 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export function probeHostServices` | `src/host/host-service-probe.ts` | function |
 | `export async function readPluginInventory` | `src/host/plugin-inventory.ts` | function |
 | `export async function togglePlugin` | `src/host/plugin-inventory.ts` | function |
-| `export const DEVICE_SCOPES` | `src/shared/contracts.ts` | const |
+| `export interface DeviceView` | `src/shared/contracts.ts` | interface |
 | `export interface WorkspaceEvent` | `src/shared/contracts.ts` | interface |
 | `export const PLUGIN_VERSION` | `src/shared/version.ts` | const |
 | `export class WorkspaceApiError` | `src/client/api.ts` | class |

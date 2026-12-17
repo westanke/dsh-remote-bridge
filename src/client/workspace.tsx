@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import type { DeviceScope } from '../shared/contracts.ts'
-import { DEFAULT_DEVICE_SCOPES, DEVICE_SCOPES } from '../shared/contracts.ts'
+
+
 import type { CloudflareTunnelActivity, CloudflareTunnelState, ConfigTextResult, IrohSettings, IrohTunnelState } from './api.ts'
 import { WorkspaceApi, WorkspaceApiError } from './api.ts'
 import { CardsProvider, type CardTab } from './cards/context.ts'

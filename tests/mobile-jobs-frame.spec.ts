@@ -143,9 +143,8 @@ interface ReceivedFrame {
 
 async function connect(
   harness: Awaited<ReturnType<typeof startHarness>>,
-  scopes: Array<'chat.read' | 'chat.write'> = ['chat.read', 'chat.write'],
 ): Promise<{ socket: WebSocket; frames: ReceivedFrame[] }> {
-  const pairing = harness.database.createPairing([harness.root.id], scopes as never)
+  const pairing = harness.database.createPairing([harness.root.id])
   const credentials = harness.database.exchangePairing(pairing.code, 'Mobile device')
   const socket = new WebSocket(harness.url, 'dsh-mobile-v1', {
     headers: { Authorization: `Bearer ${credentials.token}` },
@@ -297,7 +296,7 @@ describe('background-jobs WS frames', () => {
   it('allows job-kill for a device paired with only chat.read', async () => {
     const controller = createController()
     const harness = await startHarness(controller)
-    const { socket, frames } = await connect(harness, ['chat.read'])
+    const { socket, frames } = await connect(harness)
 
     // 3.0.0 起设备 scope 恒为全量，不再按 chat.write 拒绝。
     send(socket, { type: 'job-kill', sessionId: 'sess-1', jobId: 'job-1' })

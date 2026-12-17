@@ -16,7 +16,6 @@ export async function rootsApi(ctx: ApiRouteCtx): Promise<boolean> {
   const { method, pathname, principal, req, res, url, requestId, options, bff } = ctx
 
   if (method === 'GET' && pathname === '/api/v1/roots') {
-    options.auth.requireScope(principal, 'files.read')
     const roots = authorizedRoots(ctx, principal).map(({ id, label, createdAt }) => ({ id, label, createdAt }))
     sendJson(res, 200, { items: roots })
     return true
@@ -31,7 +30,6 @@ export async function rootsApi(ctx: ApiRouteCtx): Promise<boolean> {
   //
   // 返回**只含 rootId 与相对路径**，依然不泄露授权根的绝对路径。
   if (method === 'GET' && pathname === '/api/v1/roots/resolve') {
-    options.auth.requireScope(principal, 'files.read')
     const requested = url.searchParams.get('path')?.trim() ?? ''
     if (requested === '') {
       throw new ApiError(400, 'BODY_INVALID', 'path is required.')
@@ -67,8 +65,7 @@ export async function rootsApi(ctx: ApiRouteCtx): Promise<boolean> {
 
 
   if (method === 'GET' && pathname === '/api/v1/trash') {
-    options.auth.requireScope(principal, 'files.read')
-    const rootIds = principal.rootIds === 'all' || allowAllPathsFor(principal) ? undefined : principal.rootIds
+    const rootIds = undefined
     sendJson(res, 200, { items: options.files.listTrash(rootIds) })
     return true
   }
@@ -77,7 +74,6 @@ export async function rootsApi(ctx: ApiRouteCtx): Promise<boolean> {
   const restoreRoute = pathname.match(/^\/api\/v1\/trash\/([^/]+)\/restore$/)
 
   if (method === 'POST' && restoreRoute !== null) {
-    options.auth.requireScope(principal, 'files.delete')
     const record = options.database.getTrash(decodePathSegment(restoreRoute[1] as string))
     if (record === undefined) throw new ApiError(404, 'TRASH_NOT_FOUND', 'The trash item does not exist.')
     const root = requireRoot(ctx, principal, record.rootId)
@@ -107,7 +103,6 @@ export async function attachmentsAndImage(ctx: ApiRouteCtx): Promise<boolean> {
   const attachmentRoute = pathname.match(/^\/api\/v1\/attachments\/([^/]+)$/)
 
   if (attachmentRoute !== null && method === 'GET') {
-    options.auth.requireScope(principal, 'files.read')
     const attachmentId = decodePathSegment(attachmentRoute[1] as string)
     const sessionId = url.searchParams.get('sessionId')?.trim()
     if (!sessionId) {
@@ -132,7 +127,6 @@ export async function attachmentsAndImage(ctx: ApiRouteCtx): Promise<boolean> {
   // 安全：name 只认裸文件名（桥里有哈希+扩展名白名单），目录由会话工作目录推出，
   // 客户端给绝对路径也不认；同样要求 files.read 与会话归属。
   if (pathname === '/api/v1/image-handoff' && method === 'GET') {
-    options.auth.requireScope(principal, 'files.read')
     const name = url.searchParams.get('name')?.trim()
     const sessionId = url.searchParams.get('sessionId')?.trim()
     if (!name || !sessionId) {
@@ -260,7 +254,6 @@ export function requireRoot(ctx: RouteCtx, principal: Principal, rootId: string)
       }
       return synthetic
     }
-    ctx.options.auth.requireRoot(principal, rootId)
     const root = ctx.options.database.getRoot(rootId)
     if (root === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'The authorized root does not exist.')
     return root
@@ -288,7 +281,6 @@ export async function dispatchEntries(ctx: RouteCtx,
   ): Promise<void> {
     const method = req.method ?? 'GET'
     if (method === 'GET') {
-      ctx.options.auth.requireScope(principal, 'files.read')
       sendJson(res, 200, await ctx.options.files.list(
         root,
         url.searchParams.get('path') ?? '',
@@ -298,7 +290,6 @@ export async function dispatchEntries(ctx: RouteCtx,
       return
     }
     if (method === 'POST') {
-      ctx.options.auth.requireScope(principal, 'files.write')
       const body = await readJson(req, 64_000) as Record<string, unknown>
       if (typeof body.path !== 'string' || (body.kind !== 'file' && body.kind !== 'directory')) {
         throw new ApiError(400, 'BODY_INVALID', 'path and a file/directory kind are required.')
@@ -309,7 +300,6 @@ export async function dispatchEntries(ctx: RouteCtx,
       return
     }
     if (method === 'PATCH') {
-      ctx.options.auth.requireScope(principal, 'files.write')
       const body = await readJson(req, 64_000) as Record<string, unknown>
       if (typeof body.path !== 'string' || typeof body.destinationPath !== 'string') {
         throw new ApiError(400, 'BODY_INVALID', 'path and destinationPath are required.')
@@ -320,7 +310,6 @@ export async function dispatchEntries(ctx: RouteCtx,
       return
     }
     if (method === 'DELETE') {
-      ctx.options.auth.requireScope(principal, 'files.delete')
       const relativePath = url.searchParams.get('path')
       if (relativePath === null) throw new ApiError(400, 'PATH_REQUIRED', 'The path query parameter is required.')
       const item = await ctx.options.files.trashEntry(root, relativePath)
@@ -343,7 +332,6 @@ export async function dispatchContent(ctx: RouteCtx,
     const relativePath = url.searchParams.get('path')
     if (relativePath === null) throw new ApiError(400, 'PATH_REQUIRED', 'The path query parameter is required.')
     if (req.method === 'GET') {
-      ctx.options.auth.requireScope(principal, 'files.read')
       const descriptor = await ctx.options.files.inspectContent(root, relativePath)
       // 可缓存端点：文件内容按 ETag 变化，`no-store` 会让客户端每次都重下整份。
       // 覆盖掉 `setCors` 设的全局默认（`private` = 允许浏览器缓存、禁止中间代理共享）。
@@ -376,7 +364,6 @@ export async function dispatchContent(ctx: RouteCtx,
       return
     }
     if (req.method === 'PUT') {
-      ctx.options.auth.requireScope(principal, 'files.write')
       const content = await readBytes(req, ctx.options.maxUploadBytes)
       const result = await ctx.options.files.writeContent(root, relativePath, content, {
         ...(req.headers['if-match'] === undefined ? {} : { ifMatch: String(req.headers['if-match']) }),

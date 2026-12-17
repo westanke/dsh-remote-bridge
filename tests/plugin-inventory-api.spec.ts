@@ -161,7 +161,6 @@ describe('POST /manage/config/text', () => {
         body: JSON.stringify({
           displayName: '家里的电脑',
           deviceName: 'Pixel 9',
-          scopes: ['files.read'],
           endpoints: [{ label: '家里局域网', baseUrl: 'http://192.168.1.126:3090' }],
         }),
       })

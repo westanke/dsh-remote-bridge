@@ -404,62 +404,6 @@ paths:
               schema: { type: string, contentEncoding: binary }
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
-  /settings/namespaces:
-    get:
-      deprecated: true
-      x-dsh-replaced-by: 'kernel-call'
-      x-dsh-removal-not-before: '3.0.0'
-      operationId: listSettingsNamespaces
-      summary: Read every DSH plugin settings namespace
-      description: |
-        Returns the host's per-plugin settings document as one entry per namespace, so a
-        mobile client can build a form from `schema` without a dedicated endpoint per
-        plugin. Requires `settings.read`.
-
-        The top-level `writable` mirrors the host settings document. Each entry's
-        `writable` is that value AND the bridge's write policy: namespaces starting with
-        `ui-` or ending in `locale` are writable by default; high-risk ones (`llm-*`,
-        `permission`, `agent-default-model`, `subagent-*`, …) are read-only unless the
-        deployment explicitly allows them through `settingsWriteNamespaces`. When an
-        entry is not writable, `reason` says why: `HOST_READONLY` (the whole settings
-        document is read-only) or `HIGH_RISK_NAMESPACE` (write policy).
-
-        Secret values never leave the host: the kernel already redacts fields declared as
-        secrets, and the bridge additionally masks string values whose key matches
-        `apiKey|secret|token|password|credential|apiKeyEnv` with `***`.
-      responses:
-        '200':
-          description: All namespaces, with secret values redacted and per-namespace writability.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/SettingsNamespaces' }
-        '403': { $ref: '#/components/responses/Error' }
-  /chat/sessions/{sessionId}/messages:
-    parameters:
-      - name: sessionId
-        in: path
-        required: true
-        schema: { type: string }
-    post:
-      deprecated: true
-      x-dsh-replaced-by: 'message'
-      x-dsh-removal-not-before: '3.0.0'
-      operationId: sendMessage
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [text]
-              properties:
-                text: { type: string, minLength: 1 }
-                mode: { type: string, enum: [queue, steer], default: queue }
-                clientTimeZone: { type: string }
-                clientRequestId: { type: string, maxLength: 200 }
-      responses:
-        '202': { description: Prompt accepted by DSH. }
-        '409': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearerAuth:

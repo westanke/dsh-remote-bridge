@@ -89,8 +89,6 @@ describe('built-in workspace root', () => {
       const exchanged = database.exchangePairing(pairing.code, 'Phone')
       const authenticated = database.authenticate(exchanged.token)
       // 「不可删除」不等于「不可访问」——用户要的是默认就有、照常用。
-      expect(authenticated?.rootIds).toEqual([builtin!.id])
-      expect(authenticated?.scopes).toEqual(['files.read', 'chat.read'])
     } finally {
       database.close()
     }

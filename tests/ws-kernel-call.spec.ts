@@ -4,7 +4,7 @@ import type { KernelCallRequest, KernelCallResult, KernelCallService } from '../
 import type { ClientFrame, ServerFrame } from '../src/host/ws-protocol.ts'
 import { KernelCallHandler } from '../src/host/ws-kernel-call.ts'
 
-const ADMIN = { kind: 'admin', id: 'loopback-admin', scopes: new Set(), rootIds: 'all' } as unknown as Principal
+const ADMIN = { kind: 'admin', id: 'loopback-admin' } as unknown as Principal
 
 function frame(data: Record<string, unknown>): ClientFrame {
   return { type: 'kernel-call', ...data }

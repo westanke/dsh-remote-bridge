@@ -18,8 +18,6 @@ import type { Principal } from '../src/shared/contracts.ts'
 const principal = {
   kind: 'device',
   id: 'dev-1',
-  scopes: new Set(['chat.write']),
-  rootIds: new Set(['root-1']),
 } as unknown as Principal
 
 const PROFILE = {

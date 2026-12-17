@@ -52,7 +52,7 @@ export interface SettingsNamespaceEntry {
 }
 
 /**
- * `GET /api/v1/settings/namespaces` 的响应。
+ * `settings-namespaces` 帧的响应（与退役 REST 同形）。
  *
  * 刻意**不**透出内核的 `hasDocument`：它对手机端没有决策价值，而响应多一个字段
  * 就等于契约多一个字段（另一侧已按 `{writable, namespaces}` 定稿）。

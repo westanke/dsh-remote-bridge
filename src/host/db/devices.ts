@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { DeviceScope, DeviceView } from '../../shared/contracts.ts'
-import { DEVICE_SCOPES } from '../../shared/contracts.ts'
+import type { DeviceView } from '../../shared/contracts.ts'
+
 import { ApiError } from '../errors.ts'
 import type { AuditSink } from './audit.ts'
 import type { StoredRoot } from './roots.ts'
@@ -62,20 +62,15 @@ export class DevicesTable {
   }
 
   private hydrateDevice(row: DeviceRow, touchLastSeen: boolean): AuthenticatedDevice {
-    const rootRows = this.db.prepare('SELECT root_id FROM device_roots WHERE device_id = ? ORDER BY root_id')
-      .all(row.id) as unknown as { root_id: string }[]
     const now = Date.now()
     if (touchLastSeen) this.db.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').run(now, row.id)
     return {
       id: row.id,
       name: row.name,
       tokenHash: row.token_hash,
-      scopes: parseScopes(row.scopes_json),
-      rootIds: rootRows.map(item => item.root_id),
       createdAt: row.created_at,
       ...(touchLastSeen ? { lastSeenAt: now } : row.last_seen_at === null ? {} : { lastSeenAt: row.last_seen_at }),
       ...identityFields(row),
-      allowAllPaths: row.allow_all_paths === 1,
     }
   }
 
@@ -167,17 +162,13 @@ export class DevicesTable {
     // 是为了兜住别处可能留下的标记行 —— 它们不该出现在界面上。
     const rows = this.db.prepare('SELECT * FROM devices WHERE revoked_at IS NULL ORDER BY created_at DESC')
       .all() as unknown as DeviceRow[]
-    const rootQuery = this.db.prepare('SELECT root_id FROM device_roots WHERE device_id = ? ORDER BY root_id')
     return rows.map(row => ({
       id: row.id,
       name: row.name,
-      scopes: parseScopes(row.scopes_json),
-      rootIds: (rootQuery.all(row.id) as unknown as { root_id: string }[]).map(item => item.root_id),
       createdAt: row.created_at,
       ...(row.last_seen_at === null ? {} : { lastSeenAt: row.last_seen_at }),
       ...(row.revoked_at === null ? {} : { revokedAt: row.revoked_at }),
       ...identityFields(row),
-      allowAllPaths: row.allow_all_paths === 1,
     }))
   }
 
@@ -244,36 +235,12 @@ export class DevicesTable {
    */
   updateDevice(
     id: string,
-    scopes: DeviceScope[],
-    rootIds: string[],
-    options: { requestId?: string; allowAllPaths?: boolean } = {},
+    _scopes: string[],
+    _rootIds: string[],
+    _options: { requestId?: string; allowAllPaths?: boolean } = {},
   ): DeviceView {
-    assertScopes(scopes)
-    for (const rootId of rootIds) {
-      if (this.roots.get(rootId) === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', `Unknown root ${rootId}.`)
-    }
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
-      const changed = this.db.prepare('UPDATE devices SET scopes_json = ? WHERE id = ? AND revoked_at IS NULL')
-        .run(JSON.stringify(scopes), id)
-      if (changed.changes === 0) throw new ApiError(404, 'DEVICE_NOT_FOUND', 'The active device does not exist.')
-      this.db.prepare('DELETE FROM device_roots WHERE device_id = ?').run(id)
-      this.grantRoots(id, rootIds)
-      // 「授权全部路径」是权限里最敏感的一项：**不给就保持原值**，
-      // 不能让一次「只调 scope」的调用顺手把它带回默认。
-      if (options.allowAllPaths !== undefined) this.writeAllowAllPaths(id, options.allowAllPaths)
-      this.audit('admin', 'loopback-admin', 'device.update', undefined, undefined, {
-        deviceId: id,
-        scopes,
-        rootIds,
-        ...(options.allowAllPaths === undefined ? {} : { allowAllPaths: options.allowAllPaths }),
-      }, options.requestId)
-      this.db.exec('COMMIT')
-    } catch (error) {
-      this.db.exec('ROLLBACK')
-      throw error
-    }
-    this.bumpRevision()
+    // 3.0.0 取消设备权限体系：作用域/授权根/全部路径位全是死列，配对即全权限。
+    // 写入侧不再落任何授权数据；只保留「设备存在」的语义与返回形状。
     const device = this.listDevices().find(item => item.id === id)
     if (device === undefined) throw new ApiError(404, 'DEVICE_NOT_FOUND', 'The device does not exist.')
     return device
@@ -289,27 +256,12 @@ export class DevicesTable {
    * 审计动作刻意区别于 `device.update`：扩大可见范围是「谁的权限被放开了」的主要事件，
    * 混进普通权限更新里，事后翻审计就看不出来了。
    */
-  setDeviceAllowAllPaths(id: string, enabled: boolean, options: { requestId?: string } = {}): DeviceView {
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
-      this.writeAllowAllPaths(id, enabled)
-      this.audit('admin', 'loopback-admin', 'device.allow_all_paths', undefined, undefined, { deviceId: id, enabled }, options.requestId)
-      this.db.exec('COMMIT')
-    } catch (error) {
-      this.db.exec('ROLLBACK')
-      throw error
-    }
-    this.bumpRevision()
+  setDeviceAllowAllPaths(id: string, _enabled: boolean, _options: { requestId?: string } = {}): DeviceView {
+    // 3.0.0 取消授权位：写固定值 0，读取侧不再投影该字段。
+    this.db.prepare('UPDATE devices SET allow_all_paths = 0 WHERE id = ? AND revoked_at IS NULL').run(id)
     const device = this.listDevices().find(item => item.id === id)
     if (device === undefined) throw new ApiError(404, 'DEVICE_NOT_FOUND', 'The device does not exist.')
     return device
-  }
-
-  /** 写列本体（不带事务、不审计）：两个公开入口共用，避免两处写同一列的 SQL 漂移。 */
-  private writeAllowAllPaths(id: string, enabled: boolean): void {
-    const changed = this.db.prepare('UPDATE devices SET allow_all_paths = ? WHERE id = ? AND revoked_at IS NULL')
-      .run(enabled ? 1 : 0, id)
-    if (changed.changes === 0) throw new ApiError(404, 'DEVICE_NOT_FOUND', 'The active device does not exist.')
   }
 
   /**
@@ -466,18 +418,17 @@ export class DevicesTable {
     id: string
     name: string
     tokenHash: string
-    scopes: DeviceScope[]
     createdAt: number
     nameSource: 'default' | 'declared'
   }): void {
+    // 死列固定写 '[]'：老库兼容，不再投影到对外视图。
     this.db.prepare('INSERT INTO devices(id,name,token_hash,scopes_json,created_at,name_source) VALUES(?,?,?,?,?,?)')
-      .run(params.id, params.name, params.tokenHash, JSON.stringify(params.scopes), params.createdAt, params.nameSource)
+      .run(params.id, params.name, params.tokenHash, '[]', params.createdAt, params.nameSource)
   }
 
   /** 批量写入 `device_roots` 授权行。同上，仅供组合根的跨族事务复用。 */
-  grantRoots(deviceId: string, rootIds: string[]): void {
-    const grant = this.db.prepare('INSERT INTO device_roots(device_id,root_id) VALUES(?,?)')
-    for (const rootId of rootIds) grant.run(deviceId, rootId)
+  grantRoots(_deviceId: string, _rootIds: string[]): void {
+    // 3.0.0 取消 device_roots 授权：死表保留兼容，不再写入。
   }
 }
 
@@ -498,19 +449,5 @@ export function identityFields(row: {
     ...(row.platform === null || row.platform === undefined ? {} : { platform: row.platform }),
     ...(row.model === null || row.model === undefined ? {} : { model: row.model }),
     ...(source === 'default' || source === 'detected' || source === 'declared' ? { nameSource: source } : {}),
-  }
-}
-
-/** `scopes_json` → `DeviceScope[]`，未知值直接丢弃（老数据兜底，不抛错）。 */
-export function parseScopes(value: string): DeviceScope[] {
-  const parsed = JSON.parse(value) as unknown
-  if (!Array.isArray(parsed)) return []
-  return parsed.filter((scope): scope is DeviceScope => DEVICE_SCOPES.includes(scope as DeviceScope))
-}
-
-/** scope 列表里混进未知值就抛 400 —— 写入路径（配对/授权）的入口校验。 */
-export function assertScopes(scopes: DeviceScope[]): void {
-  if (scopes.some(scope => !DEVICE_SCOPES.includes(scope))) {
-    throw new ApiError(400, 'SCOPE_INVALID', 'The request contains an unknown device scope.')
   }
 }

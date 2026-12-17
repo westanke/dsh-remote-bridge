@@ -45,7 +45,7 @@
  * 当成 `all` 会让用户以为「隧道也开了」，所以回一句用法，让人显式写 `/remote tunnel tun`。
  */
 
-import { DEFAULT_DEVICE_SCOPES } from '../shared/contracts.ts'
+
 import {
   CANDIDATE_SCOPE_LABEL,
   DEFAULT_PORT,
@@ -519,7 +519,6 @@ export async function openRemoteForCommand(
   if (!status.remoteEnabled) {
     const operation = await waitOperation(options.remote, options.remote.enable(
       rootIds,
-      [...DEFAULT_DEVICE_SCOPES],
       scope,
     ).id)
     if (operation.state !== 'succeeded') {
@@ -552,7 +551,7 @@ export async function openRemoteForCommand(
     tunnelUrl: null,
     scope,
   }), scope)
-  const pairing = options.database.createPairing(rootIds, [...DEFAULT_DEVICE_SCOPES], undefined, { requestId })
+  const pairing = options.database.createPairing(rootIds, [], undefined, { requestId })
   options.database.audit('admin', 'im-command', 'remote.pairing', undefined, undefined, {
     scope,
     via,

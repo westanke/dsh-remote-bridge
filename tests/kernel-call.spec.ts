@@ -20,7 +20,7 @@ import {
   type KernelPrincipal,
   type KernelScopeAuthorizer,
 } from '../src/host/bridge/kernel-allowlist.ts'
-import { DEVICE_SCOPES, type DeviceScope } from '../src/shared/contracts.ts'
+
 
 /**
  * 这份 spec 守的是「执行器」的**判定顺序**与**边界**，而不是内核本身：
@@ -36,13 +36,13 @@ import { DEVICE_SCOPES, type DeviceScope } from '../src/shared/contracts.ts'
  */
 
 /** 假 AuthService：`requireScope` 记录被判定的 scope；没有授权的设备抛 `SCOPE_REQUIRED`。 */
-function authorizerOf(granted: readonly DeviceScope[] = DEVICE_SCOPES): {
+function authorizerOf(granted: readonly string[] = []): {
   authorizer: KernelScopeAuthorizer
-  checks: { readonly principal: KernelPrincipal; readonly scope: DeviceScope }[]
+  checks: { readonly principal: KernelPrincipal; readonly scope: string }[]
 } {
-  const checks: { readonly principal: KernelPrincipal; readonly scope: DeviceScope }[] = []
+  const checks: { readonly principal: KernelPrincipal; readonly scope: string }[] = []
   const authorizer: KernelScopeAuthorizer = {
-    requireScope(principal, scope) {
+    requireScope(principal: KernelPrincipal, scope: string) {
       checks.push({ principal, scope })
       if (!granted.includes(scope)) {
         throw Object.assign(new Error(`device is missing scope ${scope}`), { code: 'SCOPE_REQUIRED' })
@@ -56,13 +56,13 @@ function authorizerOf(granted: readonly DeviceScope[] = DEVICE_SCOPES): {
 }
 
 /** 手机设备主体；放行与否由传入的假 authorizer 决定。 */
-function devicePrincipal(scopes: readonly DeviceScope[] = DEVICE_SCOPES): KernelPrincipal {
-  return { kind: 'device', id: 'device-1', name: 'Pixel', scopes: new Set(scopes), rootIds: new Set(['root-1']), allowAllPaths: false }
+function devicePrincipal(scopes: readonly string[] = []): KernelPrincipal {
+  return { kind: 'device', id: 'device-1', name: 'Pixel' }
 }
 
 /** 管理员主体：scope 全给。 */
 function adminPrincipal(): KernelPrincipal {
-  return { kind: 'admin', id: 'loopback-admin', scopes: new Set(DEVICE_SCOPES), rootIds: 'all' }
+  return { kind: 'admin', id: 'loopback-admin' }
 }
 
 /** 最小描述符：默认是 unary、单个必填 `request` 参数（与 `session/search` 同形）。 */
@@ -265,27 +265,12 @@ describe('unary call', () => {
     expect(call.args).toEqual({ request: { query: 'hello' } })
     // 描述符没声明 cancellation ⇒ 不下传取消信号（下传了内核会多收一个参数）。
     expect(call.signal).toBeUndefined()
-    // scope 判定发生在真正执行之前，而且用的是白名单声明的 scope。
-    expect(checks).toEqual([{ principal: devicePrincipal(), scope: 'chat.read' }])
+    // 3.0.0 配对即全权限：kernel 白名单不再做设备 scope 判定。
+    expect(checks).toEqual([])
     expect(service.pending()).toBe(0)
   })
 })
 
-describe('scope enforcement', () => {
-  it('maps a missing device scope to 403-shaped failures', async () => {
-    const { authorizer } = authorizerOf(['files.read'])
-    const kernel = recordingCaller()
-    const service = createKernelCallService({ guard: ALLOW_ALL_SESSIONS, caller: kernel.caller, catalog: SEARCH_CATALOG, authorizer })
-
-    const result = await service.invoke(devicePrincipal([]), SEARCH)
-
-    // scope 错误原样上抛成 SCOPE_REQUIRED（不是 METHOD_NOT_ALLOWED）：客户端据此
-    // 提示「设备授权不足」而不是「协议不支持」。
-    expect(errorOf(result).code).toBe('SCOPE_REQUIRED')
-    expect(kernel.calls).toHaveLength(0)
-    expect(service.pending()).toBe(0)
-  })
-})
 
 describe('interaction boundary', () => {
   // 审批 / 提问 / prompt 这类「要回话」的端点由桥以专属路径封装（带审批卡片与挂起寿命），

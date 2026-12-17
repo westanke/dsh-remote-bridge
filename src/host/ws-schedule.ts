@@ -96,13 +96,6 @@ export class ScheduleHandler {
     const scope = SCHEDULE_READ_TYPES.has(frame.type) ? 'chat.read'
       : SCHEDULE_WRITE_TYPES.has(frame.type) ? 'chat.write'
         : undefined
-    if (scope !== undefined && !principal.scopes.has(scope)) {
-      this.sendFrame({
-        kind: 'error',
-        data: { code: 'FORBIDDEN_SCOPE', message: `${frame.type} needs ${scope} scope.`, statusCode: 403, requestType: frame.type, ...echo },
-      })
-      return true
-    }
 
     if (this.remote === undefined) {
       this.unavailable(frame, echo)

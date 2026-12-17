@@ -204,14 +204,6 @@ describe('/ws/mobile 通道与握手在 asyncapi 里有形状', () => {
     expect(hello.required).not.toContain('frames')
   })
 
-  it('设备 scope 枚举覆盖 contracts.ts 的 DEVICE_SCOPES 全集', async () => {
-    const contracts = readFileSync(new URL('../src/shared/contracts.ts', import.meta.url), 'utf8')
-    const declared = [...contracts.matchAll(/^ {2}'([a-z]+\.[a-z]+)',$/gm)].map(match => match[1] as string)
-    expect(declared.length).toBeGreaterThanOrEqual(7)
-    const device = schemaNode('MobileHello').properties?.device
-    const scopes = (device?.properties?.scopes?.items?.enum as string[] | undefined) ?? []
-    expect(scopes).toEqual(expect.arrayContaining(declared))
-  })
 
   it('三个子协议前缀都写进了契约（改前缀就红）', () => {
     expect(WS_PROTOCOL).toBe('dsh-mobile-v1')

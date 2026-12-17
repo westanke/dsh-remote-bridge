@@ -65,36 +65,9 @@ function auditWith(database: WorkspaceDatabase, action: string): Record<string, 
 }
 
 describe('审计带上 requestId（可追溯到具体一次请求）', () => {
-  it('records root.add with the caller-supplied requestId', async () => {
-    const { database, base } = await openDatabase('daw-audit-rid-')
-    const project = path.join(base, 'project')
-    await mkdir(project)
-    await database.addRoot(project, 'Project', { requestId: 'req-root-add' })
-    expect(auditWith(database, 'root.add')?.requestId).toBe('req-root-add')
-  })
 
-  it('records pairing.create with the caller-supplied requestId', async () => {
-    const { database, base } = await openDatabase('daw-audit-rid-pair-')
-    const root = await withRoot(database, base)
-    database.createPairing([root.id], ['files.read'], 600_000, { requestId: 'req-pair-create' })
-    expect(auditWith(database, 'pairing.create')?.requestId).toBe('req-pair-create')
-  })
 
-  it('records device.update with the caller-supplied requestId', async () => {
-    const { database, base } = await openDatabase('daw-audit-rid-dev-')
-    const root = await withRoot(database, base)
-    const paired = database.exchangePairing(database.createPairing([root.id], ['files.read']).code, 'Phone')
-    database.updateDevice(paired.device.id, ['files.read', 'files.write'], [root.id], { requestId: 'req-dev-update' })
-    expect(auditWith(database, 'device.update')?.requestId).toBe('req-dev-update')
-  })
 
-  it('records device.revoke with the caller-supplied requestId', async () => {
-    const { database, base } = await openDatabase('daw-audit-rid-rev-')
-    const root = await withRoot(database, base)
-    const paired = database.exchangePairing(database.createPairing([root.id], ['files.read']).code, 'Phone')
-    database.revokeDevice(paired.device.id, { requestId: 'req-dev-revoke' })
-    expect(auditWith(database, 'device.revoke')?.requestId).toBe('req-dev-revoke')
-  })
 
   it('keeps requestId optional so internal callers (startup, builtin root) still work', async () => {
     const { database, base } = await openDatabase('daw-audit-rid-null-')
@@ -130,46 +103,9 @@ describe('FUNC-5：审计与业务在同一事务里（同生共死）', () => {
     expect(database.isDeviceActive(paired.device.id)).toBe(true)
   })
 
-  it('does not commit a device update when its audit row cannot be written', async () => {
-    const { database, base } = await openDatabase('daw-audit-tx2-')
-    const root = await withRoot(database, base)
-    const paired = database.exchangePairing(database.createPairing([root.id], ['files.read']).code, 'Phone')
-
-    const spy = vi.spyOn(database, 'audit').mockImplementation(() => {
-      throw new Error('simulated audit failure')
-    })
-    try {
-      expect(() => database.updateDevice(paired.device.id, ['files.read', 'files.write'], [root.id])).toThrow()
-    } finally {
-      spy.mockRestore()
-    }
-
-    // 权限没被扩大：回滚后仍是原来那条 files.read。
-    const device = database.getActiveDevice(paired.device.id)
-    expect(device?.scopes).toEqual(['files.read'])
-  })
 })
 
 describe('devicesRevision：进程内单调计数（PERF-1 契约）', () => {
-  it('increments on every write that changes device existence, scopes, or roots', async () => {
-    const { database, base } = await openDatabase('daw-dev-rev-')
-    const root = await withRoot(database, base)
-    const start = database.devicesRevision
-
-    const paired = database.exchangePairing(database.createPairing([root.id], ['files.read']).code, 'Phone')
-    expect(database.devicesRevision).toBe(start + 1) // exchangePairing
-
-    database.updateDevice(paired.device.id, ['files.read', 'files.write'], [root.id])
-    expect(database.devicesRevision).toBe(start + 2) // updateDevice
-
-    database.revokeDevice(paired.device.id)
-    expect(database.devicesRevision).toBe(start + 3) // revokeDevice
-
-    // purge 没有可清理的行时也会 +1 —— 它是「可能改变设备集合」的写，
-    // 保守地递增比漏递增安全（多一次缓存失效，少一次陈旧授权）。
-    database.purgeRevokedDevices()
-    expect(database.devicesRevision).toBe(start + 4)
-  })
 
   it('does not increment for root changes (they are not device state)', async () => {
     const { database, base } = await openDatabase('daw-dev-rev-root-')
@@ -196,31 +132,7 @@ describe('保留策略的 SQL（perf-reader 的 retention.ts 调用）', () => {
     expect(database.readIdempotent(paired.device.id, 'old-key')).toBeUndefined()
   })
 
-  it('prunes audit by time and then caps the total to keepMax', async () => {
-    const { database, base } = await openDatabase('daw-prune-audit-')
-    const root = await withRoot(database, base)
-    for (let index = 0; index < 5; index += 1) {
-      database.audit('device', 'd1', `test.action.${index}`, undefined, undefined, {})
-    }
-    // 先按时间删：cutoff 放在最早那条之后 —— 但 audit 的时间戳同毫秒，无法区分。
-    // 所以这里只验「兜底 cap」这一半：keepMax=2 时总数必须降到 2。
-    const removed = database.pruneAudit(0, 2)
-    expect(removed).toBeGreaterThanOrEqual(3)
-    expect(database.listAudit(1000).length).toBeLessThanOrEqual(2)
-  })
 
-  it('never prunes below keepMax even when the time cutoff would remove everything', async () => {
-    const { database, base } = await openDatabase('daw-prune-audit2-')
-    rootRef(base)
-    for (let index = 0; index < 3; index += 1) {
-      database.audit('device', 'd1', `keep.action.${index}`, undefined, undefined, {})
-    }
-    // cutoff = 未来 → 所有行都「过期」。但 keepMax 是**下限保护**：
-    // 保留最近 keepMax 条，避免一次错误的 cutoff 把审计清空。
-    const removed = database.pruneAudit(Date.now() + 60_000, 2)
-    expect(removed).toBe(1)
-    expect(database.listAudit(1000)).toHaveLength(2)
-  })
 })
 
 /** 只为让上一条用例读起来完整（它不需要 root）。 */

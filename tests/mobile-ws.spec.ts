@@ -1033,7 +1033,7 @@ describe('mobile gateway WebSocket (/ws/mobile) — server push', () => {
 
 describe('mobile gateway WebSocket (/ws/mobile) — global catalog & files', () => {
   async function connectAuthenticated(database: WorkspaceDatabase, rootId: string, scopes: string[], url: string) {
-    const pairing = database.createPairing([rootId], scopes as never)
+    const pairing = database.createPairing([rootId])
     const credentials = database.exchangePairing(pairing.code, 'Mobile device')
     const socket = connect(url, {
       protocols: 'dsh-mobile-v1',
@@ -1354,7 +1354,7 @@ describe('mobile gateway WebSocket (/ws/mobile) — host snapshot', () => {
 
 describe('mobile gateway WebSocket (/ws/mobile) — agent team & subagents', () => {
   async function authed(database: WorkspaceDatabase, rootId: string, url: string, scopes: string[] = ['chat.read']) {
-    const pairing = database.createPairing([rootId], scopes as never)
+    const pairing = database.createPairing([rootId])
     const credentials = database.exchangePairing(pairing.code, 'Mobile device')
     const socket = connect(url, {
       protocols: 'dsh-mobile-v1',
@@ -1441,7 +1441,7 @@ describe('mobile gateway WebSocket (/ws/mobile) — schedule & speech remote fal
   // 定时任务帧自 v2.18.x 起按读/写分档校验 scope；既有用例都在「两档齐备」的正常路径上，
   // 单 scope 的拒绝矩阵见下方专门的用例。
   async function authed(database: WorkspaceDatabase, rootId: string, url: string, scopes: string[] = ['chat.read', 'chat.write']) {
-    const pairing = database.createPairing([rootId], scopes as never)
+    const pairing = database.createPairing([rootId])
     const credentials = database.exchangePairing(pairing.code, 'Mobile device')
     const socket = connect(url, {
       protocols: 'dsh-mobile-v1',
@@ -2201,7 +2201,7 @@ describe('mobile gateway WebSocket (/ws/mobile) — queue & goal activation (iss
 
 describe('mobile gateway WebSocket (/ws/mobile) — chunked file download & upload', () => {
   async function authedScopes(database: WorkspaceDatabase, rootId: string, url: string, scopes: string[]) {
-    const pairing = database.createPairing([rootId], scopes as never)
+    const pairing = database.createPairing([rootId])
     const credentials = database.exchangePairing(pairing.code, 'Mobile device')
     const socket = connect(url, {
       protocols: 'dsh-mobile-v1',
@@ -2448,9 +2448,8 @@ describe('mobile gateway WebSocket (/ws/mobile) — requestId echo', () => {
     database: WorkspaceDatabase,
     rootId: string,
     url: string,
-    scopes: string[] = ALL_SCOPES,
   ): Promise<{ socket: WebSocket; frames: ReceivedFrame[] }> {
-    const pairing = database.createPairing([rootId], scopes as never)
+    const pairing = database.createPairing([rootId])
     const credentials = database.exchangePairing(pairing.code, 'Mobile device')
     const socket = connect(url, {
       protocols: 'dsh-mobile-v1',
@@ -3110,7 +3109,7 @@ function kernelCatalogWithPlugin(): ReturnType<typeof createKernelEndpointCatalo
 
 describe('mobile gateway WebSocket (/ws/mobile) — kernel-call plane', () => {
   async function ticket(database: WorkspaceDatabase, rootId: string, scopes: string[] = ['chat.read']) {
-    const pairing = database.createPairing([rootId], scopes as never)
+    const pairing = database.createPairing([rootId])
     return database.exchangePairing(pairing.code, 'Mobile device')
   }
 

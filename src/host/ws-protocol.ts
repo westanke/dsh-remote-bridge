@@ -147,6 +147,11 @@ export type ClientFrameType =
   | 'subscribe'
   | 'unsubscribe'
   | 'message'
+  // 大消息分块上传（3.0.0，REST POST /chat/sessions/{id}/messages 退役）。
+  // 三帧把 ≤12 MB 的 content JSON 拆成 ≤512 KB base64 片，绕过单帧 1 MiB 上限。
+  | 'message-open'
+  | 'message-chunk'
+  | 'message-finish'
   | 'workspaces'
   | 'sessions'
   | 'history'
@@ -209,6 +214,9 @@ export type ClientFrameType =
   | 'plugin-inspect'
   | 'plugin-install'
   | 'plugin-settings'
+  // 插件设置命名空间的读帧（3.0.0 REST `GET /settings/namespaces` 退役）。
+  // 复用 PluginSettingsHandler 注入的 describeNamespaces()，形状与投影后的 REST 同形。
+  | 'settings-namespaces'
   | 'agent-presets'
   | 'question-answer'
   | 'question-cancel'
@@ -325,6 +333,7 @@ export type ClientFrameType =
  */
 export const CLIENT_FRAME_TYPES: readonly ClientFrameType[] = [
   'ping', 'subscribe', 'unsubscribe', 'message',
+  'message-open', 'message-chunk', 'message-finish',
   'workspaces', 'sessions', 'history', 'history-questions', 'attachment',
   'image-upload-open', 'image-upload-finish', 'image-upload-cancel',
   'image-download-open', 'image-download-read',
@@ -339,6 +348,7 @@ export const CLIENT_FRAME_TYPES: readonly ClientFrameType[] = [
   'goal-pause', 'goal-resume', 'goal-clear', 'session-queues',
   'queue-update', 'goals-get', 'plugin-catalog', 'plugin-inspect',
   'plugin-install', 'plugin-settings', 'agent-presets', 'question-answer',
+  'settings-namespaces',
   'question-cancel', 'questions', 'approval-response', 'session-create',
   'session-cancel', 'session-archive', 'session-rename', 'session-pin',
   'session-unpin', 'session-wait', 'session-agent-preset', 'fork',
@@ -385,6 +395,10 @@ export type ServerFrameKind =
   | 'host'
   | 'subscribed'
   | 'sent'
+  // 分块上传应答（与请求同名）：open 回 uploadId、chunk 回 ack、finish 回 {message}。
+  | 'message-open'
+  | 'message-chunk'
+  | 'message-finish'
   | 'workspaces'
   | 'sessions'
   | 'history'
@@ -491,6 +505,8 @@ export type ServerFrameKind =
   | 'plugin-inspection'
   | 'plugin-install-result'
   | 'plugin-update-result'
+  // settings-namespaces 读帧的应答，与请求同名（客户端按 kind 找回调）。
+  | 'settings-namespaces'
   | 'session-cancelled'
   | 'session-created'
   | 'fork'
@@ -598,7 +614,7 @@ export interface HelloData {
    */
   frames?: string[]
   authenticated: boolean
-  device?: { id: string; name: string; scopes: string[]; rootIds: string[] }
+  device?: { id: string; name: string }
   port?: number
   clients?: number
   /**
