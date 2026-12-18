@@ -751,11 +751,20 @@ describe('/ws/mobile — file-list 路径语义（rootId + 相对路径为主，
 
   it('lists under the first authorized root for a relative path without rootId', async () => {
     const harness = await startHarness()
-    await seedSubdirectory(harness)
+    // 不带 rootId 的相对路径落「首个授权根」（roots[0]），而 roots 按
+    // `ORDER BY builtin DESC, created_at, id` 排序：两个根同一毫秒创建时由随机 UUID
+    // 决定先后，不能假设「先 add 的 harness.root 就是 roots[0]」（Windows runner 上
+    // other 会排到前面）。所以这里按真实的 roots[0] 建目录并断言，测的才是
+    // 「无 rootId 落首个授权根」这条语义，而不是被排序抖动的顺序绑住。
+    const firstRoot = harness.database.listRoots()[0]
+    expect(firstRoot).toBeDefined()
+    const docs = path.join(firstRoot!.realPath, 'docs')
+    await mkdir(docs, { recursive: true })
+    await writeFile(path.join(docs, 'note.txt'), 'hello')
     const { socket, frames } = await connectAs(harness.database, harness.url)
     // 老客户端可能不带 rootId 直接给子目录名：落首个授权根，而不是当宿主绝对路径。
     const data = await request(socket, frames, { type: 'file-list', path: 'docs' }, 'file-list')
-    expect(data.rootId).toBe(harness.root.id)
+    expect(data.rootId).toBe(firstRoot!.id)
     expect(data.path).toBe('docs')
     expect((data.entries as Array<{ name: string }>).map(entry => entry.name)).toEqual(['note.txt'])
     socket.close()

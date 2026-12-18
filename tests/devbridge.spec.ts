@@ -122,7 +122,12 @@ describe('DevBridgeSettings', () => {
     // issue #IL47HY：load() 走 parseDevBridgeSettings，旧字段 tunnelName 被归一成 ''。
     expect(store.load()).toEqual({ ...saved, tunnelName: '' })
     const { statSync } = await import('node:fs')
-    expect(statSync(store.filePath).mode & 0o777).toBe(0o600)
+    // 0600 是 POSIX 权限位语义；Windows 的 Node 不保留 Unix mode 位（stat 恒报 0666），
+    // 该数值断言只在 POSIX runner 上有意义。文件确实以最小权限落盘由 POSIX CI 覆盖，
+    // Windows 上下面仍断言内容可写回、损坏可回退，不因平台差异漏掉实质行为。
+    if (process.platform !== 'win32') {
+      expect(statSync(store.filePath).mode & 0o777).toBe(0o600)
+    }
     const { writeFileSync } = await import('node:fs')
     writeFileSync(store.filePath, '{broken', 'utf8')
     expect(store.load()).toEqual(DEFAULT_DEVBRIDGE_SETTINGS)
@@ -188,7 +193,10 @@ describe('DevBridgeTunnelManager', () => {
     expect(state.apiKeyMasked).toBe('devb****1234')
     const store = new DevBridgeSettingsStore(dir)
     const { statSync } = await import('node:fs')
-    expect(statSync(store.filePath).mode & 0o777).toBe(0o600)
+    // 同上：0600 数值断言只适用于 POSIX；Windows 上由下一行的内容断言兜底。
+    if (process.platform !== 'win32') {
+      expect(statSync(store.filePath).mode & 0o777).toBe(0o600)
+    }
     expect(await readFile(store.filePath, 'utf8')).toContain('devbridge_supersecret1234')
   })
 })
