@@ -259,13 +259,13 @@ describe('会合地址裁剪', () => {
       .toEqual([])
   })
 
-  it('Cloudflare 已开时优先用它', () => {
+  it('两条隧道都开启时全量上报，Cloudflare 在 DevBridge 之前（issue IL46ST）', () => {
     expect(rendezvousAddresses({
       remote: { remoteEnabled: false, port: 3090, host: '127.0.0.1' },
       cloudflare: { enabled: true, url: 'https://cf.example' },
       devbridge: { enabled: true, url: 'https://db.example' },
       scope: 'all',
-    })).toEqual(['https://cf.example'])
+    })).toEqual(['https://cf.example', 'https://db.example'])
   })
 })
 

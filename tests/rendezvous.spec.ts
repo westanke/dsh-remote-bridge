@@ -135,16 +135,16 @@ describe('会合点载荷', () => {
       'http://192.168.1.5:3090',
       'http://[fd00::1]:3090',
       'http://100.64.1.2:3090',
-      'http://[2409:8a74::2]:3090',
       'http://1.2.3.4:3090',
+      'http://[2409:8a74::2]:3090',
       'https://a.trycloudflare.com',
     ])
     expect(withBoth.endpoints?.map((endpoint) => endpoint.kind)).toEqual([
       'lan',
       'ipv6-internal',
       'virtual-net',
-      'ipv6-external',
       'other',
+      'ipv6-external',
       'iroh',
       'cloudflare',
     ])
@@ -155,6 +155,29 @@ describe('会合点载荷', () => {
     })
     const parsed = parsePayload(JSON.stringify(withBoth))
     expect(parsed.endpoints).toEqual(withBoth.endpoints)
+  })
+
+  it('DevBridge 单独成档排最后，iroh 插在它之前', () => {
+    const withDb = buildPayload({
+      deviceId: 'dev-1',
+      deviceName: '书房电脑',
+      addresses: [
+        'https://y2taqzi4-4156.devbridge-s2.hwtunnel.com',
+        'http://1.2.3.4:3090',
+        'https://a.trycloudflare.com',
+      ],
+      bridge: '4.2.0',
+      updatedAt: '2026-12-18T00:10:00.000Z',
+      iroh: { ticket: 'endpointabc', relayMode: 'ap' },
+    })
+    expect(withDb.endpoints?.map((endpoint) => endpoint.kind)).toEqual([
+      'other',
+      'iroh',
+      'cloudflare',
+      'devbridge',
+    ])
+    // 两条隧道都开：Cloudflare 在 DevBridge 之前，iroh 仍插在第一条隧道前。
+    expect(parsePayload(JSON.stringify(withDb)).endpoints).toEqual(withDb.endpoints)
   })
 
   it('老载荷（没有 endpoints）仍能解析，坏 endpoints 被拒', () => {

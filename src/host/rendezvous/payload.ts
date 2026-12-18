@@ -41,7 +41,9 @@ export interface RendezvousIroh {
 
 /**
  * 会合上报的地址分档（2026-12-14 用户口径）：
- * 区域网 → IPv6 内网（ULA）→ 虚拟网（100.64/10）→ IPv6 外网 → 其他 → Cloudflare 隧道。
+ * 区域网 → IPv6 内网（ULA）→ 虚拟网（100.64/10）→ 公网 IPv4 → 公网 IPv6
+ * → Cloudflare 隧道 → DevBridge 隧道（2026-12-18 issue IL46ST：公网 IPv4 改到
+ * 公网 IPv6 之前，并给 DevBridge 单独成档排最后）。
  */
 export type RendezvousAddressKind =
   | 'lan'
@@ -50,13 +52,15 @@ export type RendezvousAddressKind =
   | 'ipv6-external'
   | 'other'
   | 'cloudflare'
+  | 'devbridge'
 
 /**
  * 「传到会合服务的完整连接顺序」：地址 + iroh + Cloudflare。
  *
  * `addresses` 与 `iroh` 两个字段保留兼容老客户端，但字段之间没有先后语义；
  * `endpoints` 把两条隧道与所有直连地址放进**同一个有序数组**，顺序即：
- * 区域网 → IPv6 内网 → 虚拟网 → IPv6 外网 → 其他 → iroh 隧道 → Cloudflare 隧道。
+ * 区域网 → IPv6 内网 → 虚拟网 → 公网 IPv4 → 公网 IPv6 → iroh 隧道 → Cloudflare 隧道
+ * → DevBridge 隧道。
  * 新客户端按此顺序尝试；老客户端忽略本字段，行为不变。
  */
 export type RendezvousEndpoint =
@@ -69,7 +73,7 @@ export interface RendezvousPayload {
   deviceName: string
   /**
    * 形如 `https://xxx.trycloudflare.com`，已去掉尾部斜杠；按优先级排列：
-   * 区域网 → IPv6 内网 → 虚拟网 → IPv6 外网 → 其他 → Cloudflare 隧道（最后）。
+   * 区域网 → IPv6 内网 → 虚拟网 → 公网 IPv4 → 公网 IPv6 → Cloudflare → DevBridge（最后）。
    */
   addresses: string[]
   bridge: string
@@ -88,12 +92,17 @@ const ADDRESS_RANK: Record<RendezvousAddressKind, number> = {
   lan: 0,
   'ipv6-internal': 1,
   'virtual-net': 2,
-  'ipv6-external': 3,
-  other: 4,
+  other: 3,
+  'ipv6-external': 4,
   cloudflare: 5,
+  devbridge: 6,
 }
 
-/** 按 URL 的主机名分档；隧道是域名（trycloudflare.com），其余探测地址都是 IP。 */
+/**
+ * 按 URL 的主机名分档；隧道是域名，其余探测地址都是 IP。
+ * DevBridge 的 `*.devbridge-s2.hwtunnel.com` 单独成档排最后；其余非 IP 域名
+ * （trycloudflare.com 及自定义域名）仍归 cloudflare，保持兼容。
+ */
 export function classifyRendezvousAddress(url: string): RendezvousAddressKind {
   let host = ''
   try {
@@ -103,7 +112,10 @@ export function classifyRendezvousAddress(url: string): RendezvousAddressKind {
   }
   if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1)
   const family = isIP(host)
-  if (family === 0) return 'cloudflare'
+  if (family === 0) {
+    if (host.includes('devbridge') || host.endsWith('.hwtunnel.com')) return 'devbridge'
+    return 'cloudflare'
+  }
   const kind = classifyHost(host)
   if (kind === 'LAN') return family === 6 ? 'ipv6-internal' : 'lan'
   if (kind === 'VIRTUAL_NET') return 'virtual-net'
@@ -112,7 +124,7 @@ export function classifyRendezvousAddress(url: string): RendezvousAddressKind {
 }
 
 /**
- * 按「区域网 → IPv6内网 → 虚拟网 → IPv6外网 → 其他 → Cloudflare」稳定排序。
+ * 按「区域网 → IPv6内网 → 虚拟网 → 公网IPv4 → 公网IPv6 → Cloudflare → DevBridge」稳定排序。
  * 同档保持原顺序（网卡枚举顺序），不丢地址、不去重以外的东西。
  */
 export function orderRendezvousAddresses(addresses: string[]): string[] {
@@ -127,7 +139,8 @@ function buildEndpoints(addresses: string[], iroh?: RendezvousIroh): RendezvousE
   let irohInserted = false
   for (const url of addresses) {
     const kind = classifyRendezvousAddress(url)
-    if (iroh !== undefined && kind === 'cloudflare' && !irohInserted) {
+    // iroh 插在第一条隧道（Cloudflare 或 DevBridge）之前：公网 IPv6 之后、全部隧道之前。
+    if (iroh !== undefined && (kind === 'cloudflare' || kind === 'devbridge') && !irohInserted) {
       endpoints.push({ kind: 'iroh', ...iroh })
       irohInserted = true
     }

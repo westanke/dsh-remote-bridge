@@ -231,12 +231,15 @@ Cloudflare 未勾选时，即使进程里还残留上一拍的 `url` 也不上�
 所以启用 iroh 不需要额外的取票接口（`AGENTS.md` §1.1：REST 只减不增）。
 ticket 是异步就绪的：`serve` 起来后桥会补发一次，面板/客户端晚几秒才看到属正常。
 
-**双隧道与地址顺序**（2026-12-14）：`addresses` 按固定顺序输出——
-局域网 → IPv6 内网 → 虚拟网 → IPv6 外网 → 其他 IPv4 → iroh 隧道 → Cloudflare 隧道；
-同一档内保持稳定顺序。载荷与 `state.json` 同时带结构化的 `endpoints` 数组：
-`{ kind: "lan"|"ipv6-internal"|"virtual-net"|"ipv6-external"|"other"|"cloudflare", url }` 与
+**三条隧道与地址顺序**（2026-12-18 issue IL46ST 更新）：`addresses` 上报**所有已启用通道**的地址
+（Cloudflare 与 DevBridge 只要勾选开启就都报，不再二选一），按固定顺序输出——
+局域网 IPv4 → 局域网 IPv6 → 虚拟网 → 公网 IPv4 → 公网 IPv6 → Cloudflare 隧道 → DevBridge 隧道；
+`endpoints` 里 iroh 插在第一条隧道之前（公网 IPv6 之后）。同一档内保持稳定顺序。
+载荷与 `state.json` 同时带结构化的 `endpoints` 数组：
+`{ kind: "lan"|"ipv6-internal"|"virtual-net"|"ipv6-external"|"other"|"cloudflare"|"devbridge", url }` 与
 `{ kind: "iroh", ticket, relayMode, relayUrl? }`，顺序与 `addresses` 一致，
-让客户端不必靠域名/地址猜类型。老客户端仍读 `addresses`（已排序，兼容）。
+让客户端不必靠域名/地址猜类型。DevBridge 的 `*.devbridge-s2.hwtunnel.com` 归 `devbridge` 档，
+排最后。老客户端仍读 `addresses`（已排序，兼容），忽略不认识的 kind。
 
 公开文件的形状：`{ v: 1, seq: <单调递增>, blob: { v, alg: "A256GCM", iv, ct }, sig }`；`sig` 是桥 Ed25519 身份对 `dsh-rdv-sig-v1|<seq>|<iv>|<ct>` 的签名，客户端首配时把配置码里的 `pub` 固定下来，之后每次地址更新都验签——密钥只保密，签名才保证「换地址的确实是那台桥」。文件按桥固定为 `devices/<deviceId 哈希前 12 位>.json`，同一 Gitee 账号下的多台桥各写各的，互不覆盖。
 `seq` 的 AAD 绑定在信封里，App 只接受更大的 `seq`（防回滚/重放）。
