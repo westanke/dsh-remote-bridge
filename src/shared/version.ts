@@ -1,1 +1,1 @@
-export const PLUGIN_VERSION = '4.1.1'
+export const PLUGIN_VERSION = '4.2.0'

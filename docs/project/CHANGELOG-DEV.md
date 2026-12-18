@@ -1,6 +1,14 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 4.2.0 · 会话级「智能体团队动作」开关帧（2026-12-18 发布）
+
+- 新增 `/ws/mobile` 写帧 `team-mode-set {sessionId, enabled, requestId?}`：经 owner peer 调内核 `agentTeams/setEnabled`（会话级），先验会话可见性，无 Remote / 内核失败回结构化错误帧；回帧 `enabled` 以服务端为准。
+- `agent-team` 读帧投影在顶层与 `agentTeam` 内双带 `enabled`（会话开关状态，非布尔按 false），客户端据此显示开关当前值。
+- 新增能力位 `team-mode-v1`，随内核 `agentTeams` Remote 探测下发、不缓存；老桥无该位/无该帧时客户端不显示开关（能力位与 hello.frames 双检）。
+- wire schema 五处同步（asyncapi.yaml / API.md / Kotlin SDK / capabilities 测试 / INTERFACES.md）；`SECURITY.md` 补「不可跨会话切团队动作」可证伪断言。
+- 新增 `tests/ws-team-mode.spec.ts`（18 例，含越权不触达内核）。验证：`pnpm check` 全绿（1701 用例 + 3 skipped + docs:check + build）。配套客户端 `dsh-Chat` 3.0.3。
+
 ## 4.1.1 · DevBridge 启用失败与凭据回显修复（2026-12-18 发布）
 
 - 修复勾选 DevBridge 后自动取消：默认隧道名由数据目录拼出，含点号且以连字符结尾，被 CLI 拒绝；新增 `sanitizeTunnelName()` 洗成「中文/字母/数字/连字符、首尾无连字符、≤64」的合法名。
