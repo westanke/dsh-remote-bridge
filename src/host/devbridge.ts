@@ -22,8 +22,10 @@
  * 公开状态只回「是否已配置」与脱敏串；完整 Key 不进状态帧、日志、审计或会合载荷。
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { hostname } from 'node:os'
 import path from 'node:path'
 
 import { downloadHttps, sanitizeDownloadError } from './cloudflared.ts'
@@ -44,7 +46,7 @@ export const DEVBRIDGE_MIRRORS = [
 export interface DevBridgeSettings {
   /** 面板总开关。关 = 不起 host，地址也不下发。 */
   enabled: boolean
-  /** 云端隧道名；同名隧道复用，避免每次启动都在账号里堆一条。 */
+  /** 云端隧道名（兼容旧客户端字段）。issue #IL47HY 起服务端恒忽略，实际名见 defaultDevBridgeTunnelName。 */
   tunnelName: string
   /** 隧道有效期（1–720 小时）。 */
   expirationHours: number
@@ -52,11 +54,11 @@ export interface DevBridgeSettings {
   apiKey: string
 }
 
-/** 新入口默认关闭；隧道名由调用方给（通常带数据目录 hash 防多桥撞名）。 */
+/** 新入口默认关闭；隧道名恒为空（issue #IL47HY：实际名由 defaultDevBridgeTunnelName 自动派生）。 */
 export const DEFAULT_DEVBRIDGE_SETTINGS: DevBridgeSettings = {
   enabled: false,
   tunnelName: '',
-  expirationHours: 24,
+  expirationHours: 720,
   apiKey: '',
 }
 
@@ -88,7 +90,7 @@ export type DevBridgeErrorKey =
 
 /**
  * DevBridge 隧道名只收中文/字母/数字/连字符（连字符不在首尾），长度 1–64（CLI 实测口径）。
- * 默认名由 dataDir 拼出，里面的点号会让 `create` 直接失败 —— 必须先洗成合法串。
+ * issue #IL47HY 起自动名改走 defaultDevBridgeTunnelName；本函数只留作旧字段兼容与测试口径。
  */
 export function sanitizeTunnelName(raw: string): string {
   return raw
@@ -98,11 +100,32 @@ export function sanitizeTunnelName(raw: string): string {
     .replace(/-+$/, '')
 }
 
+/**
+ * 自动隧道名：由本机 hostname 洗成纯 ASCII（issue #IL47HY）。
+ *
+ * 中文/纯符号主机名洗完为空时退回 hostname 的 SHA-256 前 12 位——稳定且不同机器不撞名，
+ * 避免所有中文 Windows 机器挤到同一个名字上。前缀 `dsh-bridge-` 11 字符 + 52 字符主机名
+ * = 63 ≤ CLI 的 64 上限，故不再二次截断。`host` 入参仅便于测试注入，不影响生产调用。
+ */
+export function defaultDevBridgeTunnelName(host: string = hostname()): string {
+  const washed = host
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/^-+/, '')
+    .slice(0, 52)
+    .replace(/-+$/, '')
+  const suffix = washed === ''
+    ? createHash('sha256').update(host).digest('hex').slice(0, 12)
+    : washed
+  return `dsh-bridge-${suffix}`
+}
+
 /** 严进严出：非法值报错而不是静默退回，否则「我填的 720 怎么变成 1 小时」查不出来。 */
 export function parseDevBridgeSettings(raw: unknown): DevBridgeSettings {
   const body = (raw !== null && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const enabled = body.enabled === undefined ? DEFAULT_DEVBRIDGE_SETTINGS.enabled : body.enabled === true
-  const tunnelName = typeof body.tunnelName === 'string' ? sanitizeTunnelName(body.tunnelName) : ''
+  // issue #IL47HY：老客户端仍会上报 tunnelName，静默忽略——隧道名恒为服务端自动派生。
+  const tunnelName = ''
   const rawHours = body.expirationHours === undefined ? DEFAULT_DEVBRIDGE_SETTINGS.expirationHours : body.expirationHours
   const expirationHours = typeof rawHours === 'number' && Number.isInteger(rawHours) && rawHours >= 1 && rawHours <= 720
     ? rawHours
@@ -334,7 +357,7 @@ export class DevBridgeTunnelManager {
       running: this.tunnelActive,
       url: this.url,
       tunnelId: this.tunnelId,
-      tunnelName: this.settingsCache.tunnelName,
+      tunnelName: defaultDevBridgeTunnelName(),
       expirationHours: this.settingsCache.expirationHours,
       apiKeyConfigured: this.settingsCache.apiKey !== '',
       apiKeyMasked: maskApiKey(this.settingsCache.apiKey),
@@ -362,8 +385,8 @@ export class DevBridgeTunnelManager {
 
   updateSettings(patch: unknown): DevBridgeSettings {
     const next = parseDevBridgeSettings({ ...this.settingsCache, ...(patch as Record<string, unknown>) })
-    const changed = next.tunnelName !== this.settingsCache.tunnelName
-      || next.expirationHours !== this.settingsCache.expirationHours
+    // issue #IL47HY：隧道名不可变（自动派生），不再参与 changed 判据。
+    const changed = next.expirationHours !== this.settingsCache.expirationHours
     this.settingsCache = this.store.save(next)
     this.errorText = undefined
     this.errorKey = undefined
@@ -423,9 +446,8 @@ export class DevBridgeTunnelManager {
         }
       }
 
-      const name = this.settingsCache.tunnelName.trim()
-        || sanitizeTunnelName(`dsh-bridge-${path.basename(this.dataDir)}`)
-        || 'dsh-bridge'
+      // issue #IL47HY：隧道名恒由本机 hostname 派生，不再读缓存里的旧字段。
+      const name = defaultDevBridgeTunnelName()
       const listText = await runCli(binary, ['list'])
       let id = parseTunnelList(listText).find((row) => row.name === name)?.id ?? null
       if (id === null) {

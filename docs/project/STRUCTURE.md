@@ -365,7 +365,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/routes/iroh.ts` | file | iroh 隧道域：manageIroh 路由块（status/settings/start/stop） |
 | `src/host/routes/devbridge.ts` | file | DevBridge 隧道域：manageDevbridge 路由块（status/settings/start/stop），start 搭车出配置码 |
 | `src/client/cards/iroh.tsx` | file | iroh 隧道分区（开关 / relay 选择 / 启动停止 / ticket），挂在「公网服务」卡内 |
-| `src/client/cards/devbridge.tsx` | file | DevBridge 隧道分区（开关 / 隧道名 / 有效期 / 启动停止），挂在「公网服务」卡内；不收 API Key |
+| `src/client/cards/devbridge.tsx` | file | DevBridge 隧道分区（开关 / 有效期 / 启动停止；隧道名一律用纯 ASCII 自动名），挂在「公网服务」卡内；不收 API Key |
 | `src/host/routes/devices.ts` | file | 设备域路由块：devices/self 与 /manage 设备、配对、访问面管理 |
 | `src/host/routes/files.ts` | file | 文件域：roots/trash/uploads/image 路由块 + requireRoot/authorizedRoots/dispatchEntries/dispatchContent |
 | `src/host/routes/plugins.ts` | file | 插件域路由块：settings/plugins 清单与启停 |

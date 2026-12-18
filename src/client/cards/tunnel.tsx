@@ -55,6 +55,12 @@ export function TunnelCard(props: { open: boolean; onToggle(): void }): JSX.Elem
       </div>
       {tunnel?.errorKey !== undefined && <div className="daw-warning" role="alert">{t(tunnel.errorKey, tunnel.errorParams ?? {})}</div>}
       {tunnel?.errorKey === undefined && tunnel?.error !== undefined && <div className="daw-warning" role="alert">{tunnel.error}</div>}
+      {/* 限流（拿到 Retry-After）后展示下次可重试的本地时间，到点桥会自动重试一次（issue IL479C）。 */}
+      {tunnel?.nextRetryAt !== undefined && (
+        <div className="daw-list-meta" style={{ marginTop: 6 }}>
+          {t('tunnelNextRetry', { time: new Date(tunnel.nextRetryAt).toLocaleTimeString() })}
+        </div>
+      )}
       {tunnel?.url !== undefined && tunnel.url !== null && (
         <div className="daw-url-row">
           <div className="daw-tunnel-url">{tunnel.url}</div>

@@ -153,6 +153,8 @@ export interface CloudflareTunnelState {
   error?: string
   errorKey?: TunnelErrorKey
   errorParams?: Record<string, string | number>
+  /** 限流（拿到 Retry-After）后下次可重试的 epoch 毫秒；面板显示倒计时。 */
+  nextRetryAt?: number
   /**
    * 一键「开隧道并出令牌」时，create 请求（body 带 configText:true）在隧道起来前
    * 的同一次调用里顺带生成的令牌配置文本。隧道运行后 /manage/config/text 会被

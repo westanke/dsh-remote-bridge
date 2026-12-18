@@ -8,6 +8,7 @@ import {
   DevBridgeTunnelManager,
   devbridgeArchiveUrl,
   devbridgeBinaryName,
+  defaultDevBridgeTunnelName,
   extractTunnelId,
   extractTunnelUrl,
   formatMirrorErrors,
@@ -99,18 +100,27 @@ m34pidkc   dsh-devbridge-ws-probe               24 hours           1         `
 })
 
 describe('DevBridgeSettings', () => {
-  it('默认关闭，expirationHours 只收 1–720 的整数', () => {
+  it('默认关闭且有效期 720 小时，expirationHours 只收 1–720 的整数（issue #IL47HY）', () => {
     expect(parseDevBridgeSettings({})).toEqual(DEFAULT_DEVBRIDGE_SETTINGS)
+    expect(parseDevBridgeSettings({}).expirationHours).toBe(720)
+    expect(parseDevBridgeSettings({ expirationHours: 24 }).expirationHours).toBe(24)
     expect(parseDevBridgeSettings({ expirationHours: 720 }).expirationHours).toBe(720)
     expect(() => parseDevBridgeSettings({ expirationHours: 0 })).toThrow(/1 and 720/)
     expect(() => parseDevBridgeSettings({ expirationHours: 721 })).toThrow(/1 and 720/)
+  })
+
+  it('忽略老客户端上报的 tunnelName，返回设置里恒为空（issue #IL47HY）', () => {
+    const parsed = parseDevBridgeSettings({ tunnelName: '随便写' })
+    expect(parsed.tunnelName).toBe('')
+    expect(parseDevBridgeSettings({ enabled: true, tunnelName: 'dsh-old' }).tunnelName).toBe('')
   })
 
   it('落盘文件是 0600，损坏时回退默认而不是让面板打不开', async () => {
     const dir = await tempDir()
     const store = new DevBridgeSettingsStore(dir)
     const saved = store.save({ enabled: true, tunnelName: 'dsh-test', expirationHours: 24, apiKey: '' })
-    expect(store.load()).toEqual(saved)
+    // issue #IL47HY：load() 走 parseDevBridgeSettings，旧字段 tunnelName 被归一成 ''。
+    expect(store.load()).toEqual({ ...saved, tunnelName: '' })
     const { statSync } = await import('node:fs')
     expect(statSync(store.filePath).mode & 0o777).toBe(0o600)
     const { writeFileSync } = await import('node:fs')
@@ -153,9 +163,9 @@ describe('DevBridgeTunnelManager', () => {
     expect(mgr.tunnelActive).toBe(true)
     expect(mgr.publicState.apiKeyConfigured).toBe(true)
     expect(mgr.publicState.apiKeyMasked).toBe('devb****6789')
-    // update -e 24 是「域名 24 小时过期后续期」的落点。
+    // issue #IL47HY：默认有效期改成 720，update -e 720 是每次复用后续满有效期的落点。
     const { readFileSync } = await import('node:fs')
-    expect(readFileSync(path.join(dir, '.renewed'), 'utf8')).toMatch(/update faketunnel123 -e 24/)
+    expect(readFileSync(path.join(dir, '.renewed'), 'utf8')).toMatch(/update faketunnel123 -e 720/)
     mgr.stop()
   })
 
@@ -241,6 +251,16 @@ describe('manageDevbridge 路由', () => {
     expect(JSON.parse(response.body).state.apiKeyMasked).toBeTruthy()
   })
 
+  it('settings 收到旧 tunnelName 字段：设置里为空、publicState 为自动名（issue #IL47HY）', async () => {
+    const dir = await tempDir()
+    const mgr = new DevBridgeTunnelManager(dir, await fakeCli(dir))
+    const { ctx, response } = ctxFor('/manage/devbridge/settings', 'POST', { tunnelName: '随便写' }, mgr)
+    expect(await manageDevbridge(ctx)).toBe(true)
+    const body = JSON.parse(response.body)
+    expect(body.settings.tunnelName).toBe('')
+    expect(body.state.tunnelName).toBe(defaultDevBridgeTunnelName())
+  })
+
   it('四条 DevBridge 管理路径豁免判据 0，config/text 不豁免', () => {
     expect(TUNNEL_MODE_EXEMPT_PATHS.has('/manage/devbridge/status')).toBe(true)
     expect(TUNNEL_MODE_EXEMPT_PATHS.has('/manage/devbridge/stop')).toBe(true)
@@ -303,4 +323,36 @@ describe('隧道名与凭据回显', () => {
     expect(sanitizeTunnelName('a'.repeat(70)).length).toBe(64)
   })
 
+})
+
+describe('defaultDevBridgeTunnelName（issue #IL47HY）', () => {
+  it('常规 hostname 洗成小写、只留 [a-z0-9-]，首尾连字符去掉', () => {
+    expect(defaultDevBridgeTunnelName('Def-4C8G11700')).toBe('dsh-bridge-def-4c8g11700')
+    expect(defaultDevBridgeTunnelName('中文-PC')).toBe('dsh-bridge-pc')
+    expect(defaultDevBridgeTunnelName('PC_01')).toBe('dsh-bridge-pc01')
+    expect(defaultDevBridgeTunnelName('---ABC---')).toBe('dsh-bridge-abc')
+  })
+
+  it('中文/纯符号/纯空格主机名走 SHA-256 前 12 位兜底，稳定且不撞名', () => {
+    const hosts = ['我的电脑', '___', '...', '   ']
+    const names = hosts.map(host => defaultDevBridgeTunnelName(host))
+    for (const name of names) expect(name).toMatch(/^dsh-bridge-[0-9a-f]{12}$/)
+    expect(new Set(names).size).toBe(hosts.length)
+    expect(defaultDevBridgeTunnelName('我的电脑')).toBe(defaultDevBridgeTunnelName('我的电脑'))
+  })
+
+  it('80 字符 hostname 截成 63 字符（前缀 11 + 52），不再二次截断', () => {
+    const name = defaultDevBridgeTunnelName('a'.repeat(80))
+    expect(name).toBe(`dsh-bridge-${'a'.repeat(52)}`)
+    expect(name.length).toBe(63)
+  })
+
+  it('任何 hostname 都产出纯 ASCII 隧道名', () => {
+    const hosts = ['Def-4C8G11700', '我的电脑', '中文-PC', 'PC_01', '___', '...', 'a'.repeat(80), 'A B C']
+    for (const host of hosts) {
+      const name = defaultDevBridgeTunnelName(host)
+      expect(name).toMatch(/^[\x20-\x7E]+$/)
+      expect(name).toMatch(/^dsh-bridge-[a-z0-9-]+$/)
+    }
+  })
 })

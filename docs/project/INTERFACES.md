@@ -882,6 +882,7 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export class DevBridgeTunnelManager` | `src/host/devbridge.ts` | class |
 | `export class DevBridgeSettingsStore` | `src/host/devbridge.ts` | class |
 | `export function parseDevBridgeSettings` | `src/host/devbridge.ts` | function |
+| `export function defaultDevBridgeTunnelName` | `src/host/devbridge.ts` | function（纯 ASCII 自动隧道名，issue IL47HY） |
 | `export function devbridgeBinaryName` | `src/host/devbridge.ts` | function |
 | `export function devbridgeArchiveUrl` | `src/host/devbridge.ts` | function |
 | `export async function ensureDevBridge` | `src/host/devbridge.ts` | function |
@@ -908,6 +909,7 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export function archSuffix` | `src/host/cloudflared.ts` | function |
 | `export async function ensureCloudflared` | `src/host/cloudflared.ts` | function |
 | `export function cloudflaredBinaryName` | `src/host/cloudflared.ts` | function |
+| `export function parseRetryAfterSec` | `src/host/cloudflared.ts` | function（解析 cloudflared 输出的 Retry-After 秒数，issue IL479C） |
 | `export async function writeFromTgz` | `src/host/cloudflared.ts` | function |
 | `export function probeHostServices` | `src/host/host-service-probe.ts` | function |
 | `export async function readPluginInventory` | `src/host/plugin-inventory.ts` | function |

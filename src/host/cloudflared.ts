@@ -41,6 +41,7 @@ import path from 'node:path'
  * ## 进程生命周期
  *
  * - [startQuick] 最多 spawn 3 次（失败递增退避、单次 15s 超时，issue IL2W5T）；[stop] 结束进程并中断重试。
+ *   命中带 `Retry-After` 的 429/1015 时按服务端给的时刻预约**一次**自动重试（issue #IL479C）。
  * - 进程非预期退出会通过 [onStatus] 回调把状态推进到 `stopped` 并留错误摘要。
  *
  * ## 地址归一
@@ -78,6 +79,13 @@ export interface TunnelPublicState {
   errorKey?: TunnelErrorKey
   /** `errorKey` 的插值参数。 */
   errorParams?: Record<string, string | number>
+  /**
+   * issue #IL479C：命中带 `Retry-After` 的限流后，下一次自动重试的预定时刻（epoch 毫秒）。
+   *
+   * 仅在该次限流事件窗口内出现；`stop()` / 新一轮启动 / 重试成功都会清掉。
+   * 老客户端忽略未知字段，协议向后兼容（client 侧字段由 lead 同步）。
+   */
+  nextRetryAt?: number
 }
 
 /** 「创建云隧道」进行中任务的阶段状态，供前端轮询显示进度。`percent=null` 表示该阶段无确定百分比（流动条）。 */
@@ -517,6 +525,35 @@ export function extractQuickTunnelUrl(text: string): string | null {
 }
 
 /**
+ * issue #IL479C：从 cloudflared 的 stdout/stderr 解析 `Retry-After` 秒数。
+ *
+ * 两种都认（大小写不敏感）：
+ * - `Retry-After: 1234`（HTTP 风格冒号）；
+ * - `retry_after=1234` / `retry_after: 1234` / `retry_after 1234`（结构化日志风格）。
+ *
+ * 解析不到返回 undefined —— 调用方据此维持旧的「3 次 5s/10s 退避」行为，
+ * 而不是自己编一个等待时长。
+ */
+const RETRY_AFTER_PATTERNS = [
+  /Retry-After:\s*(\d+)/i,
+  /retry_after[=: ]\s*(\d+)/i,
+] as const
+
+export function parseRetryAfterSec(text: string): number | undefined {
+  for (const pattern of RETRY_AFTER_PATTERNS) {
+    const match = pattern.exec(text)
+    if (match?.[1] === undefined) continue
+    const sec = Number(match[1])
+    if (Number.isFinite(sec) && sec >= 0) return sec
+  }
+  return undefined
+}
+
+/** issue #IL479C：限流文案复用一处，首轮预约与自动重试刷新都走 `setError`。 */
+const RATE_LIMIT_MESSAGE =
+  'Cloudflare is rate-limiting quick tunnels (429/1015). Wait a few minutes and retry.'
+
+/**
  * 确保 cloudflared 可执行文件就位：先看 `dataDir/cloudflared` 是否已存在，否则下载。
  * 返回可执行文件绝对路径。
  *
@@ -820,13 +857,25 @@ export interface StartQuickOptions {
   spawnFn?: typeof spawn
   /** 仅测试注入：替换退避 sleep；默认 setTimeout。 */
   sleepFn?: (ms: number, signal?: AbortSignal) => Promise<void>
+  /** issue #IL479C 测试注入：替换当前时间读数；默认 Date.now。 */
+  nowFn?: () => number
+  /** issue #IL479C 测试注入：替换自动重试定时器；默认 setTimeout（自动 unref）。 */
+  scheduleFn?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>
+}
+
+/** 单次 spawn 失败的结算；`retryAfterSec` 是 issue #IL479C 新增的限流时间提示。 */
+type QuickFailure = {
+  code: string
+  signal: string
+  rateLimited: boolean
+  retryAfterSec?: number
 }
 
 /** 单次 spawn 尝试的结算。 */
 type QuickAttemptResult =
   | { kind: 'url' }
   | { kind: 'aborted' }
-  | { kind: 'failed'; failure: { code: string; signal: string; rateLimited: boolean } }
+  | { kind: 'failed'; failure: QuickFailure }
 
 export class CloudflaredTunnelManager {
   private process: ChildProcess | null = null
@@ -839,6 +888,10 @@ export class CloudflaredTunnelManager {
   private activity: TunnelActivity = { stage: 'idle', labelKey: '', percent: null }
   /** 进行中的 startQuick 重试循环控制器；stop() 用它中断退避/重试。 */
   private startController: AbortController | null = null
+  /** issue #IL479C：预约的一次性自动重试计时器；stop()/新一轮启动必须清掉。 */
+  private retryTimer: ReturnType<typeof setTimeout> | null = null
+  /** issue #IL479C：下次自动重试的 epoch 毫秒，仅对外暴露在 publicState。 */
+  private nextRetryAt: number | undefined = undefined
 
   constructor(private readonly enabledStore?: TunnelEnabledStore) {}
 
@@ -899,6 +952,7 @@ export class CloudflaredTunnelManager {
       ...(this.errorText === undefined ? {} : { error: this.errorText }),
       ...(this.errorKey === undefined ? {} : { errorKey: this.errorKey }),
       ...(this.errorParams === undefined ? {} : { errorParams: this.errorParams }),
+      ...(this.nextRetryAt === undefined ? {} : { nextRetryAt: this.nextRetryAt }),
     }
   }
 
@@ -937,11 +991,39 @@ export class CloudflaredTunnelManager {
    * 递增退避 1s→2s、单次启动 15s 超时，且全程可被外部 [stop] 中断；全部失败才落结构化
    * `tunnelErrorExited`，阶段键沿用 `tunnelStageStarting`，不新增跨端词典项。
    *
+   * issue #IL479C：命中带 `Retry-After` 的 429/1015 时跳出上述循环，按服务端给的
+   * 时刻只预约**一次**自动重试（缓存同一份 exe/port）；自动重试那次仍限流则刷新
+   * 状态与错误文案后交回用户，不再排下一次定时器。
+   *
    * @param exe cloudflared 可执行文件路径（来自 [ensureCloudflared]）
    * @param port bridge 监听端口，cloudflared 把外网请求转发到 localhost:port
    * @param opts 仅测试注入用；生产调用不要传。
    */
   async startQuick(exe: string, port: number, opts: StartQuickOptions = {}): Promise<TunnelPublicState> {
+    // issue #IL479C：用户重新点「开隧道」= 自己接手，作废上一次预约的自动重试。
+    this.clearRetryTimer()
+    this.nextRetryAt = undefined
+    return await this.runQuick(exe, port, opts, false)
+  }
+
+  /** issue #IL479C：清掉预约的自动重试计时器（stop / 新一轮启动 / 卸载共用）。 */
+  private clearRetryTimer(): void {
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = null
+    }
+  }
+
+  /**
+   * issue #IL479C：真正的启动循环。`isAutoRetry=true` 表示这次由限流计时器触发，
+   * 于是「仍限流」分支只刷新状态，不再排下一次定时器（每次限流事件最多自动重试一次）。
+   */
+  private async runQuick(
+    exe: string,
+    port: number,
+    opts: StartQuickOptions,
+    isAutoRetry: boolean,
+  ): Promise<TunnelPublicState> {
     if (this.process !== null && !this.process.killed) {
       // 结构化：客户端按 `tunnelErrorAlreadyRunning` 本地化，不需要读懂这句英文。
       // 这里抛 Error 而不是 ApiError：调用方（router）会把它包成 502/409，
@@ -951,6 +1033,7 @@ export class CloudflaredTunnelManager {
     this.errorText = undefined
     this.errorKey = undefined
     this.errorParams = undefined
+    this.nextRetryAt = undefined
     this.reportActivity({ stage: 'starting', labelKey: 'tunnelStageStarting', percent: null })
 
     // 重试/退避/超时的固定口径（IL2W5T）：只在本函数内定义，不给调用方制造可漂移的配置面。
@@ -961,6 +1044,13 @@ export class CloudflaredTunnelManager {
       timer.unref?.()
       signal?.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
     }))
+    // issue #IL479C：计时刻度与定时器的测试 seam，只在本 interface 暴露；生产走真实 Date/setTimeout。
+    const now = opts.nowFn ?? Date.now
+    const schedule = opts.scheduleFn ?? ((fn: () => void, ms: number) => {
+      const timer = setTimeout(fn, ms)
+      timer.unref?.()
+      return timer
+    })
 
     // stop() 期间发起的重试要用一个可中断的控制器；每次 startQuick 都换新的，
     // 旧的 stop 不会误伤下一次启动。
@@ -973,9 +1063,19 @@ export class CloudflaredTunnelManager {
     const spawnOnce = (): Promise<QuickAttemptResult> => new Promise((resolve) => {
       let child: ChildProcess | null = null
       let settled = false
-      // Cloudflare 边缘限流信号：stderr 里有 `429` 或 `1015`（TOO_MANY_REQUESTS），
-      // 这类失败快速重试只会继续撞在限流窗口内，要用更长的退避（见下方 retry 循环）。
-      let rateLimited = false
+      // issue #IL479C：累积整段的 stdout+stderr 再判定限流/Retry-After，
+      // 避免关键词或数字被 chunk 边界切开时漏判。
+      let output = ''
+      const failureOf = (code: string, signal: string): QuickFailure => {
+        const rateLimited = /\b429\b|status\s*1015|error\s*1015|TOO_MANY_REQUESTS/i.test(output)
+        const retryAfterSec = parseRetryAfterSec(output)
+        return {
+          code,
+          signal,
+          rateLimited,
+          ...(retryAfterSec === undefined ? {} : { retryAfterSec }),
+        }
+      }
       const finish = (value: QuickAttemptResult): void => {
         if (settled) return
         settled = true
@@ -990,7 +1090,7 @@ export class CloudflaredTunnelManager {
       const timer = setTimeout(() => {
         // 超时：杀掉本轮子进程，避免它稍后打印地址造成「状态说失败、url 却冒出来」的分裂。
         if (child !== null && !child.killed) child.kill('SIGTERM')
-        finish({ kind: 'failed', failure: { code: 'timeout', signal: '?', rateLimited } })
+        finish({ kind: 'failed', failure: failureOf('timeout', '?') })
       }, ATTEMPT_TIMEOUT_MS)
       timer.unref?.()
       runController.signal.addEventListener('abort', onAbort, { once: true })
@@ -1006,8 +1106,7 @@ export class CloudflaredTunnelManager {
 
       const onData = (buf: Buffer): void => {
         const text = buf.toString('utf8')
-        // 记录限流信号，供重试循环拉长退避；只匹配明确的 Cloudflare 限流词，不误伤普通日志。
-        if (/\b429\b|status\s*1015|error\s*1015|TOO_MANY_REQUESTS/i.test(text)) rateLimited = true
+        output += text
         const found = extractQuickTunnelUrl(text)
         if (found !== null && this.url === null) {
           this.url = found
@@ -1026,12 +1125,15 @@ export class CloudflaredTunnelManager {
         if (this.url !== null) {
           finish({ kind: 'url' })
         } else {
-          finish({ kind: 'failed', failure: { code: String(code ?? '?'), signal: String(signal ?? '?'), rateLimited } })
+          finish({
+            kind: 'failed',
+            failure: failureOf(String(code ?? '?'), String(signal ?? '?')),
+          })
         }
       })
     })
 
-    let lastFailure: { code: string; signal: string; rateLimited: boolean } | null = null
+    let lastFailure: QuickFailure | null = null
     // 限流退避比普通失败更长：1s/2s 会连续撞在 Cloudflare 的限流窗口里白等，
     // 改成 5s/10s 给窗口一点恢复时间（仍可被 stop() 中断）。
     const RATE_LIMIT_BACKOFF = [5_000, 10_000]
@@ -1044,6 +1146,8 @@ export class CloudflaredTunnelManager {
       const result = await spawnOnce()
       if (result.kind === 'url') {
         // 地址已由 onData 写进 this.url 并 emit；重试循环到此为止。
+        this.clearRetryTimer()
+        this.nextRetryAt = undefined
         this.clearActivity()
         this.startController = null
         return this.publicState
@@ -1055,6 +1159,31 @@ export class CloudflaredTunnelManager {
         return this.publicState
       }
       lastFailure = result.failure
+      // issue #IL479C：拿到 Retry-After 的限流立刻跳出 3 次循环（不再做 5s/10s 无效重试），
+      // 按服务端给的时刻只预约一次自动重试（exe/port 原样缓存）。
+      if (result.failure.rateLimited && result.failure.retryAfterSec !== undefined) {
+        const sec = result.failure.retryAfterSec
+        this.nextRetryAt = now() + sec * 1000
+        this.setError('tunnelErrorRateLimited', RATE_LIMIT_MESSAGE, { retryAfterSec: sec })
+        if (isAutoRetry) {
+          // 已经自动重试过一次：刷新 nextRetryAt 与错误文案，但不再排下一次定时器。
+          this.retryTimer = null
+        } else {
+          this.clearRetryTimer()
+          this.retryTimer = schedule(() => {
+            // stop()/新一轮启动会清掉 retryTimer；陈旧回调到此为止。
+            if (this.retryTimer === null) return
+            this.retryTimer = null
+            // issue #IL479C：阶段刷新 + emit，让界面反映「正在重试」。
+            this.reportActivity({ stage: 'starting', labelKey: 'tunnelStageStarting', percent: null })
+            void this.runQuick(exe, port, opts, true)
+          }, Math.max(0, sec * 1000))
+        }
+        this.url = null
+        this.clearActivity()
+        this.startController = null
+        return this.publicState
+      }
       if (attempt < MAX_ATTEMPTS) {
         const backoff = result.failure.rateLimited
           ? (RATE_LIMIT_BACKOFF[attempt - 1] ?? 10_000)
@@ -1072,7 +1201,8 @@ export class CloudflaredTunnelManager {
     const signal = lastFailure?.signal ?? '?'
     // 限流是外部服务端状态，快速重试只会加重；给用户明确文案，引导稍后再试。
     if (lastFailure?.rateLimited) {
-      this.setError('tunnelErrorRateLimited', 'Cloudflare is rate-limiting quick tunnels (429/1015). Wait a few minutes and retry.', {})
+      // 走到这里的限流没有 Retry-After（已被上面分支提前返回），维持旧文案与空参数。
+      this.setError('tunnelErrorRateLimited', RATE_LIMIT_MESSAGE, {})
     } else {
       this.setError(
         'tunnelErrorExited',
@@ -1126,6 +1256,9 @@ export class CloudflaredTunnelManager {
 
   /** 停止当前隧道。 */
   stop(): TunnelPublicState {
+    // issue #IL479C：先撤掉预约的自动重试，避免用户点停止 / 取消勾选后还有后台动作。
+    this.clearRetryTimer()
+    this.nextRetryAt = undefined
     // 重试循环中的退避/等待也要被 stop 打断，否则用户点了停止还会看到第 2/3 次重试。
     this.startController?.abort()
     this.startController = null
@@ -1137,6 +1270,14 @@ export class CloudflaredTunnelManager {
     this.clearActivity()
     this.emit()
     return this.publicState
+  }
+
+  /**
+   * issue #IL479C：宿主/插件卸载入口，与 stop 等价——不残留进程与后台重试计时器。
+   * 当前宿主只订阅 onStatus，未显式调用；保留方法让生命周期契约可见、可测。
+   */
+  dispose(): TunnelPublicState {
+    return this.stop()
   }
 
   /** 注入已抓到的地址 + 通道（命名隧道用）。 */

@@ -293,7 +293,7 @@ path/query 可能带凭据）；3.0 起审计已取消，这条追溯手段不�
   `<dataDir>/devbridge-tunnel.json`（0600，仅本机可读）。`publicState` 只回
   `apiKeyConfigured` 与脱敏串 `apiKeyMasked`，完整 Key 不进状态帧、日志、审计或会合载荷。
   `start()` 检测未登录时用保存的 Key 自动 `auth login --api-key`，并每次复用隧道前
-  `update -e` 续满有效期（公网域名 24 小时过期即失效）。execFile 参数会在本机进程表里
+  `update -e` 续满有效期（默认 720 小时，公网域名过期即失效）。execFile 参数会在本机进程表里
   短暂可见，这是 CLI 接口的限制；Key 本身不落任何日志或普通数据库设置。
   可证伪断言：`tests/devbridge.spec.ts` 的「公开状态不泄露完整 Key，只出配置状态与脱敏串」与
   「未登录时用保存的 Key 自动 login，并每次把隧道有效期续满」。

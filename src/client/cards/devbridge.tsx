@@ -19,17 +19,16 @@ export function DevBridgeSection(): JSX.Element {
     devbridge, devbridgeBusy, saveDevbridgeSettings, startDevbridge, stopDevbridge,
   } = useCards()
   const [enabled, setEnabled] = useState<boolean>(devbridge?.enabled ?? false)
-  const [tunnelName, setTunnelName] = useState<string>(devbridge?.tunnelName ?? '')
-  const [expiration, setExpiration] = useState<number>(devbridge?.expirationHours ?? 24)
+  // issue #IL47HY：隧道名由服务端按本机 hostname 自动派生，面板不再收这个字段。
+  const [expiration, setExpiration] = useState<number>(devbridge?.expirationHours ?? 720)
   // 完整 Key 不从服务端回读（状态面只有脱敏串）；输入框提交成功后立刻清空。
   const [apiKey, setApiKey] = useState<string>('')
 
   useEffect(() => {
     if (devbridge === undefined) return
     setEnabled(devbridge.enabled)
-    setTunnelName(devbridge.tunnelName)
     setExpiration(devbridge.expirationHours)
-  }, [devbridge?.enabled, devbridge?.tunnelName, devbridge?.expirationHours])
+  }, [devbridge?.enabled, devbridge?.expirationHours])
 
   if (devbridge === undefined) return <></>
   const running = devbridge.running === true
@@ -52,8 +51,7 @@ export function DevBridgeSection(): JSX.Element {
   const save = (): void => {
     void saveDevbridgeSettings({
       enabled,
-      tunnelName: tunnelName.trim().slice(0, 80),
-      expirationHours: hoursInvalid ? 24 : expiration,
+      expirationHours: hoursInvalid ? 720 : expiration,
       ...(apiKey.trim() === '' ? {} : { apiKey: apiKey.trim() }),
     }).then(ok => { if (ok) setApiKey('') })
   }
@@ -94,15 +92,6 @@ export function DevBridgeSection(): JSX.Element {
       </a>
     </div>
 
-    <div className="daw-list-meta" style={{ marginTop: 8 }}>{t('devbridgeTunnelName')}</div>
-    <input
-      className="daw-input"
-      style={{ marginTop: 4, width: '100%' }}
-      value={tunnelName}
-      placeholder={t('devbridgeTunnelNameHint')}
-      disabled={devbridgeBusy}
-      onChange={event => setTunnelName(event.target.value)}
-    />
     <div className="daw-list-meta" style={{ marginTop: 8 }}>{t('devbridgeExpiration')}</div>
     <input
       className="daw-input"

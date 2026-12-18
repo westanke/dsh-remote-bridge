@@ -3,6 +3,15 @@
 
 ## 4.3.0 · 会合地址全量上报 + Cloudflare 隧道并存（2026-12-18 发布）
 
+## 未发布
+
+- DevBridge 默认有效期 24 → 720 小时，自动隧道名改用基于计算机名的**纯 ASCII 稳定格式**
+  `dsh-bridge-<hostname>`（中文/异常 hostname 走 SHA-256 前 12 位兜底）；取消面板自定义隧道名，
+  设置接口静默忽略 `tunnelName`（issue IL47HY）。已有配置显式值不受影响。
+- Cloudflare Quick Tunnel 撞 429/1015 限流时解析 `Retry-After` 按服务端给定时间等待，
+  状态帧新增 `nextRetryAt`（epoch 毫秒）供面板显示「下次可重试 HH:MM:SS」；到点自动重试一次，
+  仍限流则更新时间但交回用户，`stop()` 取消计时器（issue IL479C）。无 Retry-After 的失败维持原 3 次退避。
+
 - 会合载荷改为上报**所有已启用通道**的地址：Cloudflare 与 DevBridge 两条隧道只要勾选开启就都上报，不再二选一（issue IL46ST）；未勾选通道的残留 URL 仍被过滤。
 - 会合地址排序调整：局域网 IPv4 → 局域网 IPv6 → 虚拟网 → 公网 IPv4 → 公网 IPv6 → Cloudflare → DevBridge（新增 devbridge 档排最后，公网 IPv4 移到 IPv6 之前）；`endpoints` 里 iroh 插在第一条隧道之前。同步 `API.md` 契约。
 - 其他隧道在跑时也能从本机面板新开 Cloudflare：`/manage/cloudflare/create` 加入判据 0 豁免集，勾选框去掉 `roots.length===0` 依赖（issue IL46RQ）。**只放开判据 0**：本机可开（201），带 `cf-*` 边缘头的隧道来源仍 403 `ADMIN_PROXY_FORWARDED`，`config/text` 绝不豁免；`SECURITY.md` 同步可证伪断言。
