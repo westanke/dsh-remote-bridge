@@ -10,10 +10,12 @@ import {
   devbridgeBinaryName,
   extractTunnelId,
   extractTunnelUrl,
+  formatMirrorErrors,
   parseDevBridgeSettings,
   parsePortList,
   parseTunnelList,
   sanitizeTunnelName,
+  tarBinary,
 } from '../src/host/devbridge.ts'
 import { rendezvousAddresses } from '../src/host/rendezvous/addresses.ts'
 import { manageDevbridge } from '../src/host/routes/devbridge.ts'
@@ -274,6 +276,24 @@ function adminRefusalFor(tunnelActive: boolean) {
     { tunnelActive },
   )
 }
+
+describe('Windows tar 回退与错误聚合（issue #IL44AP）', () => {
+  it('Windows 用 SystemRoot 下的 tar.exe，不再依赖 PATH', () => {
+    expect(tarBinary('win32', 'D:\\Win')).toBe(path.join('D:\\Win', 'System32', 'tar.exe'))
+    expect(tarBinary('win32', undefined)).toBe(path.join('C:\\Windows', 'System32', 'tar.exe'))
+    expect(tarBinary('linux', 'D:\\Win')).toBe('tar')
+  })
+
+  it('错误聚合保留每个镜像的真实原因，不再只报最后一个 403', () => {
+    const text = formatMirrorErrors([
+      { mirror: 'https://gitcode.com/CloudDeveloperDepartment/devbrige/releases/download', message: 'tar 解包失败：spawn tar ENOENT' },
+      { mirror: 'https://tools-artifact.developer.huaweicloud.com/sharedata/devbridge', message: 'HTTP 403' },
+    ])
+    expect(text).toContain('gitcode.com: tar 解包失败：spawn tar ENOENT')
+    expect(text).toContain('tools-artifact.developer.huaweicloud.com: HTTP 403')
+    expect(text).toContain('2 个源均失败')
+  })
+})
 
 describe('隧道名与凭据回显', () => {
   it('默认隧道名洗成 CLI 接受的形状（点号、首尾连字符都不合法）', () => {

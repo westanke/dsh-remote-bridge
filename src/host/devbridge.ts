@@ -161,12 +161,43 @@ export function devbridgeArchiveUrl(mirror: string, platform: NodeJS.Platform, a
   return `${mirror.replace(/\/$/, '')}/${DEVBRIDGE_VERSION}/${devbridgeBinaryName(platform, arch)}.tar.gz`
 }
 
+/**
+ * 解包用的 tar 命令。
+ *
+ * Windows 上 DSH Host 进程的 PATH 常只含 node 目录、不含 `C:\Windows\System32`
+ * （Gitee issue #IL44AP 实测 `tar` ENOENT），所以直接回退到 SystemRoot 下的
+ * tar.exe，别让「解包失败」被误报成「镜像 403」。
+ */
+export function tarBinary(
+  platform: NodeJS.Platform = process.platform,
+  systemRoot = process.env.SystemRoot,
+): string {
+  if (platform !== 'win32') return 'tar'
+  return path.join(systemRoot || 'C:\\Windows', 'System32', 'tar.exe')
+}
+
+/** 每个镜像一行，保留全部失败原因；不再用最后一个源的 403 盖掉首个源的真实错误。 */
+export function formatMirrorErrors(errors: ReadonlyArray<{ mirror: string; message: string }>): string {
+  if (errors.length === 0) return 'DevBridge CLI 下载失败：未知原因'
+  const lines = errors.map(({ mirror, message }) => {
+    let host = mirror
+    try {
+      host = new URL(mirror).hostname
+    } catch {
+      // 非 URL 镜像配置原样保留，便于排查。
+    }
+    return `  ${host}: ${message}`
+  })
+  return `DevBridge CLI 下载失败（${errors.length} 个源均失败）：\n${lines.join('\n')}`
+}
+
 /** 下载 + 解包；返回落盘路径。解包文件名由 Release 约定，不扫描任意路径。 */
 export async function ensureDevBridge(dataDir: string): Promise<string> {
   const out = defaultDevBridgePath(dataDir)
   const expected = devbridgeBinaryName()
   const archiveName = `${expected}.tar.gz`
-  let lastError: Error | undefined
+  const errors: Array<{ mirror: string; message: string }> = []
+  const untar = tarBinary()
   for (const mirror of DEVBRIDGE_MIRRORS) {
     try {
       const res = await downloadHttps(devbridgeArchiveUrl(mirror, process.platform, process.arch), 60_000)
@@ -180,7 +211,7 @@ export async function ensureDevBridge(dataDir: string): Promise<string> {
       await mkdir(extractDir, { recursive: true })
       try {
         await new Promise<void>((resolve, reject) => {
-          execFile('tar', ['-xzf', archivePath, '-C', extractDir], (err) => {
+          execFile(untar, ['-xzf', archivePath, '-C', extractDir], (err) => {
             if (err === null) resolve()
             else reject(new Error(sanitizeDownloadError(`tar 解包失败：${err.message}`)))
           })
@@ -196,10 +227,11 @@ export async function ensureDevBridge(dataDir: string): Promise<string> {
         await rm(extractDir, { recursive: true, force: true }).catch(() => {})
       }
     } catch (cause) {
-      lastError = cause instanceof Error ? cause : new Error(String(cause))
+      const message = cause instanceof Error ? cause.message : String(cause)
+      errors.push({ mirror, message: sanitizeDownloadError(message) })
     }
   }
-  throw new Error(`DevBridge CLI 下载失败：${lastError?.message ?? '未知原因'}`)
+  throw new Error(formatMirrorErrors(errors))
 }
 
 /** 从 `create` 输出取隧道 ID。 */
