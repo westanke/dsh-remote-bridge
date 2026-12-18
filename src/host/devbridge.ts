@@ -86,11 +86,23 @@ export type DevBridgeErrorKey =
   | 'devbridgeErrorExited'
   | 'devbridgeErrorUrlTimeout'
 
+/**
+ * DevBridge 隧道名只收中文/字母/数字/连字符（连字符不在首尾），长度 1–64（CLI 实测口径）。
+ * 默认名由 dataDir 拼出，里面的点号会让 `create` 直接失败 —— 必须先洗成合法串。
+ */
+export function sanitizeTunnelName(raw: string): string {
+  return raw
+    .replace(/[^\p{Script=Han}A-Za-z0-9-]/gu, '')
+    .replace(/^-+/, '')
+    .slice(0, 64)
+    .replace(/-+$/, '')
+}
+
 /** 严进严出：非法值报错而不是静默退回，否则「我填的 720 怎么变成 1 小时」查不出来。 */
 export function parseDevBridgeSettings(raw: unknown): DevBridgeSettings {
   const body = (raw !== null && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const enabled = body.enabled === undefined ? DEFAULT_DEVBRIDGE_SETTINGS.enabled : body.enabled === true
-  const tunnelName = typeof body.tunnelName === 'string' ? body.tunnelName.trim().slice(0, 80) : ''
+  const tunnelName = typeof body.tunnelName === 'string' ? sanitizeTunnelName(body.tunnelName) : ''
   const rawHours = body.expirationHours === undefined ? DEFAULT_DEVBRIDGE_SETTINGS.expirationHours : body.expirationHours
   const expirationHours = typeof rawHours === 'number' && Number.isInteger(rawHours) && rawHours >= 1 && rawHours <= 720
     ? rawHours
@@ -379,7 +391,9 @@ export class DevBridgeTunnelManager {
         }
       }
 
-      const name = this.settingsCache.tunnelName.trim() || `dsh-bridge-${path.basename(this.dataDir).slice(0, 12)}`
+      const name = this.settingsCache.tunnelName.trim()
+        || sanitizeTunnelName(`dsh-bridge-${path.basename(this.dataDir)}`)
+        || 'dsh-bridge'
       const listText = await runCli(binary, ['list'])
       let id = parseTunnelList(listText).find((row) => row.name === name)?.id ?? null
       if (id === null) {

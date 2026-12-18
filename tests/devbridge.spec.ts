@@ -13,6 +13,7 @@ import {
   parseDevBridgeSettings,
   parsePortList,
   parseTunnelList,
+  sanitizeTunnelName,
 } from '../src/host/devbridge.ts'
 import { rendezvousAddresses } from '../src/host/rendezvous/addresses.ts'
 import { manageDevbridge } from '../src/host/routes/devbridge.ts'
@@ -228,6 +229,16 @@ describe('manageDevbridge 路由', () => {
     expect(JSON.parse(stop.response.body).running).toBe(false)
   })
 
+  it('settings 响应不回显完整 API Key', async () => {
+    const dir = await tempDir()
+    const mgr = new DevBridgeTunnelManager(dir, await fakeCli(dir))
+    mgr.updateSettings({ enabled: true, apiKey: 'devbridge_supersecret1234' })
+    const { ctx, response } = ctxFor('/manage/devbridge/settings', 'POST', {}, mgr)
+    expect(await manageDevbridge(ctx)).toBe(true)
+    expect(response.body).not.toContain('devbridge_supersecret1234')
+    expect(JSON.parse(response.body).state.apiKeyMasked).toBeTruthy()
+  })
+
   it('四条 DevBridge 管理路径豁免判据 0，config/text 不豁免', () => {
     expect(TUNNEL_MODE_EXEMPT_PATHS.has('/manage/devbridge/status')).toBe(true)
     expect(TUNNEL_MODE_EXEMPT_PATHS.has('/manage/devbridge/stop')).toBe(true)
@@ -263,3 +274,13 @@ function adminRefusalFor(tunnelActive: boolean) {
     { tunnelActive },
   )
 }
+
+describe('隧道名与凭据回显', () => {
+  it('默认隧道名洗成 CLI 接受的形状（点号、首尾连字符都不合法）', () => {
+    expect(sanitizeTunnelName('.dsh-remote-bridge')).toBe('dsh-remote-bridge')
+    expect(sanitizeTunnelName('dsh-bridge-.dsh-remote-')).toBe('dsh-bridge-dsh-remote')
+    expect(sanitizeTunnelName('-中文 test-')).toBe('中文test')
+    expect(sanitizeTunnelName('a'.repeat(70)).length).toBe(64)
+  })
+
+})

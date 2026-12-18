@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="./README.en.md">English</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-v4.1.0-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-v4.1.1-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-586069">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
@@ -585,7 +585,7 @@ pnpm check
 pnpm pack
 ```
 
-`pnpm check` 覆盖类型检查、文档一致性与测试；当前测试集为 **139 个测试文件 / 1680 个用例**（另 3 skip），外加 **9 个浏览器层用例**（Playwright 实测量出的计算样式，含 375px 窄屏契约）。本轮帧上限相关 WS 用例已通过；完整门禁以合并前 `pnpm check` 为准。
+`pnpm check` 覆盖类型检查、文档一致性与测试；当前测试集为 **139 个测试文件 / 1682 个用例**（另 3 skip），外加 **9 个浏览器层用例**（Playwright 实测量出的计算样式，含 375px 窄屏契约）。本轮帧上限相关 WS 用例已通过；完整门禁以合并前 `pnpm check` 为准。
 
 **当前开发基线**为上游 `dsh-v0.3.0-rc.1`
 （tag `dsh-v0.3.0-rc.1`，commit `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`），兼容范围见上文 `engines.dsh`。
@@ -594,7 +594,7 @@ CI 覆盖 Windows、Ubuntu 和 macOS，内核档位为 `0.3.0-rc.1`（issue #36 
 
 ## 项目信息
 
-- 当前版本：`v4.1.0`
+- 当前版本：`v4.1.1`
 - 作者：上游 [Hakunm](https://github.com/Hakunm)，本 fork 维护 [westanke](https://github.com/westanke)
 - 仓库：[GitHub](https://github.com/westanke/dsh-remote-bridge) · [Gitee](https://gitee.com/westanke/dsh-remote-bridge)
 - npm：[`dsh-remote-bridge`](https://www.npmjs.com/package/dsh-remote-bridge)（[国内镜像](https://registry.npmmirror.com/dsh-remote-bridge)）

@@ -51,7 +51,9 @@ export async function manageDevbridge(ctx: RouteCtx): Promise<boolean> {
       enabled: settings.enabled,
       expirationHours: settings.expirationHours,
     }, requestId)
-    sendJson(res, 200, { settings, state: options.devbridge.publicState })
+    // 完整 Key 只进 0600 设置文件，绝不回给浏览器（面板只需要 state 里的脱敏串）。
+    const { apiKey: _apiKey, ...safeSettings } = settings
+    sendJson(res, 200, { settings: safeSettings, state: options.devbridge.publicState })
     return true
   }
 

@@ -1,6 +1,12 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 4.1.1 · DevBridge 启用失败与凭据回显修复（2026-12-18 发布）
+
+- 修复勾选 DevBridge 后自动取消：默认隧道名由数据目录拼出，含点号且以连字符结尾，被 CLI 拒绝；新增 `sanitizeTunnelName()` 洗成「中文/字母/数字/连字符、首尾无连字符、≤64」的合法名。
+- 修复 `/manage/devbridge/settings` 响应把完整 API Key 回给浏览器，改为只回 `publicState` 的脱敏串；完整 Key 仍只落 0600 设置文件。
+- 验证：`pnpm check` 全绿（139 文件 / 1682 用例 + docs:check + build）。
+
 ## 4.1.0 · DevBridge 隧道（第三个公网入口，2026-12-18 发布）
 
 - 新增 `src/host/devbridge.ts`：华为 DevBridge CLI 子进程 provider（国内源下载、ANSI 输出解析、
