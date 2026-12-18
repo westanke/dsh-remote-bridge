@@ -17,9 +17,10 @@
  *
  * ## 必须保住的一处判据
  *
- * 「停止」按钮**绝不能**被 `roots.length === 0` 锁死。隧道运行期间管理面关门，
- * `status` / `roots` 可能刷新失败为空；若停止也要求有根目录，用户就再也关不掉隧道了。
- * 只有「创建」需要至少一个授权根（配置文本要有落点）。
+ * 「开启」与「停止」都**不能**被 `roots.length === 0` 锁死。别的隧道运行时管理面
+ * 判据 0 关门、`status`/`roots` 可能刷新失败为空；此时用户按指定再开一条 Cloudflare
+ * 是正常诉求（issue IL46RQ）。服务端 `buildConfigText` 在 rootIds 缺省时用全部授权根，
+ * UI 不强求 roots 不改变出码语义。
  */
 import { useWorkspaceI18n } from '../i18n.tsx'
 import { IrohSection } from './iroh.tsx'
@@ -31,7 +32,7 @@ import { SettingsCard, tabDescKey, tabLabelKey } from './shell.tsx'
 
 export function TunnelCard(props: { open: boolean; onToggle(): void }): JSX.Element {
   const { t } = useWorkspaceI18n()
-  const { tunnel, tunnelBusy, activity, roots, copyText, createTunnel, stopTunnel, configText, generateConfigForUrl, configTextBusy, setError } = useCards()
+  const { tunnel, tunnelBusy, activity, copyText, createTunnel, stopTunnel, configText, generateConfigForUrl, configTextBusy, setError } = useCards()
   // 勾选状态 = 「用户选了开启」或「进程确实在跑」。后者兜住升级前的存量：
   // 旧版本起的隧道没有 enabled 偏好，只看 enabled 会显示成未勾选且没有停止入口。
   const cloudflareOn = tunnel?.running === true || tunnel?.enabled === true
@@ -63,9 +64,11 @@ export function TunnelCard(props: { open: boolean; onToggle(): void }): JSX.Elem
       {/* 「是否开启」的勾选框：勾选即启动、取消即停止（用户口径「选择那个开启就默认要启动那个」）。
           勾选状态读服务端落盘的 enabled，不读本地草稿 —— 中途取消安全确认时它自己弹回未勾选。
 
-          停止路径绝不能被 roots.length===0 锁死：隧道运行时管理面关门、status/roots 可能
-          刷新失败为空，若取消勾选也禁用，用户就再也无法在面板上体面关隧道。仅「开启」路径
-          需要至少一个根目录（配置要有落点）。
+          开启与停止都不能被 roots.length===0 锁死：别的隧道运行时管理面判据 0 关门、
+          `/manage/status` 403（敏感端点，不豁免），roots 刷新为空；若此时 Cloudflare
+          勾选框被禁用，用户就无法在已有隧道时按指定再开一条（issue IL46RQ）。
+          服务端 `buildConfigText` 在 rootIds 缺省时用全部授权根，所以 UI 不强求 roots
+          不会改变出码语义；豁免的只是判据 0，判据 1/2/3 照旧挡公网隧道流量。
 
           **为什么开启必须带 thenGenConfig**：配置码只能在 `cloudflare/create` 那一次请求里
           搭车生成（服务端在拿到地址后立即 buildConfigText）。隧道一旦跑起来，管理面判据 0
@@ -75,7 +78,7 @@ export function TunnelCard(props: { open: boolean; onToggle(): void }): JSX.Elem
         <input
           type="checkbox"
           checked={cloudflareOn}
-          disabled={tunnelBusy || (!cloudflareOn && roots.length === 0)}
+          disabled={tunnelBusy}
           onChange={event => { if (event.target.checked) void createTunnel({ thenGenConfig: true }); else void stopTunnel() }}
         />
         {t('tunnelEnable')}

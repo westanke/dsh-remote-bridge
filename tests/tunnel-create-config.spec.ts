@@ -156,7 +156,7 @@ async function startHarness(
   }
 }
 
-function adminRequest(port: number, pathname: string, options: { method?: string; body?: string } = {}): Promise<{ status: number; body: string }> {
+function adminRequest(port: number, pathname: string, options: { method?: string; body?: string; headers?: Record<string, string> } = {}): Promise<{ status: number; body: string }> {
   return new Promise(resolve => {
     const request = http.request({
       host: '127.0.0.1',
@@ -168,6 +168,7 @@ function adminRequest(port: number, pathname: string, options: { method?: string
         origin: `http://127.0.0.1:${port}`,
         'x-dsh-remote-bridge-admin': '1',
         ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(options.headers ?? {}),
       },
       timeout: 8000,
     }, (response: IncomingMessage) => {
@@ -273,15 +274,29 @@ describe('POST /manage/cloudflare/create 一键搭车出令牌', () => {
     }
   })
 
-  it('隧道已在运行时 create 仍被 判据0 挡 403（configText 搭车不构成管理面后门）', async () => {
+  it('隧道已在运行时：本机可再开 Cloudflare（判据0 已豁免），但隧道来源仍被判据1 挡 403（issue IL46RQ）', async () => {
     const harness = await startHarness(true)
     try {
-      const response = await adminRequest(harness.port, '/manage/cloudflare/create', {
+      // 本机管理面请求（回环 + admin 头 + 回环 Origin）：三条隧道由用户指定，别的隧道
+      // 在跑不挡新开一条。只放开判据 0，configText 搭车语义不变。
+      const local = await adminRequest(harness.port, '/manage/cloudflare/create', {
         method: 'POST',
         body: JSON.stringify({ configText: true }),
       })
-      expect(response.status).toBe(403)
-      expect((JSON.parse(response.body) as { error?: { code?: string } }).error?.code).toBe('TUNNEL_MODE_ADMIN_DISABLED')
+      expect(local.status).toBe(201)
+      const parsed = JSON.parse(local.body) as TunnelPublicState & { configText?: unknown }
+      expect(parsed.enabled).toBe(true)
+      expect(parsed.configText).toBeDefined()
+
+      // 真实 cloudflared 边缘流量必带 cf-connecting-ip；即使判据 0 已豁免 create，
+      // 判据 1（转发头）照旧拒绝——公网不能借这条豁免打我们的管理面。
+      const viaTunnel = await adminRequest(harness.port, '/manage/cloudflare/create', {
+        method: 'POST',
+        body: JSON.stringify({ configText: true }),
+        headers: { 'cf-connecting-ip': '203.0.113.9', 'cf-ray': 'test-ray' },
+      })
+      expect(viaTunnel.status).toBe(403)
+      expect((JSON.parse(viaTunnel.body) as { error?: { code?: string } }).error?.code).toBe('ADMIN_PROXY_FORWARDED')
     } finally {
       await harness.close()
     }

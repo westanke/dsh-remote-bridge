@@ -167,6 +167,10 @@ export const TUNNEL_MODE_EXEMPT_PATHS = new Set([
   '/manage/cloudflare/status',
   '/manage/cloudflare/activity',
   '/manage/cloudflare/stop',
+  // create 必须和 iroh/start、devbridge/start 同口径豁免判据 0：三条隧道由用户指定，
+  // 别的隧道在跑不应挡住新开一条（issue IL46RQ）。只放开判据 0；判据 1/2/3 照旧，
+  // 真实隧道来源带 cf-* 头打 create 照样 403。config/text 依旧绝不豁免。
+  '/manage/cloudflare/create',
   // iroh（第二个 provider）：与 cloudflared 并列的两条公网入口，用户可同时勾两个。
   // status 让面板知道在跑、stop 是唯一收场出口；start/settings 必须一起豁免，否则
   // cloudflared 一开（会合登录默认拉起），本机面板就再也无法启动或配置 iroh —— 而

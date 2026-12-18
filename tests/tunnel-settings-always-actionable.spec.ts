@@ -33,6 +33,7 @@ describe('会合与三条隧道的设置在任意隧道组合下都可操作', (
     for (const route of [
       '/manage/cloudflare/status',
       '/manage/cloudflare/stop',
+      '/manage/cloudflare/create',
       '/manage/iroh/status',
       '/manage/iroh/stop',
       '/manage/iroh/start',

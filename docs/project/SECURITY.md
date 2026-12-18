@@ -265,7 +265,15 @@ path/query 可能带凭据）；3.0 起审计已取消，这条追溯手段不�
   永久禁用——「开了就关不掉、按钮全灰」。它不构成提权：①唯一效果是把管理面**重新锁回**
   判据 0（一个让系统更安全、且让隧道自身下线的动作，对隧道外攻击者毫无收益）；
   ②判据 1 仍然生效，真实隧道来源必带 `cf-*` 边缘头，打 stop 照样 403；
-   ③`config/text`（能签发令牌）与 `create` 绝不豁免。
+   ③`config/text`（能签发令牌）绝不豁免。
+ - **`create` 自 2026-12-18（issue IL46RQ）起也只豁免判据 0**：三条隧道由用户指定，
+   iroh/DevBridge 在跑不应挡住本机再开一条 Cloudflare。本机管理面请求在 `tunnelActive=true`
+   时对 `/manage/cloudflare/create` 返回 201；判据 1/2/3 照旧，带 `cf-connecting-ip`/`cf-ray`
+   的隧道来源对 create 仍 403 `ADMIN_PROXY_FORWARDED`。可证伪断言：
+   `tests/tunnel-create-config.spec.ts` 的「隧道已在运行时：本机可再开 Cloudflare（判据0 已豁免），
+   但隧道来源仍被判据1 挡 403」一条同时钉死两面。UI 侧 Cloudflare 勾选框不再被
+   `roots.length===0` 锁死（判据 0 下 `/manage/status` 403 会让 roots 刷空），由
+   `tests/tunnel-settings-always-actionable.spec.ts` 机检。
 
 ### DevBridge 的安全边界（第三个 provider，2026-12-17 实测后确立）
 
