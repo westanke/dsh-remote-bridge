@@ -152,6 +152,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `image-handoff.ts` | 识图路径设置、文件名词白名单、媒体类型嗅探、只读图片路由 handler |
 | `cloudflared.ts` | `CloudflaredTunnelManager`：cloudflared 二进制下载（择源）与隧道进程管理 |
 | `iroh.ts` | `IrohTunnelManager`：iroh serve 进程管理（ticket、relay 模式设置落盘、错误键） |
+| `devbridge.ts` | `DevBridgeTunnelManager`：华为 DevBridge CLI 子进程管理（建隧道 / 管端口 / host 转发、URL 解析、设置落盘）；凭据只认 CLI 本地登录态 |
 | `host-service-probe.ts` | 注入面探针：记录哪些 host service 真的注入了（**只在 apply 期间采样**） |
 | `dsh-go-panel.ts` | dsh-Go 原生界面（v2.15.0）：只读「接入」面板 + 状态条，读 `server.status` / `CloudflaredTunnelManager.publicState` / `database.listDevices`；挂载点只有 `index.ts`，与设备协议面无交叉 |
 
@@ -161,7 +162,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | --- | --- |
 | `index.tsx` | 客户端插件入口：向 `settings.section` 等 slot 注册组件 |
 | `workspace.tsx` | 「📱 手机设置」面板**外壳**：分区常量（`ADMIN_TABS` 3 张 / `ADVANCED_TABS` 1 张）、共享状态（refresh / 隧道 / 通知）、`CardsProvider` 接线。每张卡的内容在 `cards/*.tsx` |
-| `cards/*.tsx` | 每张设置卡一个文件（9 个）。`context.ts` 是共享层，`shell.tsx` 是卡片外壳，`shared.tsx` 是跨卡小部件；其余 6 个各是一张卡或分区（devices / iroh / remote / rendezvous / roots / tunnel） |
+| `cards/*.tsx` | 每张设置卡一个文件（10 个）。`context.ts` 是共享层，`shell.tsx` 是卡片外壳，`shared.tsx` 是跨卡小部件；其余 7 个各是一张卡或分区（devices / devbridge / iroh / remote / rendezvous / roots / tunnel） |
 | `plugins.tsx` | 插件清单的右侧栏形态：`SidebarRightTabDefinition` + guide 卡片（rc.3 起可 pin），body 复用 `/settings/plugins` |
 | `handoff.tsx` | 图片交接消息 → 真图片（只认用户消息里的行首标记，挂在 `conversation.chat.turnTail` 座位） |
 | `i18n.tsx` | 双语文案与语言 store（`zh-CN` / `en`），跨 slot 同步 |
@@ -324,6 +325,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/chat/sessions.ts` | file | 会话与工作区读写（599 行）：`listSessions`（可 `cached`）/`listWorkspaces`/`createWorkspace`/`renameWorkspace`/`deleteWorkspace`/`createSessionInWorkspace`/`createSession`/`history`/`subagentHistory`/`cancel`/`renameSession`/`forkSession`/`archiveSession`/`sessionWait`/`sessionProjections` + 私有 `reusableBlankId`/`blankSessionInWorkspace`/`blankSessionAtPath` |
 | `src/host/cloudflared.ts` | file | Cloudflare 隧道与二进制管理 |
 | `src/host/iroh.ts` | file | iroh 隧道（实验性第二 provider）：serve 生命周期、relay 设置、ticket 解析 |
+| `src/host/devbridge.ts` | file | DevBridge 隧道（第三个 provider）：CLI 子进程、国内源下载、ANSI 输出解析、设置落盘；host 指向隧道专用端口，凭据不进桥 |
 | `src/host/iroh-bin.ts` | file | `iroh-serve` 分发层：按平台拼资产名（linux/darwin/windows × amd64/arm64）、三站（AtomGit→Gitee→GitHub）并发 HEAD 测速择源、下载后较 `sha256` 再原子落盘到 `<dataDir>/iroh-bin/`；`IROH_SERVE_MIRRORS` 可整体覆盖 |
 | `src/host/config-text.ts` | file | 有序候选合成、范围过滤、短码组装 |
 | `src/host/database.ts` | file | node:sqlite 持久层组合根（连接/PRAGMA/迁移装配/跨表族事务，公开方法委托到 db/*.ts） |
@@ -361,7 +363,9 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/routes/` | dir | 路由按 capability 拆的模块（2026-10-31 自 router.ts 拆出，issue #3） |
 | `src/host/routes/cloudflare.ts` | file | 隧道域：manageCloudflare 路由块 + createTunnel/openTunnelForCommand/buildConfigText/tunnelStateFor |
 | `src/host/routes/iroh.ts` | file | iroh 隧道域：manageIroh 路由块（status/settings/start/stop） |
+| `src/host/routes/devbridge.ts` | file | DevBridge 隧道域：manageDevbridge 路由块（status/settings/start/stop），start 搭车出配置码 |
 | `src/client/cards/iroh.tsx` | file | iroh 隧道分区（开关 / relay 选择 / 启动停止 / ticket），挂在「公网服务」卡内 |
+| `src/client/cards/devbridge.tsx` | file | DevBridge 隧道分区（开关 / 隧道名 / 有效期 / 启动停止），挂在「公网服务」卡内；不收 API Key |
 | `src/host/routes/devices.ts` | file | 设备域路由块：devices/self 与 /manage 设备、配对、访问面管理 |
 | `src/host/routes/files.ts` | file | 文件域：roots/trash/uploads/image 路由块 + requireRoot/authorizedRoots/dispatchEntries/dispatchContent |
 | `src/host/routes/plugins.ts` | file | 插件域路由块：settings/plugins 清单与启停 |
@@ -373,7 +377,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/rendezvous/github.ts` | file | GitHub 会合仓库客户端（issue IL3GWH）：PAT 取登录名、建私有仓、contents 写文件、raw 地址 |
 | `src/host/rendezvous/atomgit.ts` | file | AtomGit 会合仓库客户端（issue IL3GWH）：PAT 取登录名、建私有仓、contents 写文件、raw 地址 |
 | `src/host/rendezvous/service.ts` | file | RendezvousService：令牌与房间配置持久化、立即发布、定时上报、状态 |
-| `src/host/rendezvous/addresses.ts` | file | 会合上报地址口径：只含用户勾选开启的通道（Cloudflare enabled / iroh enabled） |
+| `src/host/rendezvous/addresses.ts` | file | 会合上报地址口径：只含用户勾选开启的通道（Cloudflare / DevBridge 的 https URL；iroh ticket 另走载荷字段） |
 | `src/host/routes/registry.ts` | file | 路由注册表：path → handler 一屏总览（有序 first-match-wins，routes 为文档性字面量） |
 | `src/host/routes/settings.ts` | file | 设置域路由块：host-services/providers/models/namespaces/provider 项级读写 |
 | `src/host/routes/shared.ts` | file | 路由上下文 RouteCtx/ApiRouteCtx + 跨块 helper（sendJson/readJson/audit 幂等回放/管道工具） |
@@ -445,7 +449,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/client/cards/shared.tsx` | file | 跨卡复用的小部件与纯函数（CopyButton / formatBytes / messageOf / apiErrorKey 等） |
 | `src/client/cards/roots.tsx` | file | 根目录卡（高级设置组首位；没有它远程与隧道都被锁死） |
 | `src/client/cards/remote.tsx` | file | 远程访问卡（配对码、权限勾选、操作轮询 poll）；绑定 IP/端口表单 2026-12-04 起不上屏，实际监听从 `status` 读 |
-| `src/client/cards/tunnel.tsx` | file | 公网服务卡（会合服务 → Cloudflare 快速隧道 → iroh；Cloudflare 勾选即启停，带进度） |
+| `src/client/cards/tunnel.tsx` | file | 公网服务卡（会合服务 → Cloudflare 快速隧道 → iroh → DevBridge；Cloudflare 勾选即启停，带进度） |
 | `src/client/cards/rendezvous.tsx` | file | 会合服务分区（Gitee 登录、二维码、跟随上报），挂在隧道卡里，status/enable/publish 不受 tunnel-mode 管理锁 |
 | `src/client/cards/devices.tsx` | file | 设备卡（已配对手机、权限与吊销、DeviceRow；草稿态非编辑时跟随服务端值） |
 | `src/shared/` | dir | 双端共享契约与版本 |

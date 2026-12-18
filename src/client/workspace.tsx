@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 
 
-import type { CloudflareTunnelActivity, CloudflareTunnelState, ConfigTextResult, IrohSettings, IrohTunnelState } from './api.ts'
+import type { CloudflareTunnelActivity, CloudflareTunnelState, ConfigTextResult, DevBridgeSettings, DevBridgeTunnelState, IrohSettings, IrohTunnelState } from './api.ts'
 import { WorkspaceApi, WorkspaceApiError } from './api.ts'
 import { CardsProvider, type CardTab } from './cards/context.ts'
 import { DevicesCard } from './cards/devices.tsx'
@@ -150,6 +150,8 @@ export function AdminPanel(props: {
   // iroh 隧道（实验性第二入口）：状态也是判据 0 的输入，必须和 tunnel 同层持有。
   const [iroh, setIroh] = useState<IrohTunnelState>()
   const [irohBusy, setIrohBusy] = useState(false)
+  const [devbridge, setDevbridge] = useState<DevBridgeTunnelState>()
+  const [devbridgeBusy, setDevbridgeBusy] = useState(false)
   // 审计列表客户端分页（UI-12）：服务端一次给最多 200 条，这里控制「加载更多」每次再放 50 条。
   // 当前时间（每分钟走一格），只用于配对码倒计时（UI-10）。
   // 一键清理未使用设备：天数由用户填，默认 30 天。
@@ -218,6 +220,12 @@ export function AdminPanel(props: {
       setIroh(await props.api.irohStatus())
     } catch {
       // 未注入 iroh（旧版本/测试构建）时这里是 404，忽略即可。
+    }
+    try {
+      // DevBridge 状态同样豁免判据 0，未注入（旧构建）时 404 忽略。
+      setDevbridge(await props.api.devbridgeStatus())
+    } catch {
+      // 与 iroh 同口径：404 不代表整页失败。
     }
     try {
       const next = await props.api.status()
@@ -402,12 +410,12 @@ export function AdminPanel(props: {
   // The generated config text embeds a device token. This panel unmounts when the dialog closes,
   // which drops it from memory — no explicit teardown effect needed.
   const roots = status?.roots ?? []
-  // 隧道运行中：管理面除「隧道自身的状态/停止」外一律 403（判据 0）。此时其它卡片的写操作
-  // 注定失败，统一禁用并给出人话提示，而不是让用户点一个炸一个（重进设置页尤其明显：
-  // status 403 → roots 为空 → 所有按钮看起来莫名其妙地全灰）。
-  const managementLocked = tunnel?.running === true || iroh?.running === true
-  // iroh：保存设置 / 启动（顺带出码）/ 停止。三条动作都是管理面写操作，
-  // 隧道运行期间会被判据 0 拦住（这正是「先停再改」的设计意图）。
+  // 判据 0 只关「未豁免」的管理端点：会合设置与三条隧道的 status/settings/start/stop
+  // 全在 router.ts 的 TUNNEL_MODE_EXEMPT_PATHS 里，任意组合下都能从本机面板操作。
+  // 这里只锁远程访问 / 根目录 / 设备等真正会 403 的写操作，避免用户点一个炸一个。
+  const managementLocked = tunnel?.running === true || iroh?.running === true || devbridge?.running === true
+  // iroh：保存设置 / 启动（顺带出码）/ 停止。settings 已豁免判据 0；relay 变化且 serve
+  // 正在跑时服务端会自动重启，面板不再做「先停再改」的自锁。
   const saveIrohSettings = useCallback(async (patch: Partial<IrohSettings>): Promise<boolean> => {
     setIrohBusy(true)
     setError(undefined)
@@ -465,6 +473,63 @@ export function AdminPanel(props: {
     }
   }, [props.api, refresh, notify])
 
+  // DevBridge：保存设置 / 启动（顺带出码）/ 停止，与另两条隧道并列的写操作。
+  const saveDevbridgeSettings = useCallback(async (patch: Partial<DevBridgeSettings>): Promise<boolean> => {
+    setDevbridgeBusy(true)
+    setError(undefined)
+    try {
+      const result = await props.api.devbridgeSettings(patch)
+      setDevbridge(result.state)
+      notify('devbridgeSaved')
+      return true
+    } catch (cause) {
+      setError(cause)
+      return false
+    } finally {
+      setDevbridgeBusy(false)
+    }
+  }, [props.api, notify])
+
+  const startDevbridge = useCallback(async (): Promise<boolean> => {
+    setDevbridgeBusy(true)
+    setError(undefined)
+    setConfigText(undefined)
+    try {
+      const state = await props.api.devbridgeStart(true)
+      setDevbridge(state)
+      if (state.errorKey !== undefined || state.error !== undefined) {
+        throw new Error(state.error ?? t(state.errorKey ?? 'listenerFailed', state.errorParams ?? {}))
+      }
+      if (state.configText !== undefined) {
+        setConfigText(state.configText)
+        notify('tunnelConfigAuto')
+      } else {
+        notify('devbridgeStarted')
+      }
+      await refresh()
+      return true
+    } catch (cause) {
+      setError(cause)
+      return false
+    } finally {
+      setDevbridgeBusy(false)
+    }
+  }, [props.api, refresh, t, notify])
+
+  const stopDevbridge = useCallback(async (): Promise<void> => {
+    setDevbridgeBusy(true)
+    setError(undefined)
+    try {
+      setDevbridge(await props.api.devbridgeStop())
+      notify('devbridgeStopNotice')
+      await refresh()
+    } catch (cause) {
+      setError(cause)
+    } finally {
+      setDevbridgeBusy(false)
+    }
+  }, [props.api, refresh, notify])
+
   // 喂给各卡片的东西：只有「至少两张卡要用」的才进这里（判据见 cards/context.ts）。
   const cards = {
     api: props.api,
@@ -497,6 +562,11 @@ export function AdminPanel(props: {
     saveIrohSettings,
     startIroh,
     stopIroh,
+    devbridge,
+    devbridgeBusy,
+    saveDevbridgeSettings,
+    startDevbridge,
+    stopDevbridge,
     tunnelConfigClick,
     generateConfigForUrl,
   }

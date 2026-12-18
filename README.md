@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="./README.en.md">English</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-v4.0.0-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-v4.1.0-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-586069">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
@@ -585,184 +585,16 @@ pnpm check
 pnpm pack
 ```
 
-`pnpm check` 覆盖类型检查、文档一致性与测试；当前测试集为 **134 个测试文件 / 1618 个用例**，外加 **9 个浏览器层用例**（Playwright 实测量出的计算样式，含 375px 窄屏契约）。本轮帧上限相关 WS 用例已通过；完整门禁以合并前 `pnpm check` 为准。
+`pnpm check` 覆盖类型检查、文档一致性与测试；当前测试集为 **139 个测试文件 / 1680 个用例**（另 3 skip），外加 **9 个浏览器层用例**（Playwright 实测量出的计算样式，含 375px 窄屏契约）。本轮帧上限相关 WS 用例已通过；完整门禁以合并前 `pnpm check` 为准。
 
-`npm pack` 的产物约 **0.64 MB**（v2.6.1 实测 669,434 字节，SHA-256 `9bf0189b…2cd35`）：2.2.0 删除独立页及其编辑器依赖、并关闭 source map 之后从 1.72 MB 降下来，之后随投影透传、权限 BFF 与五维加固小幅增长。
-
-v2.5.0 在 DSH **0.2.1-rc.2** 上完成真机验证：14/14 宿主服务全部可注入、三个 jobs 端点实测通过、
-权限档位目录返回内核真实三档。**当前开发基线**为上游 `dsh-v0.3.0-rc.1`
+**当前开发基线**为上游 `dsh-v0.3.0-rc.1`
 （tag `dsh-v0.3.0-rc.1`，commit `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`），兼容范围见上文 `engines.dsh`。
 CI 覆盖 Windows、Ubuntu 和 macOS，内核档位为 `0.3.0-rc.1`（issue #36 起由两档 `0.2.x` 收成一档）。
 
-**当前 HEAD（v4.0.0）的测试集**：137 个测试文件 / **1658 个用例**（`npx vitest run` 统计，另 3 skip）。v4.0.0 是破坏性大版本：三条契约按新名重做（REST 前缀 `/dsh-remote-bridge-api`、状态目录 `dsh-remote-bridge`、管理头 `x-dsh-remote-bridge-admin`）、取消设备权限/审计体系、退役 52 个 REST  operation；v3.0.3 收进会合令牌三平台（Gitee/GitHub/AtomGit）、按机器名+端口固定上报名、面板隐藏敏感展示（issue IL3GWH/IL3GQE/IL3GOC）；v3.0.2 收进 Timeline 只读投影面（新增能力位 `mobile-timeline-v1` 与 `timeline`/`timeline-updated` 两帧，issue IL00L4）；v3.0.1 收进 DS Bot 读写访问面与团队协作写端点（issue IL2S3S）、cloudflared 限流识别与针对性退避、iroh-serve Linux 改 musl 静态编；v3.0.0 把内核基线抬到 0.3.0-rc.1 并迁移三条端点（`models/catalog` / `models/initializeDefaultModel` / `desktopFiles/canOpen`），破坏性、只认新端点；v2.28.0 的语言联动与客户端申报（331 处双语文案、`message.locale`、`X-DSH-Client`、`[client-brief]` 注入）、v2.27.x 的翻译调用面与 REST 弃用登记、v2.20 的图片块投影与短 TTL 缓存都在这条线上（明细见 `docs/project/CHANGELOG-DEV.md`）。合并前的 `pnpm check` 是完整门禁。
-
-**v2.16.0 的验证状态**：95 个测试文件 / **1073 个用例**全绿、`typecheck`/`docs:check`/构建通过。
-这一版把配置码升级成**有序候选列表**（`MOB-016`，issue IKX5K7）：一个 `DSH1:` 同时带隧道、LAN
-与虚拟网地址，隧道排第一（隧道在家在外都通，老客户端只读 `endpoints[0]` 也能用），
-「局域网优先」交给客户端探活排序（`dsh-Chat` Flutter/Harmony 已实现；历史 `dsh-companion` 已停止更新）。新增
-`composeCandidates()`；`POST /manage/config/text` 支持 `includeTunnel: true`（**缺省关** —— 生成
-文本是只读动作，不许它偷偷拉起公网入口）；`open_tunnel_config` 的回执改成要求模型把 `DSH1:`
-那一行原样放到回复第一行（IKX5N7）。**真机**：dsh-Chat 已有会话里 `/tunnel` 直接回完整配置码；
-新对话里 `/tunnel` 被当普通消息交给智能体是客户端那层的短路（dsh-Chat#IKX5MV），桥侧正常。
-
-**v2.15.0 的验证状态**：95 个测试文件 / **1060 个用例**全绿、`typecheck`/`docs:check`/构建通过。
-这一版给 dsh-Go 加一块只读「接入」面板 + 状态条（`MOB-015`，详见上文「连接客户端」与
-[API.md](docs/project/API.md)）：`package.json` 新增 `dshGo` 清单（原生插件协议 v1），新增
-`src/host/dsh-go-panel.ts`，在 `apply` 尾部用 `ctx.inject(['dshGo'], …)` 注册并三层静默降级。
-面板读数全部是视图绑定（值变了只推补丁），数据来源是 10 秒轮询 + 内容签名去重（设备/隧道变化
-不在事件总线上广播）。唯一动作是复制接入信息 —— **没有任何写操作**，理由见上。清单与中英视图
-均过 App 侧官方检查器（`sdk/plugin-kit/bin/check.mjs`）判「能显示」。**dsh-Go App 真机未联调**。
-
-**v2.14.0 的验证状态（历史；当前基线见[「从源码构建」的测试集](#从源码构建)）**：93 个测试文件 / **1021 个用例**全绿、`typecheck`/`docs:check`/构建通过。
-这一版补齐 dsh-Chat 的队列管理与目标 activation（issue IKX1ZM）：新增 `session-queues` /
-`queue-update` / `goals-get` 三帧与 `queue-item-updated` / `goal-updated` 两条推送（能力位
-`mobile-queue-v1` / `mobile-goal-activation-v1`）。队列读会话投影 `inbox`（冷会话的内核
-`session/state` 里 `queue` 是 `null`，投影才稳定），写代理内核 `session/updateQueue`；目标
-activation 走内核 `goals/get`（投影故意不含这个字段），清除后带墓碑语义不闪回。顺带修掉一处
-既有缺陷：goal 写的越权检查漏了 `await`，从来没有做过会话授权判定。未做：真机四步回归。
-
-**v2.13.0 的验证状态**：92 个测试文件 / **1003 个用例**全绿、`typecheck`/`docs:check`/构建通过；
-安卓真机跑通 15 项功能面。这一版把桥手抄的
-**31 个内核语义入口**全部换成「内核端点 + 描述符驱动」，并新增 `kernel-call` 通用调用面
-（14 条白名单端点，按 scope 与授权根两维把关，`dshrb-v1` 子协议下才生效）。
-
-九阶段落地：帧词表收口（75/67/108）→ 描述符驱动的统一调用封装 → 3a/3b/3c/3d 四批换源 →
-delta 收口与门面瘦身（629 → 304 行）→ 通用调用面 → 契约同步 → 补 11 帧 → 删 5 个死声明 →
-`chat-adapter.ts` 2 110 行拆成装配根 + 六模块。另有完工检修（白名单第二维、幂等/超时/取消三修、
-设备撤销即时生效）与两处 App 侧真机缺陷修复（设置保存丢 `op`、思考强度药丸被系统手势条吃掉）。
-未做：审批卡真机实测（本部署 approval policy = never ask）、每批 REST 逐字段快照。
-**v2.12.1 的验证状态**：82 个测试文件 / **858 个用例**全绿、`typecheck`/`docs:check`/构建通过。
-这一版修两处**实测出来的缺陷**，对外契约（wire schema / REST / Kotlin SDK）**零变更**，App 零改动。
-
-**① 大文件上传不再把宿主内存吃爆（issue #23）**：给手机传一个 100 MiB 文件，桥所在进程
-（= 宿主进程）的内存峰值实测涨到 **5.67 倍**（100 MiB → 567 MiB）—— 不报错、不掉连接、不留日志，
-只是安静地把内存吃掉然后 OOM。根因是两处「全量化」：`src/host/ws-file-transfer.ts` 的
-`uploadFinish` 校验完 SHA-256 后 `readFile(spoolPath).toString('base64')`，`src/host/bff-upload.ts`
-的 `complete` 把每块 `readFile` 出来 `Buffer.concat` 再 `toString('base64')` —— 结构下限 ≈4.67N
-（spool Buffer(N) + base64(1.33N) + 内核解码(N) + 校验用的第二份 base64(1.33N) + Uint8Array 拷贝(N)）。
-内核其实早有**流式**入口 `ctx.fileUploads.uploadStream({ sessionId, data, signal?, name? })`
-（底层 `attachments.saveFileStream` → 逐块写临时文件，内存有界），只是桥一直走 base64。
-现在两个入口都改成「**先试流式、不能流式才回落 base64**」：100 MiB 实测峰值超基线
-WS **327.1 MiB → 2.5 MiB**、REST **435.2 MiB → 46.6 MiB**。回落由**还握着字节的那一层**做
-（WS 的 spool 文件、REST 的分块文件都能重读）；内核适配层拿到的是一次性 `AsyncIterable`，
-读一次就没了，所以它只能报稳定 code `FILE_UPLOAD_STREAM_UNSUPPORTED`，不能自己回落。
-流式 RPC 超时放宽到 10 分钟（默认 10 s 对大文件不够，但**不能**设成无限）。App 侧零改动：
-`file-upload-completed` 帧字段与 `receiptId` / `attachmentId` / `bytes` 全部照旧。
-
-**② 隧道工具不再静默消失（issue #22）**：IM 里让 agent「开个隧道」，工具在**模型可见列表里根本没有**，
-插件日志里只有一行 warn。根因是 `src/host/im-command.ts` 的 `createTunnelTool` 把 `required: true`
-（布尔）写在**属性节点**上，而内核 `ToolsService.register` 无条件调 `assertSupportedJsonSchema` ——
-它只接受一个很小的子集，且 `required` **只能**出现在 `type:'object'` 节点上、顶层 `required` 必须是
-**属性名字符串数组**。两条都违反 → 注册抛错 → 插件侧把失败吞成 warn → 工具消失。
-现在属性节点去掉 `required`、顶层改成 `required: ['url','text','deviceName']`（三个返回值字段仍全必填），
-形状落回内核接受的子集。
-
-**真机复验未做**（两端都缺宿主环境）：内存实测走的是本仓真实上传链路 + 照实模拟内核落盘
-（量 `/proc/self/status` 的 `VmHWM` 单调峰值，两条路各起独立进程、payload 分片读）；
-隧道工具未在真机 IM 里调过一次。
-
-**v2.12.0 的验证状态**：81 个测试文件 / **854 个用例**全绿、`typecheck`/`docs:check`/构建通过。
-这一版让**工具调用在实时路径上可见**：`assistant/chunk` 的 `tool-call-delta`（参数流式生成，
-官方 preparing 态的数据源）与 `block-end` 的 tool-call 边界此前落进兜底分支被整帧丢弃，
-`tool/call` / `tool/result` 两类会话事件同样丢 `event.data` —— 手机端工具行没有「准备调用」
-阶段、失败没有内核错误分类（`ASK_CANCELLED` 被当普通失败）、结果只能靠防抖重拉历史才出现。
-现在 delta 扩出 `kind:'tool-call'` / `kind:'tool-call-end'`（`callId`/`name`/`argumentsDelta`
-宽容透传），新增 `chat.tool.call` / `chat.tool.result` 两类帧且 `event.data` 原样透传
-（含 `error.code`）；exit code 不是协议字段（官方客户端从结果文本尾部标记解析，桥不动）。
-同一开发线还补了 `chat.message.committed` 的 `hasReplyContent`：内核在工具执行**之前**就落库
-只含 tool-call 块的 assistant 消息，一次带工具的回合会提交多条、只有最后那条带正文，客户端
-据此区分「中途提交」与「最终回答」（判据与官方 `hasAssistantReplyContent` 逐字同义）。
-五处契约面同步（API.md / asyncapi / INTERFACES / kotlin-sdk 注释 / CHANGELOG-DEV）。
-「始终允许」键不做 —— 内核 `OUTCOMES` 无 `always`，官方 WebUI 也未接线。
-
-**v2.11.1 的验证状态**：81 个测试文件 / **851 个用例**全绿、`typecheck`/`docs:check`/构建通过。
-这一版只改挂起提问的寿命语义（issue IKVP1Q）：`PendingQuestion.deadline` 随 delegate 状态走 ——
-delegate 未决不设超时（两端同寿命，终结「电脑端有、手机端没有」），delegate rejected 才挂
-10 分钟自愈线；审批侧超时不变。真机实测：REST 驱动提问挂起 11 分钟仍在（旧代码 10 分钟摘）、
-手机冷启动后抽屉角标与会话内提问卡经 WS replay 自动出现、REST 答题后 agent 继续跑完。
-
-**v2.11.0 的验证状态**：81 个测试文件 / **851 个用例**全绿、`typecheck`/`docs:check`/构建通过。
-这一版完成 DSH 0.2.2-rc.1 适配（#15–#19）：`session/attachment` 显式引用解析（P0-1）、
-schedule 面翻新（远程 create/edit/`expectedUpdatedAt`/暂停恢复，P0-2）、inject 死引用清理
-（P1-3）、`throughSeq` 类型对齐（P1-4），以及 P2 五件套（`session/wait` 长轮询、内置命令
-词条、模型目录推送、附件元数据透出、schedule timing/target 透传）。兼容范围升为
-`engines.dsh` 下限升到 `0.2.2-rc.1`（当时的上界仍是 `0.3.0`）。**真机复验未做。**
-
-**v2.10.1 的验证状态**：81 个测试文件 / **841 个用例**全绿。这一版修两处：审批改为
-「进入即委托 + 两端竞速」（#13，电脑端审批卡不再等 10 分钟超时）与 Cloudflare 隧道 create
-的并发临时文件竞态（#11）。
-
-**v2.7.1 的验证状态**：76 个测试文件 / **701 个用例**全绿、`typecheck`/`docs:check`/构建通过。
-这一版只改 `src/host/dsh-0.2-bridge.ts` 的 `agentFor` 与对应回归测试，其余代码与 v2.7.0 逐字节相同。
-
-**v2.7.0 的验证状态**：76 个测试文件 / 698 个用例全绿、8 个 Playwright 浏览器用例
-（含 375px 窄屏契约）、`typecheck`/`docs:check`/构建通过。这一版的四项能力都在
-DSH **0.2.1-rc.3** 隔离实例上**实跑验过**，不是静态推断：插件清单返回
-`loaded: 14 / 16 / problems: 2`、模型目录里 `free:mimo-v2.6-flash-free` 带出
-`ctx=1048576`、`reuseBlank` 的四种语义逐一验过、客户端 bundle 里能找到
-`dsh-remote-bridge-plugins` 与 `sidebarRightTabs`。截图存于 `dsh-021cmp/shots/`。
-兼容性核对本身也是实测：305 个包逐个 sha256 比对，285 个代码零改动、20 个有实质改动，
-10 个硬依赖服务的提供方**全部**落在零改动名单，4 个 slot 全保留、删除 0。
 
 ## 项目信息
 
-- 当前版本：`v4.0.0`
-- **v3.0.0 是 DSH 0.3.0-rc.1 适配版（破坏性）**：内核基线抬到 `0.3.0-rc.1`，
-  `engines.dsh` = `>=0.3.0-rc.1 <0.4.0`；**内核仍在 `0.2.x` 的部署请继续用桥 `2.28.0`，不要升到本版**。
-  原因是 `0.3.0-rc.1` 把模型目录从 `session` 命名空间搬到 `models`、从 `SessionController` 搬到
-  `modelController`（`session/modelCatalog` → `models/catalog`、`session/initializeDefaultModel` →
-  `models/initializeDefaultModel`、`session/canOpenWorkspacePath` → `desktopFiles/canOpen`），
-  本版**只认新端点、不做双端点回落** —— 回落只会把「版本不对」伪装成「模型目录为空」。
-  `modelController` 不进 `inject`（inject 是硬依赖，缺席会让整个插件不激活），改走可选服务，
-  缺席时模型视图与图片交接按保守分支降级。新增 `src/host/runtime-version.ts`：内核版本低于基线时
-  **只打一条引导日志**，不参与功能判定（功能仍只由能力位决定）。
-- **v2.9.0 是团队成员（子会话）可读版**：手机端的团队面板此前只能看到成员与子会话的名字，点开读不到
-  任何内容 —— 因为 `sessions.list` 会把 `origin === 'subagent'` 的行整批滤掉（桥自己的
-  `dsh-0.2-bridge.ts:2327`，注释写明「暴露出来只会得到点开就崩的行」），子会话 id 打 `/messages`
-  必然 404；即使绕过可见性，内核 `validateAddress()` 也要求用
-  `{ kind:'subagent', parentSessionId, childSessionId, mode }` 判别联合寻址，而非普通会话地址。
-  这一版新增**受成员关系校验的只读窄口**
-  `GET /api/v1/chat/sessions/{leadSessionId}/subagents/{subagentId}/messages`：授权两步 ——
-  ① Lead 会话必须对设备可见（沿用 `requireSession`，规则一行不放宽）；② 成员关系必须由内核自己发布的
-  投影背书（`subagentCatalog[].id` 或 `agentTeam.members[].id`）。两步都过才直读历史，刻意不再调
-  `requireSession(subagentId)` —— 拆 `origin` 过滤会把「点开就崩」的行放回列表，放宽 `requireSession`
-  等于给所有会话开后门，窄口的边界最清晰。只读（非 GET 一律 405），错误码 `SUBAGENT_NOT_FOUND`
-  刻意不区分「不存在」与「不是成员」否则 id 是否存在就成了探测面。新增能力位 `subagent-history-v1`
-  （必须独立于 `history-v1`，后者对子会话永远 404 探测不到）。同版复核了 DSH 0.2.1-rc.2 → rc.5：
-  桥依赖的 19 个包中 18 个零差异，唯一差异是一行 KDoc 注释。
-- **v2.7.1 是缺陷修复版**：内核 `sessionController.resolveAgent()` 返回的是 `{ agent }` / `{ error }`
-  **包装对象**而非 Agent 本体（`dsh-api-session-controller/lib/index.js:365-368` 的 `liveAgent()` 与
-  `:221-246` 的 `resolve()` 都是这个形状），桥此前把包装对象直接当 Agent 传给 `fileUploads.upload()`，
-  内核读 `agent.session.header.origin` 就炸成
-  `DSH_TYPEERROR: Cannot read properties of undefined (reading 'header')` —— 真机表现是
-  「发文件永远 400/500，报错信息完全指不到原因」，附件上传与 agent preset 选择两条路径都挂在这里。
-  现在识别包装形状、成功解出 `.agent`、失败原样抛 `.error`（保留内核稳定 code，「会话不存在」不再
-  被压成「会话没在跑」），同时保留裸对象兼容。新增 3 条回归测试钉住三种返回形状。
-- **v2.7.0 是对齐 DSH 0.2.1-rc.3 的能力提升版**：四项 —— ①模型目录补上 `contextWindow` / `maxTokens`
-  （内核的 `ModelCatalogModel` 只有 id/name/description，容量得另走 `llm.resolveModelInfo`，桥按
-  `provider + model` 缓存 10 分钟、失败不缓存、内核自己给了就不覆盖）；②插件清单多了右侧栏形态
-  （成为 `SidebarRightTabDefinition` 提供方，DSH 0.2.1-rc.3 起该卡片可被 pin；rc.2 上正常显示但
-  没有 pin 与 More 菜单，属预期降级）；③`POST /chat/sessions` 新增可选 `reuseBlank`，对齐 0.2.1
-  桌面端「新会话回到那个工作区已有的空白会话」的语义，并跳过 preset 与请求不符的空白；
-  ④设置页新增「插件」卡片（清单 / 启停 / 检查更新）与「打开插件列表」按钮（rc.2 无
-  `pluginNavigation.openList`，故做特性检测而非版本判断）。
-- **v2.6.1 是安全修复 + 设备身份版**：修掉一个**高危**问题 —— 供应商 `baseURL` 的三个入口
-  （新建 / 修改 / 探测模型）此前不做任何校验，持有 `settings.write` 的设备可以把 baseURL
-  指向自己的服务器，内核会带着**该供应商的真实 API key** 去请求 `/models`，等于凭据直接外泄；
-  持久化变体更糟：改完 baseURL 之后正常聊天都会把 key 发过去。现在三道闸门（协议白名单、
-  私网默认拒绝 + `allowPrivateProviderHosts` 显式放行、换 host 且已有凭据时必须同时给新 key），
-  配对默认权限也从七档收到五档（不再默认给 `settings.write` 与 `files.delete`）。
-  另修「设备名永远是『Android 设备』」：桥现在从 `X-Dsh-Device` 头（UA 兜底）识别平台与型号，
-  自动把占位名换成「平台 · 型号」，并新增改名通道（手动改过的名字永不被自动覆盖）。
-- **v2.6.0 是通用设置面 + IM 入口版**：新增「按插件划分的设置命名空间」两个端点（手机端照 schema 自建表单，新装插件无需改 App），以及「人已出门、电脑还锁着」时用 IM 一句话开隧道并收回配对配置的双入口（宿主命令 `/tunnel` + 工具 `open_tunnel_config`）；另加一键清理 N 天未使用设备、移除审计页，并把「激活期降级保护」补上（apply 尾部抛错不再拆掉整条插件上下文）。
-- **v2.5.2 是全量完善版**：落地五维审计（安全/功能/性能/界面/按钮反馈）——含高危的
-  `debug/host-services` 免鉴权信息泄露修复、限流双桶、广播背压、弱 ETag、审计保留策略等，
-  并把「一键开隧道并生成令牌」做成同一次请求内搭车完成；隧道运行时管理面安全锁定，
-  仅保留「停止隧道」出口，停止后自动恢复。v2.5.1 的安全模型（开隧道时 `/manage` 403、
-  四层管理判据）保持不变，见 `docs/project/SECURITY.md` §管理面的信任边界。
-- **v2.5.1 是安全修复版**：堵住「开隧道/反代后管理面免凭据对公网开放」的远程提权（`/manage/**`
-  与回环 admin 头此前只按「TCP 来源是否回环」判定，而隧道转发进来的请求来源恒为 `127.0.0.1`），
-  并修复 `.heif` 交接图必被只读路由 415 的问题。
+- 当前版本：`v4.1.0`
 - 作者：上游 [Hakunm](https://github.com/Hakunm)，本 fork 维护 [westanke](https://github.com/westanke)
 - 仓库：[GitHub](https://github.com/westanke/dsh-remote-bridge) · [Gitee](https://gitee.com/westanke/dsh-remote-bridge)
 - npm：[`dsh-remote-bridge`](https://www.npmjs.com/package/dsh-remote-bridge)（[国内镜像](https://registry.npmmirror.com/dsh-remote-bridge)）

@@ -230,7 +230,7 @@ path/query 可能带凭据）；3.0 起审计已取消，这条追溯手段不�
 
 | # | 判据 | 拒绝时的错误码 | 为什么 |
 |---|---|---|---|
-| 0 | 我们自管的隧道**没有**在运行（`CloudflaredTunnelManager.tunnelActive === false`） | `TUNNEL_MODE_ADMIN_DISABLED` | 唯一与请求头无关的判据：隧道是我们自己拉的进程，状态握在手里，伪造不了 |
+| 0 | 我们自管的隧道**没有**在运行（三条 provider 的 `tunnelActive` 全为 `false`） | `TUNNEL_MODE_ADMIN_DISABLED` | 唯一与请求头无关的判据：隧道是我们自己拉的进程，状态握在手里，伪造不了 |
 | 1 | 请求不带任何转发头（`Forwarded` / `X-Forwarded-For` / `X-Forwarded-Host` / `X-Forwarded-Proto` / `X-Real-IP`） | `ADMIN_PROXY_FORWARDED` | 本机浏览器与 `curl 127.0.0.1` 都不会发这些头；发了就说明前面有一层不认识的反代 |
 | 2 | `Host` 是回环（`127.0.0.1` / `localhost` / `[::1]`，缺失也拒） | `ADMIN_HOST_NOT_LOOPBACK` | 公网域名与 **DNS 重绑定**都只能靠 Host 露馅 |
 | 3 | socket 来源是回环，且 `Origin` 存在时必须是回环 | `ADMIN_LOOPBACK_REQUIRED` | 修复前就有的那条，保留作兜底 |
@@ -248,21 +248,47 @@ path/query 可能带凭据）；3.0 起审计已取消，这条追溯手段不�
 ### 隧道模式下的规则
 
 - 隧道运行时 `/manage/**` 一律 403（判据 0），管理操作只能在本机 WebUI 做。
-- **例外**：`GET /manage/cloudflare/status`、`/activity`（只读）、
-  `POST /manage/cloudflare/stop`；iroh 隧道的 `/manage/iroh/{status,stop,start,settings}`
-  （2026-12-15 把 start/settings 加入豁免——两条公网入口允许并列开启，cloudflared 在跑时
-  本机面板必须仍能启动/配置 iroh，否则「会合能并存、面板启不来」）；以及会合服务卡片下的
-  全部 `/manage/rendezvous/*` 端点
-  （status/oauth-app/login/token/logout/enable/code/publish/oauth/start/oauth/callback）。
-  状态端点让面板能读到「隧道开着」这个信号并给出人话提示
-  （否则隧道一开，连这个信号也 403，面板只剩一个无法解读的失败）。
+- **例外（用户 2026-12-18 口径：会合设置 + 三条隧道设置在任意开启组合下都可操作）**：
+  `GET /manage/cloudflare/status`、`/activity`、`POST /manage/cloudflare/stop`；
+  `/manage/iroh/{status,stop,start,settings}`；`/manage/devbridge/{status,stop,start,settings}`；
+  以及会合卡片下全部 `/manage/rendezvous/*`
+  （status/oauth-app/login/token/enable/code/publish/logout/oauth/start/oauth/callback）。
+  三条入口并列的理由同 2026-12-15 iroh 那次：cloudflared 在跑时本机面板必须仍能启动/配置
+  另两条，否则「会合能并存、面板启不来」。**面板侧不得用 `managementLocked` 或自身
+  `running` 把这些控件灰掉**（`tests/tunnel-settings-always-actionable.spec.ts` 机检）；
+  iroh 保存时若服务在跑且仍启用，服务端自动用新配置重启 serve，保证「点了就生效」。
+  豁免的仍只是判据 0：判据 1/2/3 对这些端点照旧，真实隧道/反代来源照样 403；
+  `config/text` 绝不进豁免集。状态端点让面板读到「隧道开着」的信号并给出人话提示。
 - `stop` 是 v2.5.2 加入的停机出口；2026-12-14 起会合卡片整卡也豁免判据 0（用户要求隧道开启后
   卡片内容仍可操作）。起因是真机回归：隧道一开连停机端点
   也 403，本机面板没有任何体面出口（只能杀进程），同时 status 403 导致根列表刷空、主按钮
   永久禁用——「开了就关不掉、按钮全灰」。它不构成提权：①唯一效果是把管理面**重新锁回**
   判据 0（一个让系统更安全、且让隧道自身下线的动作，对隧道外攻击者毫无收益）；
   ②判据 1 仍然生效，真实隧道来源必带 `cf-*` 边缘头，打 stop 照样 403；
-  ③`config/text`（能签发令牌）与 `create` 绝不豁免。
+   ③`config/text`（能签发令牌）与 `create` 绝不豁免。
+
+### DevBridge 的安全边界（第三个 provider，2026-12-17 实测后确立）
+
+- **判据 0 覆盖三条隧道**：`src/index.ts` 的探针是
+  `() => tunnels.tunnelActive || iroh.tunnelActive || devbridge.tunnelActive`，
+  任一隧道在跑主端口管理面即关门。可证伪断言：只启动 DevBridge 时
+  `adminRefusal(req, { tunnelActive: devbridge.tunnelActive }).code === 'TUNNEL_MODE_ADMIN_DISABLED'`
+  （`tests/devbridge.spec.ts` 的 "start 拿到隧道 ID 与带 ANSI 的 URL，stop 后判据 0 的输入归零" 认领）。
+- **拓扑隔离**：DevBridge 的 `host` 只指向 `src/host/tunnel-listener.ts` 的隧道专用端口，
+  不碰主端口；隧道端口上不存在 `/manage/**`，这是与请求头无关的结构性保证。可证伪断言：
+  `tests/admin-loopback-escalation.spec.ts` 的
+  "has no management route at all on the tunnel port (端口分离，issue #26 阶段 0.2)"。
+- **特征头不可用**：实测 DevBridge 网关把 `Host` 改写成 `127.0.0.1:<port>`，且**不注入**
+  `X-Forwarded-*` / `cf-*` 请求头（它只在**响应**里给 `x-served-by` 等头），
+  所以判据 1 对它无效。不要把 DevBridge 头加进 `FORWARDING_HEADERS` 冒充防线。
+- **凭据边界（2026-12-18 用户口径调整）**：API Key 由用户在面板填一次，落
+  `<dataDir>/devbridge-tunnel.json`（0600，仅本机可读）。`publicState` 只回
+  `apiKeyConfigured` 与脱敏串 `apiKeyMasked`，完整 Key 不进状态帧、日志、审计或会合载荷。
+  `start()` 检测未登录时用保存的 Key 自动 `auth login --api-key`，并每次复用隧道前
+  `update -e` 续满有效期（公网域名 24 小时过期即失效）。execFile 参数会在本机进程表里
+  短暂可见，这是 CLI 接口的限制；Key 本身不落任何日志或普通数据库设置。
+  可证伪断言：`tests/devbridge.spec.ts` 的「公开状态不泄露完整 Key，只出配置状态与脱敏串」与
+  「未登录时用保存的 Key 自动 login，并每次把隧道有效期续满」。
 - 豁免**只针对判据 0**。判据 1/2/3 对全部豁免端点照旧生效，所以隧道来源的请求连状态端点
   也是 403 —— 它读不到隧道地址（Quick Tunnel 地址本身就是一次对外入口），
   也读不到任何其他东西。「远程能读到 running 但读不到 url」被明确**否决**了：

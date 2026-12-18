@@ -1,6 +1,19 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 4.1.0 · DevBridge 隧道（第三个公网入口，2026-12-18 发布）
+
+- 新增 `src/host/devbridge.ts`：华为 DevBridge CLI 子进程 provider（国内源下载、ANSI 输出解析、
+  隧道/端口复用、设置落盘）。API Key 落 0600 设置文件，`publicState` 只回配置状态与脱敏串；
+  未登录时自动用保存的 Key 拉起登录，每次复用隧道自动 `update -e` 续满有效期（默认 24 小时）。
+- 新增 `/manage/devbridge/{status,settings,start,stop}` 与「公网服务」卡内的 DevBridge 分区。
+  地址是普通 https，走 `config-text.ts` 既有候选表下发；wire schema / Kotlin SDK 不变。
+- 安全：DevBridge 的 `host` 指向隧道专用数据端口（管理面拓扑上不可达），判据 0 的
+  `tunnelActive` 探针扩成三 provider 汇总。实测网关不注入请求侧特征头，故不加 `FORWARDING_HEADERS`。
+- 会合地址裁剪：Cloudflare 未勾选时由 DevBridge 的 URL 顶上；只上报用户勾选开启的通道。
+- 新增 `tests/devbridge.spec.ts`（16 例），覆盖解析、生命周期、自动登录/续期、判据 0、路由与地址裁剪。
+- 验证：`pnpm check` 四道门全绿（138 文件 / 1674 用例 + docs:check + build）；未做真机面板验证（需重装插件到运行中的 profile）。
+
 ## 4.0.0 · 三条契约改名 + 取消权限/审计 + REST 大规模退役（2026-12-17 发布，破坏性）
 
 - **破坏性大版本，不做向前兼容**：三条对外契约按新名重做（REST 前缀 `/dsh-remote-bridge-api`、
@@ -26,6 +39,13 @@
   `router.ts` 与 `scripts/docs-contract.ts` 的相应登记项。
 - 文档同步：`API.md` 协议面状态表、`COMPATIBILITY.md` 迁移矩阵、`INTERFACES.md` §2/§3 路由清单。
 - 验证：`pnpm typecheck` + `pnpm docs:check` 全绿。REST 面移除导致的测试失效由 lead 统一处理。
+
+## 4.1.0 · 会合与三条隧道设置不再互相自锁（2026-12-18 发布）
+
+- 用户口径（2026-12-18）：会合设置 + Cloudflare / iroh / DevBridge 三条隧道设置在任意开启组合下都必须可操作，不得出现「A 开着 B/C 点不动」「AB 开着 C 有问题」。
+- 服务端：判据 0 豁免集本就覆盖三隧道 `status/stop/start/settings` 与会合全部端点；本轮把 iroh 的 settings 分支改成「serve 正在跑且仍启用时用新配置自动重启」，替代原先要求用户手动「先停再改」。
+- 面板：去掉 iroh / DevBridge 设置控件里 `managementLocked` 与 `|| running` 的禁用条件；`managementLockedWhileTunnel` 文案收窄为只锁远程访问与本机管理操作。
+- 机检：`tests/tunnel-settings-always-actionable.spec.ts`（禁用态 / 豁免集 / iroh 自动重启三条断言）。
 
 ## 2026-12-17 · 三条契约按新名重做（不做向前兼容）
 

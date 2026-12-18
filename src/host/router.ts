@@ -7,6 +7,7 @@ import { createBffRest, type BffRest } from './bff-rest.ts'
 import { type DshChatAdapter } from './chat-adapter.ts'
 import { type CloudflaredTunnelManager } from './cloudflared.ts'
 import { type IrohTunnelManager } from './iroh.ts'
+import { type DevBridgeTunnelManager } from './devbridge.ts'
 import { DEFAULT_CANDIDATE_SCOPE, type CandidateScope } from './config-text.ts'
 import { type WorkspaceDatabase } from './database.ts'
 import { ApiError, asApiError } from './errors.ts'
@@ -72,6 +73,10 @@ export interface RouterOptions {
    * iroh 隧道管理器（实验性，第二个 provider）。可选：不注入则 `/manage/iroh/*` 全部 404。
    */
   iroh?: IrohTunnelManager
+  /**
+   * DevBridge 隧道管理器（第三个 provider）。可选：不注入则 `/manage/devbridge/*` 全部 404。
+   */
+  devbridge?: DevBridgeTunnelManager
   /**
    * 会合服务（把当前地址加密上报到 Gitee 公开文件）。可选：不注入则
    * `/manage/rendezvous/*` 全部 404，测试不必逐条补。
@@ -172,6 +177,12 @@ export const TUNNEL_MODE_EXEMPT_PATHS = new Set([
   '/manage/iroh/stop',
   '/manage/iroh/start',
   '/manage/iroh/settings',
+  // DevBridge（第三个 provider）：host 指向隧道专用端口，管理面拓扑上不可达；
+  // status/stop/start/settings 的豁免理由与 iroh 完全相同，config/text 依旧绝不豁免。
+  '/manage/devbridge/status',
+  '/manage/devbridge/stop',
+  '/manage/devbridge/start',
+  '/manage/devbridge/settings',
   // 会合服务：隧道运行正是「地址变成公网地址」的时候，状态/开关/上报必须还能从本机
   // 面板驱动，否则用户永远报不上去。登录本身不豁免（要读凭据/写令牌）；退出必须豁免：
   // 现在登录默认拉起隧道，不豁免的话「退出 Gitee」永远被判据 0 挡在门外。

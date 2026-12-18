@@ -10,7 +10,7 @@
  *   只报隧道地址；隧道未开启/未就绪则返回空数组（调用方会报 NO_ADDRESS）。
  * - 远程访问开着 ⇒ 走 `candidateUrlsFor` 的多路候选，按会合口径重排：
  *   区域网 → IPv6 内网 → 虚拟网 → IPv6 外网 → 其他 → Cloudflare 隧道（最后），
- *   且隧道只在 `cloudflare.enabled` 时才带上。
+ *   且隧道只在 `cloudflare.enabled` 时才带上；Cloudflare 未开时用 DevBridge 顶上。
  */
 import { candidateUrlsFor, type CandidateScope } from '../config-text.ts'
 import { orderRendezvousAddresses } from './payload.ts'
@@ -20,11 +20,14 @@ export interface RendezvousAddressInput {
   remote: { remoteEnabled: boolean; port: number; host: string }
   /** Cloudflare 的上报口径：`enabled` 是用户勾选，`url` 是进程拿到的地址。 */
   cloudflare: { enabled: boolean; url: string | null }
+  /** DevBridge 的上报口径（可选，老调用方不必传）：同样只报勾选开启的。 */
+  devbridge?: { enabled: boolean; url: string | null }
   scope: CandidateScope
 }
 
 export function rendezvousAddresses(input: RendezvousAddressInput): string[] {
-  const tunnelUrl = input.cloudflare.enabled ? input.cloudflare.url : null
+  const tunnelUrl = (input.cloudflare.enabled ? input.cloudflare.url : null)
+    ?? (input.devbridge?.enabled === true ? input.devbridge.url : null)
   if (!input.remote.remoteEnabled) {
     return tunnelUrl === null ? [] : [tunnelUrl]
   }

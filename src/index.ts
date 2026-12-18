@@ -3,6 +3,7 @@ import { hostname } from 'node:os'
 import { stat } from 'node:fs/promises'
 import { AuthService } from './host/auth.ts'
 import { IrohTunnelManager } from './host/iroh.ts'
+import { DevBridgeTunnelManager } from './host/devbridge.ts'
 import { CloudflaredTunnelManager, ensureCloudflared } from './host/cloudflared.ts'
 import { DEFAULT_CONFIG_SCOPES } from './host/routes/shared.ts'
 import { DshChatAdapter } from './host/chat-adapter.ts'
@@ -240,9 +241,12 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   // iroh（实验性第二条公网入口）：二进制路径可由 IROH_SERVE_BIN 覆盖，默认 dataDir/iroh-bin。
   // 设置落盘在 `dataDir/iroh-tunnel.json`；构造时就读出来，所以面板首帧就是真值。
   const iroh = new IrohTunnelManager(dataDir)
-  // 判据 0 的输入是"任一隧道在跑"：两个 provider 并列，任何一个开着管理面都关门。
+  // DevBridge（第三条公网入口）：CLI 子进程，设置落 `dataDir/devbridge-tunnel.json`。
+  // host 指向隧道专用端口，管理面拓扑上不可达；凭据只认 CLI 本地登录态，不进桥。
+  const devbridge = new DevBridgeTunnelManager(dataDir)
+  // 判据 0 的输入是"任一隧道在跑"：三个 provider 并列，任何一个开着管理面都关门。
   const auth = new AuthService(database, {
-    tunnelActive: () => tunnels.tunnelActive || iroh.tunnelActive,
+    tunnelActive: () => tunnels.tunnelActive || iroh.tunnelActive || devbridge.tunnelActive,
   })
   const files = new FileService(database, event => events.emit(event))
   // Rebuild the pre-0.2 `apiProxy` facade over the 0.2.x host services so both
@@ -580,6 +584,15 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
         ctx.logger.warn(new Error(`dsh-remote-bridge: 恢复 iroh 隧道失败（偏好保持开启）：${String(error)}`))
       }
     }
+    // DevBridge 不受会合的 ensureReachable 管辖，独立恢复已勾选的通道。
+    if (devbridge.publicState.enabled && !devbridge.publicState.running) {
+      try {
+        if (port <= 0) throw new Error('隧道专用端口尚未监听')
+        await devbridge.start(port)
+      } catch (error) {
+        ctx.logger.warn(new Error(`dsh-remote-bridge: 恢复 DevBridge 隧道失败（偏好保持开启）：${String(error)}`))
+      }
+    }
   }
   const rendezvous = new RendezvousService({
     database,
@@ -607,9 +620,11 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     resolveAddresses: (scope) => {
       const status = remote.status()
       const cf = tunnels.publicState
+      const db = devbridge.publicState
       return rendezvousAddresses({
         remote: { remoteEnabled: status.remoteEnabled, port: status.port, host: status.host },
         cloudflare: { enabled: cf.enabled, url: cf.url },
+        devbridge: { enabled: db.enabled, url: db.url },
         scope,
       })
     },
@@ -623,6 +638,11 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   // iroh 的 ticket 是异步就绪的（serve 起来要几秒才打印），拿到后再补一次发布，
   // 否则会合点里会一直缺隧道那一条。
   const disposeRendezvousIroh = iroh.onStatus(() => {
+    if (!rendezvous.status().enabled) return
+    void rendezvous.publish().catch(() => {})
+  })
+  // DevBridge 的 URL 是 host 起来后才打印的，拿到后同样补一次发布。
+  const disposeRendezvousDevbridge = devbridge.onStatus(() => {
     if (!rendezvous.status().enabled) return
     void rendezvous.publish().catch(() => {})
   })
@@ -648,6 +668,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     remote,
     tunnels,
     iroh,
+    devbridge,
     rendezvous,
     cloudflaredBinDir,
     // 空根时现场补一次工作区根（issue #8）：启动那次可能还没工作区可登记。
@@ -774,6 +795,8 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   ctx.effect(() => async () => {
     disposeRendezvousTunnel()
     disposeRendezvousIroh()
+    disposeRendezvousDevbridge()
+    devbridge.stop()
     rendezvous.stop()
     disposeEmbedded()
     await remote.stop()

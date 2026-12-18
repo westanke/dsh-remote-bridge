@@ -50,7 +50,21 @@ export async function manageIroh(ctx: RouteCtx): Promise<boolean> {
 
   if (method === 'POST' && pathname === '/manage/iroh/settings') {
     const body = (await readJson(req, 64_000)) as Record<string, unknown>
+    const wasRunning = options.iroh.tunnelActive
     const settings = settingsFromBody(options, body)
+    // relay 变化会让 updateSettings 停掉 serve。若之前在跑且仍启用，立刻用新设置拉回来，
+    // 让「点保存」在任何隧道组合下都是完整生效的动作（用户口径：不能点了没效果）。
+    // 失败不吞：manager 的 errorKey 随 state 一起回给面板显示。
+    if (wasRunning && settings.enabled && !options.iroh.tunnelActive) {
+      const tunnelPort = options.remote.status().tunnelPort ?? 0
+      if (tunnelPort > 0) {
+        try {
+          await options.iroh.start(tunnelPort)
+        } catch {
+          // publicState.errorKey 已由 manager 设置，交给面板呈现。
+        }
+      }
+    }
     options.database.audit('admin', 'loopback-admin', 'iroh.settings', undefined, undefined, {
       // 只记口径，不记完整地址以外的内容；relayUrl 是用户自己填的公共信息。
       relayMode: settings.relayMode,

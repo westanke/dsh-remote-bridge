@@ -876,6 +876,17 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export function defaultIrohServePath` | `src/host/iroh-bin.ts` | function |
 | `export const IROH_SERVE_VERSION` | `src/host/iroh-bin.ts` | const |
 | `export async function manageIroh` | `src/host/routes/iroh.ts` | function |
+| `export class DevBridgeTunnelManager` | `src/host/devbridge.ts` | class |
+| `export class DevBridgeSettingsStore` | `src/host/devbridge.ts` | class |
+| `export function parseDevBridgeSettings` | `src/host/devbridge.ts` | function |
+| `export function devbridgeBinaryName` | `src/host/devbridge.ts` | function |
+| `export function devbridgeArchiveUrl` | `src/host/devbridge.ts` | function |
+| `export async function ensureDevBridge` | `src/host/devbridge.ts` | function |
+| `export function extractTunnelId` | `src/host/devbridge.ts` | function |
+| `export function extractTunnelUrl` | `src/host/devbridge.ts` | function |
+| `export function parseTunnelList` | `src/host/devbridge.ts` | function |
+| `export function parsePortList` | `src/host/devbridge.ts` | function |
+| `export async function manageDevbridge` | `src/host/routes/devbridge.ts` | function |
 | `export function composeCandidates` | `src/host/config-text.ts` | function |
 | `export interface CandidateSources` | `src/host/config-text.ts` | interface |
 | `export function filterCandidatesByScope` | `src/host/config-text.ts` | function |

@@ -11,9 +11,9 @@
  * ## 状态为什么住在 `AdminPanel` 而不是这里
  *
  * 这张卡用到的 `tunnel` / `tunnelBusy` / `activity` / `createTunnel` / `stopTunnel`
- * 有一半要供主壳算 `managementLocked`（隧道运行 ⇒ 除隧道自身外所有管理写操作 403），
- * 另一半还要被 `remote` 卡的「一键开隧道并出令牌」按钮消费。状态搬进这个文件，
- * 主壳就没有依据去禁用别的卡片了。所以它们经 `context.ts` 下发，见那里的长注释。
+ * 有一半要供主壳算 `managementLocked`（隧道运行 ⇒ 仅远程访问/根目录/设备等未豁免写操作 403；
+ * 会合与三条隧道设置始终可操作），另一半还要被 `remote` 卡的「一键开隧道并出令牌」按钮消费。
+ * 状态搬进这个文件，主壳就没有依据去禁用别的卡片了。所以它们经 `context.ts` 下发。
  *
  * ## 必须保住的一处判据
  *
@@ -23,6 +23,7 @@
  */
 import { useWorkspaceI18n } from '../i18n.tsx'
 import { IrohSection } from './iroh.tsx'
+import { DevBridgeSection } from './devbridge.tsx'
 import { RendezvousSection } from './rendezvous.tsx'
 import { useCards } from './context.ts'
 import { ConfigTextPanel, CopyButton } from './shared.tsx'
@@ -30,7 +31,7 @@ import { SettingsCard, tabDescKey, tabLabelKey } from './shell.tsx'
 
 export function TunnelCard(props: { open: boolean; onToggle(): void }): JSX.Element {
   const { t } = useWorkspaceI18n()
-  const { tunnel, tunnelBusy, activity, roots, copyText, createTunnel, stopTunnel, configText, generateConfigForUrl, configTextBusy, managementLocked, setError } = useCards()
+  const { tunnel, tunnelBusy, activity, roots, copyText, createTunnel, stopTunnel, configText, generateConfigForUrl, configTextBusy, setError } = useCards()
   // 勾选状态 = 「用户选了开启」或「进程确实在跑」。后者兜住升级前的存量：
   // 旧版本起的隧道没有 enabled 偏好，只看 enabled 会显示成未勾选且没有停止入口。
   const cloudflareOn = tunnel?.running === true || tunnel?.enabled === true
@@ -118,5 +119,6 @@ export function TunnelCard(props: { open: boolean; onToggle(): void }): JSX.Elem
         同一份 `configText` 经 context 下发，两处都是同一个值。 */}
     {configText !== undefined && <ConfigTextPanel result={configText} />}
     <IrohSection />
+    <DevBridgeSection />
   </SettingsCard>
 }

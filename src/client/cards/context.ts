@@ -21,7 +21,7 @@
 import { createContext, useContext } from 'react'
 
 import type { ImageHandoffSettings, RootView } from '../../shared/contracts.ts'
-import type { CloudflareTunnelActivity, CloudflareTunnelState, ConfigTextResult, IrohSettings, IrohTunnelState, WorkspaceApi } from '../api.ts'
+import type { CloudflareTunnelActivity, CloudflareTunnelState, ConfigTextResult, DevBridgeSettings, DevBridgeTunnelState, IrohSettings, IrohTunnelState, WorkspaceApi } from '../api.ts'
 import type { MessageKey, Translate } from '../i18n.tsx'
 
 /** 一张卡的标识。与 `workspace.tsx` 的 `AdminTab` 同源，这里不重复定义。 */
@@ -78,7 +78,8 @@ export interface CardsContextValue {
   // ── 隧道：remote 与 tunnel 两张卡共享，状态只能住在 AdminPanel ──────────
   //
   // 为什么状态不能搬进卡片文件：`AdminPanel.refresh()` 必须**先于、独立于** `/manage/status`
-  // 拉隧道状态（见那里的长注释），而且 `managementLocked` 要由它算出来喂给**所有**卡的禁用态。
+  // 拉隧道状态（见那里的长注释），而且 `managementLocked` 要由它算出来喂给**需要锁的卡**
+  // （远程访问 / 根目录 / 设备）。会合与三条隧道的设置端点已豁免判据 0，始终不锁。
   // 状态一旦住进 tunnel.tsx，主壳就算不出这个值了。
   //
   // 但 `remote` 卡也吃这些字段：它的「一键开隧道并自动出令牌」按钮要 `tunnel`、
@@ -114,7 +115,8 @@ export interface CardsContextValue {
   //
   // 与 Cloudflare 并列而不是替换：两条公网入口的取舍（国内打洞 vs 浏览器可直开）由用户决定，
   // 面板上是一个独立分区 + 一个总开关。状态同样住在 AdminPanel —— 它也是判据 0 的输入
-  // （iroh 在跑 ⇒ 管理面关门），必须和 `tunnel` 放在同一层才能算出 `managementLocked`。
+  // （iroh 在跑 ⇒ 未豁免的管理面关门），必须和 `tunnel` 放在同一层才能算出 `managementLocked`；
+  // 但 iroh 自己的 settings/start/stop 已豁免，不锁自己。
   iroh: IrohTunnelState | undefined
   irohBusy: boolean
   /** 保存 enabled / relayMode / relayUrl；relay 变了服务端会重启 serve。 */
@@ -123,6 +125,14 @@ export interface CardsContextValue {
   /** 启动并返回是否成功：勾选框在失败时要把本地草稿退回未勾选。 */
   startIroh(): Promise<boolean>
   stopIroh(): Promise<void>
+
+  // ── DevBridge 隧道（第三个 provider）─────────────────────────────────────
+  // 与另外两条并列；状态同样住在 AdminPanel（它是判据 0 的第三个输入）。
+  devbridge: DevBridgeTunnelState | undefined
+  devbridgeBusy: boolean
+  saveDevbridgeSettings(patch: Partial<DevBridgeSettings>): Promise<boolean>
+  startDevbridge(): Promise<boolean>
+  stopDevbridge(): Promise<void>
 }
 
 const CardsContext = createContext<CardsContextValue | undefined>(undefined)

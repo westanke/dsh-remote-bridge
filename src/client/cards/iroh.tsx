@@ -21,7 +21,7 @@ import { useCards } from './context.ts'
 
 export function IrohSection(): JSX.Element {
   const { t } = useWorkspaceI18n()
-  const { iroh, irohBusy, saveIrohSettings, startIroh, stopIroh, managementLocked } = useCards()
+  const { iroh, irohBusy, saveIrohSettings, startIroh, stopIroh } = useCards()
   // 草稿态只在这里：它不需要跨卡共享（判据见 context.ts 顶部）。
   const [relayMode, setRelayMode] = useState<IrohSettings['relayMode']>(iroh?.relayMode ?? 'ap')
   const [relayUrl, setRelayUrl] = useState<string>(iroh?.relayUrl ?? '')
@@ -100,11 +100,11 @@ export function IrohSection(): JSX.Element {
     </>}
 
     <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-      {/* 保存 relay 改动会重启 serve，所以 iroh 正在跑时禁用按钮、要求「先停再改」——
-          这是 UX 次序，不是判据 0 的 403（settings 已豁免，cloudflared 在跑也能保存）。 */}
+      {/* 三条隧道与会合的设置**任何组合下都可操作**：settings 端点已豁免判据 0，
+          服务端在 relay 变化且 serve 正在跑时会自动重启，面板不该替用户做「先停再改」的决定。 */}
       <button
         className="daw-command"
-        disabled={irohBusy || customInvalid || (running && managementLocked)}
+        disabled={irohBusy || customInvalid}
         onClick={() => { void saveIrohSettings({ enabled, relayMode, ...(relayMode === 'custom' ? { relayUrl: relayUrl.trim() } : {}) }) }}
       >{t('irohSave')}</button>
       <button

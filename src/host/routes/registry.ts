@@ -6,6 +6,7 @@
 import type { ApiRouteCtx, RouteCtx } from './shared.ts'
 import { manageCloudflare } from './cloudflare.ts'
 import { manageIroh } from './iroh.ts'
+import { manageDevbridge } from './devbridge.ts'
 import { manageStatus, manageDevicesAndAccess } from './devices.ts'
 import { rootsApi, attachmentsAndImage, manageRoots, manageFiles } from './files.ts'
 import { manageRendezvous } from './rendezvous.ts'
@@ -36,5 +37,6 @@ export const MANAGE_ROUTE_BLOCKS: readonly ManageRouteBlock[] = [
   { name: 'manageFiles', routes: ['/manage/image'], handler: manageFiles },
   { name: 'manageCloudflare', routes: ['/manage/cloudflare/status', '/manage/cloudflare/activity', '/manage/cloudflare/create', '/manage/cloudflare/stop'], handler: manageCloudflare },
   { name: 'manageIroh', routes: ['/manage/iroh/status', '/manage/iroh/settings', '/manage/iroh/start', '/manage/iroh/stop'], handler: manageIroh },
+  { name: 'manageDevbridge', routes: ['/manage/devbridge/status', '/manage/devbridge/settings', '/manage/devbridge/start', '/manage/devbridge/stop'], handler: manageDevbridge },
   { name: 'manageRendezvous', routes: ['/manage/rendezvous/status', '/manage/rendezvous/oauth-app', '/manage/rendezvous/oauth/start', '/manage/rendezvous/oauth/callback', '/manage/rendezvous/login', '/manage/rendezvous/logout', '/manage/rendezvous/enable', '/manage/rendezvous/publish', '/manage/rendezvous/code', '/manage/rendezvous/token'], handler: manageRendezvous },
 ]

@@ -192,6 +192,40 @@ export interface IrohTunnelState {
   configText?: ConfigTextResult
 }
 
+/** DevBridge 隧道（第三个 provider）的错误键，与服务端 `DevBridgeErrorKey` 同源。 */
+export type DevBridgeErrorKey =
+  | 'devbridgeErrorBinaryMissing'
+  | 'devbridgeErrorDownloadFailed'
+  | 'devbridgeErrorNotLoggedIn'
+  | 'devbridgeErrorDisabled'
+  | 'devbridgeErrorAlreadyRunning'
+  | 'devbridgeErrorExited'
+  | 'devbridgeErrorUrlTimeout'
+
+export interface DevBridgeSettings {
+  enabled: boolean
+  tunnelName: string
+  expirationHours: number
+  /** API Key：只在用户主动填写时传；留空表示保留已保存的那把。 */
+  apiKey: string
+}
+
+/** DevBridge 隧道的对外状态视图：给普通 https URL，手机端走候选表即可。 */
+export interface DevBridgeTunnelState {
+  enabled: boolean
+  running: boolean
+  url: string | null
+  tunnelId: string | null
+  tunnelName: string
+  expirationHours: number
+  apiKeyConfigured: boolean
+  apiKeyMasked: string
+  error?: string
+  errorKey?: DevBridgeErrorKey
+  errorParams?: Record<string, string | number>
+  configText?: ConfigTextResult
+}
+
 /** 创建云隧道进行中任务的阶段进度（与后端 TunnelActivity 对应）。 */
 export interface CloudflareTunnelActivity {
   stage: 'idle' | 'locating' | 'downloading' | 'unpacking' | 'starting'
@@ -507,6 +541,27 @@ export class WorkspaceApi {
 
   async irohStop(): Promise<IrohTunnelState> {
     return this.manageJson('/iroh/stop', { method: 'POST' })
+  }
+
+  // ── DevBridge 隧道（第三个公网入口，CLI 子进程；凭据只认 CLI 本地登录态）──
+  async devbridgeStatus(): Promise<DevBridgeTunnelState> {
+    return this.manageJson('/devbridge/status')
+  }
+
+  async devbridgeSettings(patch: Partial<DevBridgeSettings>): Promise<{ settings: DevBridgeSettings; state: DevBridgeTunnelState }> {
+    return this.manageJson('/devbridge/settings', { method: 'POST', body: JSON.stringify(patch) })
+  }
+
+  /** `withConfig=true` 时服务端等 URL 并把配置文本搭车返回（隧道一开管理面关门）。 */
+  async devbridgeStart(withConfig = false): Promise<DevBridgeTunnelState> {
+    return this.manageJson('/devbridge/start', {
+      method: 'POST',
+      ...(withConfig ? { body: JSON.stringify({ configText: true }) } : {}),
+    })
+  }
+
+  async devbridgeStop(): Promise<DevBridgeTunnelState> {
+    return this.manageJson('/devbridge/stop', { method: 'POST' })
   }
 
   /** 识图路径：当前值 + 出厂默认（只读）+ 兜底目录（只读）。 */
