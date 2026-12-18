@@ -68,6 +68,15 @@ describe('capability filtering at connection time', () => {
     expect(caps).toContain('chat-schedules-v1')
   })
 
+  it('drops only team-mode-v1 when the kernel agentTeams remote is absent', () => {
+    const caps = availableCapabilities({ agentTeams: false })
+    expect(caps).not.toContain('team-mode-v1')
+    expect(BRIDGE_CAPABILITIES.length - caps.length).toBe(1)
+    // 读面不依赖写 Remote：其它能力（含团队投影所在的帧面）一个不少。
+    expect(caps).toContain('session-read-v1')
+    expect(caps).toContain('ds-bot-v1')
+  })
+
   it('declares all capabilities when jobs are available', () => {
     expect(availableCapabilities({ jobs: true })).toEqual([...BRIDGE_CAPABILITIES])
   })

@@ -249,6 +249,9 @@ export type ClientFrameType =
   // 子会话历史分页（能力位 subagent-history-v1，帧版
   // `GET /chat/sessions/{leadSessionId}/subagents/{subagentId}/messages`）。
   | 'subagent-history'
+  // 团队动作会话级开关（能力位 team-mode-v1）：写帧，经 owner peer 调内核
+  // agentTeams/setEnabled；应答同名，读仍走 agent-team 帧（其数据带 enabled）。
+  | 'team-mode-set'
   | 'speech-catalog'
   | 'speech-subscribe'
   | 'speech-unsubscribe'
@@ -355,6 +358,7 @@ export const CLIENT_FRAME_TYPES: readonly ClientFrameType[] = [
   'workspace-create', 'workspace-update', 'workspace-delete', 'select-agent-preset',
   'file-upload-open', 'file-upload-chunk', 'file-upload-finish', 'file-upload-cancel',
   'file-upload-status', 'agent-team', 'subagents', 'subagent-history',
+  'team-mode-set',
   'speech-catalog', 'speech-subscribe', 'speech-unsubscribe', 'speech-configure',
   'speech-prepare', 'speech-cancel-preparation', 'speech-transcribe', 'speech-cancel',
   'schedule-catalog', 'schedule-list', 'schedule-history', 'schedule-update',
@@ -440,6 +444,8 @@ export type ServerFrameKind =
   | 'agent-team'
   | 'subagents'
   | 'subagent-history'
+  // team-mode-set 的应答同名（请求/应答共用词表，客户端按 kind 找回调）。
+  | 'team-mode-set'
   | 'speech-catalog'
   | 'speech-subscribed'
   | 'speech-unsubscribed'
@@ -774,6 +780,18 @@ export interface SessionArchiveFrame extends ClientFrame {
 export interface SessionPinFrame extends ClientFrame {
   type: 'session-pin'
   sessionId: string
+}
+
+/**
+ * 团队动作会话级开关客户端帧（能力位 `team-mode-v1`，2026-12-18）。
+ *
+ * 应答同名 `team-mode-set`，`data` 原样回显 `{sessionId, enabled, requestId?}`；
+ * 参数错、会话不可见、Remote 缺席或内核失败都走 `error` 帧（见 API.md）。
+ */
+export interface TeamModeSetFrame extends ClientFrame {
+  type: 'team-mode-set'
+  sessionId: string
+  enabled: boolean
 }
 
 /** 取消会话置顶客户端帧：应答 `session-unpinned` 带新的置顶集合。 */

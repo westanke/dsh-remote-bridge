@@ -850,7 +850,14 @@ export class MobileGatewayWsHandler {
           hostRemote: this.hostRemote,
           onQueueChanged: sessionId => this.pushes.noteQueue(sessionId),
         }),
-        team: new TeamHandler(this.chat, (frame) => this.sendFrame(webSocket, frame)),
+        // 团队动作写帧（team-mode-set）走与 session-read / ds-bot 同一份 owner 远程句柄，
+        // 会话可见性仍由 chat.isSessionAuthorized 在桥侧判（内核不做设备过滤）。
+        team: new TeamHandler(
+          this.chat,
+          (frame) => this.sendFrame(webSocket, frame),
+          this.hostRemote,
+          (principal, sessionId) => this.chat.isSessionAuthorized(principal, sessionId),
+        ),
         // 定时任务处理器始终存在：缺内核服务时由其内部回 schedule/unavailable。
         schedule: new ScheduleHandler(this.hostRemote, (frame) => this.sendFrame(webSocket, frame)),
         // 工作区变更处理器始终存在：缺内核服务时回 workspace-changes-unavailable

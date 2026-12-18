@@ -86,6 +86,19 @@ fun supportsTranslation(capabilities: List<String>): Boolean =
     MOBILE_CAPABILITY_TRANSLATION in capabilities
 
 /**
+ * 团队动作会话级开关能力位（2026-12-18，dsh-remote-bridge `team-mode-v1`）。
+ *
+ * 写帧 `team-mode-set` 经桥以 owner peer 调内核 `agentTeams/setEnabled`；桥探测到内核
+ * 目录里没有该端点时不发位，此时客户端应隐藏开关，而不是发一帧等 `UNKNOWN_TYPE`。
+ * 读面（`agent-team` 帧的 `enabled`）不依赖此位，老桥也能读投影。
+ */
+const val MOBILE_CAPABILITY_TEAM_MODE: String = "team-mode-v1"
+
+/** hello 的 `capabilities` 里有没有 [MOBILE_CAPABILITY_TEAM_MODE]。 */
+fun supportsTeamMode(capabilities: List<String>): Boolean =
+    MOBILE_CAPABILITY_TEAM_MODE in capabilities
+
+/**
  * `/ws/mobile` 的凭证载体。三种二选一，与服务端 `onConnection` 的判定顺序一致：
  * 1. [Pairing] → 子协议 `dsh-pair.<code>`，**必须**带 `X-DSH-Device-ID`；
  * 2. [Token] → 子协议 `dsh-auth.<token>`（推荐，浏览器/受控环境下不必自定义头）；
@@ -607,6 +620,40 @@ class MobileGatewayClient(
     fun unsubscribe() {
         sendRaw(buildJsonObject { put("type", "unsubscribe") })
     }
+
+    /**
+     * 团队动作会话级开关写帧（能力位 `team-mode-v1`，2026-12-18）。
+     *
+     * 回同名帧 `team-mode-set`，`data` = `{sessionId, enabled, requestId?}`；参数、
+     * 会话可见性、Remote 在场与内核失败的判定都在桥侧，失败走 `error` 帧并被
+     * [request] 抛成 [MobileGatewayException]。`enabled` 必须是布尔，不能传 0/1。
+     */
+    fun teamModeSet(
+        sessionId: String,
+        enabled: Boolean,
+        requestId: String = "req-${requestSeq.incrementAndGet()}",
+        timeoutMs: Long = 30_000,
+    ): MobileFrame = request(
+        "team-mode-set",
+        mapOf("sessionId" to JsonPrimitive(sessionId), "enabled" to JsonPrimitive(enabled)),
+        requestId,
+        timeoutMs,
+    )
+
+    /**
+     * 读团队投影（`agent-team` 帧）。`data.enabled` 与 `data.agentTeam.enabled` 都是
+     * 布尔（缺省 false），`members` / `tasks` / `projectionState` 语义不变。
+     */
+    fun agentTeam(
+        sessionId: String,
+        requestId: String = "req-${requestSeq.incrementAndGet()}",
+        timeoutMs: Long = 30_000,
+    ): MobileFrame = request(
+        "agent-team",
+        mapOf("sessionId" to JsonPrimitive(sessionId)),
+        requestId,
+        timeoutMs,
+    )
 
     /**
      * 这条连接能不能处理某个客户端帧（`hello.frames` 判据，2026-11-28 起）。

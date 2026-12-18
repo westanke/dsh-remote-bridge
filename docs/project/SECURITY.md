@@ -757,6 +757,23 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
     `fallback:'inline-base64'`，由客户端决定怎么改；桥不在服务端悄悄换协议。
     断言：同文件的回落用例。
 
+## 团队动作会话开关（team-mode-v1，2026-12-18 起）
+
+新增写帧 `team-mode-set` 经 owner peer 调内核 `agentTeams/setEnabled`，内核**不做设备过滤**，
+所以可见性必须在桥侧判定。可证伪的断言（每条都有测试认领）：
+
+1. **不可见会话绝不触达内核**：`team-mode-set` 在参数校验后先过 `chat.isSessionAuthorized`
+   （与 session-read / ds-bot 同一注入面）；不可见统一回 `SESSION_FORBIDDEN`，假 remote 的
+   `invoke` 调用数必须为 0。断言：`tests/ws-team-mode.spec.ts` 的越权用例。
+2. **没有第二把钥匙**：`agentTeams` 在 `KERNEL_DENIED_NAMESPACES` 里，客户端不能借
+   `kernel-call` 通用面绕过专用帧；能力位只在 `agentTeams` 服务在场且内核 **Remote**
+   注册表真有 `agentTeams/setEnabled` 时声明（它在 `typert.remotes`，不是 `typert.local`）。
+   断言：`tests/ws-team-mode.spec.ts` 的探测用例 + 现有 `kernel-allowlist` 用例。
+3. **上游错误不透原文**：内核 `ok:false` 或抛错一律回固定码 `team-mode-set/failed` + 固定
+   文案，不回显可能带宿主绝对路径的 upstream message。断言：同文件的内核失败用例。
+4. **无 Remote 不静默**：缺 owner 句柄时写帧回 `team-mode-set/unavailable`，能力位也不发；
+   只读的 `agent-team` 帧仍可用。断言：同文件的 unavailable 用例与能力过滤用例。
+
 ## 路径威胁
 
 wire path 拒绝绝对路径、盘符、UNC、反斜杠、空字节、空段、`.` 和 `..`。服务从已解析的真实根开始逐段 `lstat`；中间 symlink/junction 一律拒绝，末端链接不能读取内容，删除时只处理链接本身。

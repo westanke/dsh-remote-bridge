@@ -75,6 +75,13 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // 子会话被 `sessions.list` 刻意滤掉，`history-v1` 那条路径对子会话 id 永远 404 ——
   // 客户端拿 history-v1 探测不到「这个桥能不能读团队成员的历史」。依据是新路径本身。
   'subagent-history-v1', // 帧 subagent-history + GET /chat/sessions/{leadSessionId}/subagents/{subagentId}/messages
+  // 团队动作会话级开关（2026-12-18）：读沿用 `agent-team` 帧（其 agentTeam 投影本就带
+  // enabled），写是新帧 `team-mode-set`，经 owner peer 调内核 `agentTeams/setEnabled`。
+  // 依据 = AsyncAPI 帧 team-mode-set；随 agentTeams Remote 在场而声明（见
+  // CAPABILITY_REQUIREMENTS 的 agentTeams 键与 index.ts 的周期探测）。**从未声明的后果**：
+  // 客户端会把「老桥没有这个帧」误判成「本机没有团队配置」，开关入口直接消失而不是
+  // 点了才收到 UNKNOWN_TYPE —— 能力位是客户端区分这两种状态的唯一判据。
+  'team-mode-v1', // WS: agent-team（enabled 字段）+ team-mode-set → team-mode-set
   'turn-cancel-v1', // POST /chat/runs/{id}/cancel
   'session-config-v1', // GET /chat/sessions/{id}/models、PUT …/model、PUT …/agent-preset
   'commands-v1', // GET/POST /chat/sessions/{sessionId}/commands
@@ -321,6 +328,19 @@ export interface CapabilityFlags {
    * 不能把 apply 期的「没探到」钉成永久 false。
    */
   dsBot?: boolean
+  /**
+   * 内核 `agentTeams` Remote 在场（Typert 目录里有 `agentTeams/setEnabled` 端点）时
+   * `team-mode-v1` 才有效。
+   *
+   * 判据不用「调一次看看」：`agentTeams` 唯一的方法是写操作 `setEnabled`，拿它当探针
+   * 会真的改用户设置。改判 cordis 服务 `agentTeams` 在场 +（内核有 remotes 注册表时）
+   * `agentTeams/setEnabled` 真的在 **`typert.remotes`** 目录里（它在 Remote 面，不在
+   * `typert.local`，拿 local catalog 判会永远探不到）。每 15s 现读（AgentTeamsProbe），
+   * 插件晚于桥注册也能补上。
+   * 缺席时不发位：`team-mode-set` 帧回 `team-mode-set/unavailable`，而「读」仍可用
+   * （agent-team 投影不依赖这个 Remote）。
+   */
+  agentTeams?: boolean
 }
 
 const CAPABILITY_REQUIREMENTS: Readonly<Partial<Record<string, keyof CapabilityFlags>>> = {
@@ -355,6 +375,8 @@ const CAPABILITY_REQUIREMENTS: Readonly<Partial<Record<string, keyof CapabilityF
   // DS Bot 只读面：dsBot Remote 缺席时帧回 ds-bot/unavailable，不发位。
   'ds-bot-v1': 'dsBot',
   'ds-bot-write-v1': 'dsBot',
+  // 团队动作开关：agentTeams Remote 缺席时写帧只会回 unavailable，不发位。
+  'team-mode-v1': 'agentTeams',
 }
 
 /**

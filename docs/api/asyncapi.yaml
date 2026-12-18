@@ -874,6 +874,22 @@ components:
         projection (otherwise `SUBAGENT_NOT_FOUND`, 404) and then pages the
         kernel history with `beforeSeq` / `maxMessages` unchanged.
 
+        **Team mode** (`team-mode-v1`, 2026-12-18): `agent-team` now answers
+        `data.enabled` (boolean, mirrored inside `data.agentTeam.enabled`) in
+        addition to `members` / `tasks` and the unchanged three-state
+        `projectionState`. The write side is `team-mode-set`
+        `{ sessionId, enabled, requestId? }` → same-kind
+        `{ sessionId, enabled, requestId? }`. The bridge first checks that the
+        device can see the session (`SESSION_FORBIDDEN` otherwise — no kernel
+        call), then invokes `agentTeams/setEnabled` on an owner peer. Bad
+        parameters answer `MISSING_PARAMS` / `INVALID_PARAMS`; a missing
+        Remote answers `team-mode-set/unavailable`; kernel failures answer
+        `team-mode-set/failed` with a fixed message (upstream text is never
+        relayed). The capability is only declared when the `agentTeams` service
+        is present and (on kernels exposing a Remote catalog) `agentTeams/setEnabled`
+        is registered on the **Remote** face (`typert.remotes`, not `typert.local`);
+        re-probed every 15s so a late plugin registration is picked up.
+
         **Session pinning** (`session-pin-v1`, 2026-11-28): `session-pin` /
         `session-unpin` take exactly `{ sessionId }` and answer
         `session-pinned` / `session-unpinned` with
@@ -1016,6 +1032,8 @@ components:
             # 子会话历史（2026-11-28，能力位 subagent-history-v1）：与 REST
             # GET /chat/sessions/{lead}/subagents/{id}/messages 同一适配层。
             - subagent-history
+            # 团队动作会话开关（team-mode-v1，2026-12-18）：写帧。
+            - team-mode-set
             # 队列与目标 activation（issue IKX1ZM，ws-queues.ts / ws-goals.ts）。
             # session-queues / queue-update 读写的都是 inbox 投影，写代理内核
             # session/updateQueue；goals-get 代理内核 goals/get（投影不含 activation）。
@@ -1159,7 +1177,7 @@ components:
         The file-management replies (`file-written`, `file-renamed`,
         `file-deleted`, `trash-list`, `trash-restored`), the workspace-lifecycle
         replies (`workspace-updated`, `workspace-deleted`) and
-        `subagent-history` are all request answers: each echoes the request's
+        `subagent-history`, `team-mode-set` are all request answers: each echoes the request's
         `requestId`, and paths inside them are always **root-relative** — an
         absolute host path never appears in a frame (the same rule as the REST
         error bodies).
@@ -1268,6 +1286,8 @@ components:
             - agent-team
             - subagents
             - subagent-history
+            # team-mode-set 的应答同名（team-mode-v1，2026-12-18）。
+            - team-mode-set
             - host
             # 队列与目标 activation（issue IKX1ZM）。前两种是请求应答，
             # 后两种是**主动推送**（整份快照；进 REQUEST_ID_ECHO_EXCLUDED_KINDS）。

@@ -52,6 +52,7 @@ import {
 import { DshSettingsAdapter } from './host/settings-adapter.ts'
 import { createHostRemoteServices } from './host/ws-host-services.ts'
 import { DsBotProbe } from './host/ws-ds-bot.ts'
+import { AgentTeamsProbe, agentTeamsRemoteAvailable } from './host/ws-team.ts'
 import { DsBotSessionIndex } from './host/ds-bot-sessions.ts'
 import { PLUGIN_VERSION } from './shared/version.ts'
 
@@ -287,6 +288,12 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     available => dsBotSessions.applyAvailability(available),
   )
   const stopDsBotProbe = dsBotProbe.start()
+  // 团队动作会话开关（team-mode-v1）：agentTeams Remote 可能晚于桥 apply 注册。
+  // 唯一方法 setEnabled 是写操作，不能拿来探活；判据是 cordis 服务 agentTeams 在场
+  // + （内核有 remotes 注册表时）该端点在 Remote 目录里 —— 注意它在 typert.remotes
+  // 而不是 typert.local，拿 local catalog 判会永远探不到。每 15s 现读、不缓存。
+  const agentTeamsProbe = new AgentTeamsProbe(() => agentTeamsRemoteAvailable(reflect))
+  const stopAgentTeamsProbe = agentTeamsProbe.start()
   // 内核端点目录（issue #26 阶段 2）：登记表读得到什么就抄什么，**只读**。
   //
   // **必须惰性读**（issue #26 检修，真机实测）：本机 DSH 0.2.2-rc.4 上，桥的 apply
@@ -658,6 +665,8 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     ...kernelCapabilityFlags(resolveKernelCatalog()),
     sessionRead: reflect?.get?.('sessionStatus', false) !== undefined && hostRemote.services !== undefined,
     dsBot: hostRemote.services !== undefined && dsBotProbe.available,
+    // 写帧要经 typertGateway 的 owner 句柄，且内核必须真的注册了 agentTeams Remote。
+    agentTeams: hostRemote.services !== undefined && agentTeamsProbe.available,
   }))
   router = new ApiRouter({
     database,
@@ -803,6 +812,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     await router.dispose()
     await hostRemote.dispose()
     stopDsBotProbe()
+    stopAgentTeamsProbe()
     database.close()
   }, 'dsh-remote-bridge lifecycle')
   const status = remote.status()

@@ -257,6 +257,7 @@
   `dshrb-v1` 或内核服务缺席时回 `NOT_IMPLEMENTED`。
 - 连接即推 `hello`：`{kind:'hello', protocol:3, capabilities, frames, authenticated, device, port, clients, maxFrameBytes}`；能力位与 §3.4 同源（`src/host/capabilities.ts`）。`frames`（2026-11-28）是**本连接实际能处理的客户端帧 type**，去重 + 字典序（`availableClientFrames()`；`dsh-mobile-v1` 连接不含 `kernel-call`/`kernel-call-cancel`），给客户端一个帧级可用性判据，不必拿能力位反推 REST 面。协商到 `dshrb-v1` 时，`hello` **之后**再推一帧 `kernel-endpoints`（白名单 ∩ 目录，含每个端点的 `scope`/`stream`/`wires`/`summary`）。
 - **帧面补齐（2026-11-28）**：`file-write` / `file-rename` / `file-delete`（能力位 `file-write-v1`）、`trash-list` / `trash-restore`（`file-trash-v1`）、`workspace-update` / `workspace-delete`（`workspace-manage-v1`）、`subagent-history`（`subagent-history-v1`）全部落在既有域处理器里（`ws-files.ts` / `ws-sessions.ts` / `ws-team.ts`，不新增文件），背后与（现已删除的）REST 端点共用同一套 `FileService`/`chat.*Workspace`/`chat.subagentHistory`。写类帧只收根内相对路径；`file-list` 以「`rootId` + 相对 `path`」为主，宿主绝对路径仅作兼容且仍过授权根 realpath 校验。`SHA256_MISMATCH` 是 `file-write` 的 `expectedSha256` 前置条件不满足码（`error-codes.ts` 的 state 组）。
+- **团队动作会话开关（2026-12-18）**：`agent-team` 回包新增布尔 `data.enabled`（镜像在 `data.agentTeam.enabled`，缺省 false、非布尔按 false，三态投影语义不变）；写帧 `team-mode-set {sessionId, enabled, requestId?}` → 同名应答（`error` 帧回 `MISSING_PARAMS` / `INVALID_PARAMS` / `SESSION_FORBIDDEN` / `team-mode-set/unavailable` / `team-mode-set/failed`），落在既有 `TeamHandler`（`src/host/ws-team.ts`，仍不新增源文件）。该帧以 owner peer 调内核 `agentTeams/setEnabled`（`agentTeams` 在 kernel-call 拒绝名单里，无通用调用面），会话可见性在桥侧先判。能力位 `team-mode-v1` 由 `AgentTeamsProbe` 每 15s 现读：cordis 服务 `agentTeams` 在场 +（内核有 remotes 注册表时）`agentTeams/setEnabled` 在 **`typert.remotes`** 里才发位（Remote 面不是 local 面；写方法不能拿来探活，避免真改用户设置）。
 - 客户端帧 `{type:…}`：**清单不在此抄第二份**（抄了必漂 —— 本行此前就漏过 file-upload-*、agent-team/subagents、speech-* 与 schedule-* 家族）。权威是
   `src/host/ws-protocol.ts` 的 `ClientFrameType` 联合类型，逐条说明见 [API.md](API.md) 的
   「客户端→服务端帧」表。只有两条子协议专属项需要在这里点名：`kernel-call` /
@@ -706,6 +707,8 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `attachHostServices` | `src/host/ws-handler.ts` | method（注入全局模型目录与文件浏览依赖） |
 | `attachRemoteServices` | `src/host/ws-handler.ts` | method（注入内核可选 typert 远程服务，定时任务/语音代理） |
 | `export class TeamHandler` | `src/host/ws-team.ts` | class |
+| `export class AgentTeamsProbe` | `src/host/ws-team.ts` | class（`team-mode-v1` 的 15s 目录探测） |
+| `export const AGENT_TEAMS_SET_ENABLED_ENDPOINT` | `src/host/ws-team.ts` | const（能力探测判据 = `agentTeams/setEnabled`） |
 | `export class GoalsHandler` | `src/host/ws-goals.ts` | class（投影读 + goals Remote 写；goals-get 读 activation，goal-clear 回墓碑 ref） |
 | `export type GoalChangeNotice` | `src/host/ws-goals.ts` | type（目标变更回调：clear 带墓碑，其余不带） |
 | `export interface MessageTextPart` | `src/host/chat/message-text.ts` | interface（type: 'text' \| 'quote'，text） |

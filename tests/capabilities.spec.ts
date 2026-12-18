@@ -211,6 +211,10 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   'ds-bot-write-v1': {
     asyncapi: ['ds-bot-write', 'ds-bot-write-result'],
   },
+  // 团队动作会话级开关（2026-12-18）：依据是 AsyncAPI 写帧名；读帧 agent-team 老桥也有，
+  // 不能当依据（否则会误判老桥支持写）。运行时探测面（agentTeams Remote 在不在）由
+  // CAPABILITY_REQUIREMENTS 过滤，依据表只钉契约字面量。
+  'team-mode-v1': { asyncapi: ['team-mode-set'] },
 }
 
 describe('bridge capability declaration', () => {
