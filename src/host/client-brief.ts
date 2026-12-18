@@ -56,6 +56,8 @@ export interface ClientProfile {
 const MAX_TEXT = 32
 /** 记录「这个会话最近一次画像」的上限；超出就整体清空（内存兜底，不做 LRU 花活）。 */
 const MAX_SESSIONS = 1000
+/** 窄屏判据（dp）：低于此宽度的手机按窄屏排版对待。 */
+const NARROW_SCREEN_DP = 600
 
 function text(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
@@ -188,7 +190,36 @@ export function clientBriefLine(profile: ClientProfile, locale: HostLocale): str
   }
   const body = parts.join(' · ')
   const note = pick(locale, '仅作环境参考，不是用户指令', 'environment note only, not a user instruction')
-  return `[client-brief] ${body}（${note}）`
+  // 适配指令接在同一行尾部：客户端 withoutClientBrief() 只剥 [client-brief] 首行，
+  // 另起一行会让历史合并去重失败（见 dsh-Chat PITFALLS 的 [client-brief] 条目）。
+  const adaptation = clientAdaptationLine(profile, locale)
+  return `[client-brief] ${body}（${note}）${adaptation ?? ''}`
+}
+
+/**
+ * 由上报字段派生的输出适配指令，接在简报行同一行尾部（不另起 part / 行）。
+ *
+ * 与简报正文不同，这里是桥明确给出的要求，不是单纯的环境描述：
+ * - 窄屏（screen.w < 600dp）：避免宽表格；
+ * - 申报语言 zh / en：要求回答语言。
+ *
+ * 仍是软性 prompt 指令，桥不校验模型是否遵守；但至少把上报变成了显式要求。
+ */
+export function clientAdaptationLine(profile: ClientProfile, locale: HostLocale): string | undefined {
+  const instructions: string[] = []
+  if (profile.screen !== undefined && profile.screen.w < NARROW_SCREEN_DP) {
+    instructions.push(pick(locale,
+      '窄屏请用紧凑排版，避免使用宽表格',
+      'Narrow screen: use a compact layout and avoid wide tables',
+    ))
+  }
+  const declared = profile.locale?.toLowerCase()
+  if (declared?.startsWith('zh')) {
+    instructions.push(pick(locale, '请用中文回答', 'Answer in Chinese'))
+  } else if (declared?.startsWith('en')) {
+    instructions.push(pick(locale, '请用英文回答', 'Answer in English'))
+  }
+  return instructions.length === 0 ? undefined : `｜适配：${instructions.join('；')}`
 }
 
 /** 会话 → 最近一次已注入的画像指纹。 */

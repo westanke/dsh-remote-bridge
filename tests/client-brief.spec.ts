@@ -95,6 +95,20 @@ describe('clientBriefLine', () => {
     expect(line).toContain('not a user instruction')
   })
 
+  it('appends screen/language adaptation instructions on the same line', () => {
+    const profile = parseClientBrief(JSON.stringify(IPHONE))
+    const zh = clientBriefLine(profile as never, 'zh')
+    expect(zh).toContain('窄屏请用紧凑排版，避免使用宽表格')
+    expect(zh).toContain('请用中文回答')
+    const en = clientBriefLine(profile as never, 'en')
+    expect(en).toContain('Narrow screen: use a compact layout and avoid wide tables')
+    expect(en).toContain('Answer in Chinese')
+    const wide = parseClientBrief(JSON.stringify({ ...IPHONE, screen: { w: 900, h: 600, dpr: 2 } }))
+    expect(clientBriefLine(wide as never, 'zh')).not.toContain('窄屏请用紧凑排版')
+    const noLocale = parseClientBrief(JSON.stringify({ name: 'dsh-chat', screen: { w: 360, h: 780, dpr: 3 } }))
+    expect(clientBriefLine(noLocale as never, 'zh')).not.toContain('请用中文回答')
+  })
+
   it('omits unknown pieces instead of printing "unknown"', () => {
     const profile = parseClientBrief(JSON.stringify({ name: 'x', locale: 'fr' }))
     const line = clientBriefLine(profile as never, 'zh')

@@ -82,6 +82,7 @@ describe('message 帧 × 客户端环境简报', () => {
     const texts = textParts(calls[0]?.parts ?? [])
     expect(texts[0]).toContain('[client-brief]')
     expect(texts[0]).toContain('dsh-chat 1.0.61')
+    expect(texts[0]).toContain('窄屏请用紧凑排版')
     expect(texts[1]).toBe('你好')
     expect(sent.at(-1)?.kind).toBe('sent')
   })
