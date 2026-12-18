@@ -1,6 +1,14 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 4.3.0 · 会合地址全量上报 + Cloudflare 隧道并存（2026-12-18 发布）
+
+- 会合载荷改为上报**所有已启用通道**的地址：Cloudflare 与 DevBridge 两条隧道只要勾选开启就都上报，不再二选一（issue IL46ST）；未勾选通道的残留 URL 仍被过滤。
+- 会合地址排序调整：局域网 IPv4 → 局域网 IPv6 → 虚拟网 → 公网 IPv4 → 公网 IPv6 → Cloudflare → DevBridge（新增 devbridge 档排最后，公网 IPv4 移到 IPv6 之前）；`endpoints` 里 iroh 插在第一条隧道之前。同步 `API.md` 契约。
+- 其他隧道在跑时也能从本机面板新开 Cloudflare：`/manage/cloudflare/create` 加入判据 0 豁免集，勾选框去掉 `roots.length===0` 依赖（issue IL46RQ）。**只放开判据 0**：本机可开（201），带 `cf-*` 边缘头的隧道来源仍 403 `ADMIN_PROXY_FORWARDED`，`config/text` 绝不豁免；`SECURITY.md` 同步可证伪断言。
+- 客户端 `dsh-Chat` 无需联动：只读扁平 `addresses`、不解析 `endpoints`，且已识别 devbridge 档。
+- 验证：`pnpm check` 全绿（1708 用例，3 skipped），含 `tests/rendezvous*.spec.ts`、`tests/tunnel-create-config.spec.ts`、`tests/tunnel-settings-always-actionable.spec.ts` 回归。
+
 ## 4.2.0 · 会话级「智能体团队动作」开关帧（2026-12-18 发布）
 
 - 新增 `/ws/mobile` 写帧 `team-mode-set {sessionId, enabled, requestId?}`：经 owner peer 调内核 `agentTeams/setEnabled`（会话级），先验会话可见性，无 Remote / 内核失败回结构化错误帧；回帧 `enabled` 以服务端为准。
