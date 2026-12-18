@@ -45,7 +45,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS 不进这档装包 smoke：本 job 的全部步骤里，只有两条 `if` 且都只针对
+        # ubuntu-latest（见下方 web smoke），macOS 与 Windows 走的是完全相同的步骤——
+        # 装包 smoke 是跨平台纯 JS，Windows 档已等价验证。真正需要 macOS 运行时的
+        # typecheck/test/docs/build/pack 在 core matrix 的 macos-latest 两档都跑过。
+        # 保留 macos 在这里不增加任何覆盖，只因 GitHub 免费账户 macos-latest runner
+        # 全局稀缺（实测连续 7 次排队 15min 被平台 cancel，steps=[]/runner=none，
+        # 从未执行），让整个 run 恒红、掩盖 core macOS 已绿的事实。
+        os: [ubuntu-latest, windows-latest]
         # 与 package.json 的 engines.dsh（>=0.3.0-rc.1 <0.4.0）对齐。
         #
         # 为什么现在只有一档：`0.3.0-rc.1` 是这条区间的**唯一**已发布版本 ——
