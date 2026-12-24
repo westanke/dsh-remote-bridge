@@ -247,14 +247,14 @@ export class SessionHandler {
         // 3.0：客户端只持 rootId + 根内相对路径（与 directory-create 同模型）。
         // 按 id 选根，路径按根内相对处理，FileService 侧逐段 realpath 复核防逃逸。
         const selected = roots.find(item => item.id === rootIdHint)
-        if (selected === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'No authorized root with that id.')
+        if (selected === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'No root with that id is registered.')
         rootId = selected.id
         relative = requestedPath.replace(/^\/+/, '')
       } else {
         // 向后兼容：老客户端传宿主绝对路径（双侧 realpath 归一后取最长匹配根）。
         const match = await matchAuthorizedRootResolved(resolvePath(requestedPath), roots)
         if (match === undefined) {
-          throw new ApiError(403, 'PATH_OUTSIDE_ROOTS', 'The workspace path is outside the authorized roots.')
+          throw new ApiError(403, 'PATH_OUTSIDE_ROOTS', 'The workspace path is outside the registered roots.')
         }
         rootId = match.rootId
         relative = match.path

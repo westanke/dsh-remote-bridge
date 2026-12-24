@@ -1,6 +1,16 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 4.4.1 · 清理 3.0 授权目录过期文案（2026-12-25 发布）
+
+- 3.0 取消授权目录/设备 scope 判定后，26 处 `ApiError` 英文 message 仍保留
+  "authorized roots" / "this device may access" 等旧语义，现统一改为
+  "registered root(s)" 等中性表述；**错误码与判定逻辑不变**，
+  `/roots/resolve` 404 响应体仍带 `error.code`（`PATH_OUTSIDE_ROOTS` / `PATH_NOT_FOUND`）。
+- `openapi.yaml` 与 `API.md` 同步 3.0 口径，去掉 `Requires files.read` 与「设备授权根」描述，
+  写明客户端应读 404 的 `error.code` 而非只看 HTTP 状态码（配合 dsh-Chat v3.2.2 修复误译）。
+- 补 2026-12-20 隐私铁律同步（`AGENTS.md` / `.gitignore` 屏蔽 `private/`）。
+
 ## 4.4.0 · DevBridge 有效期与隧道名 + Cloudflare 限流重试（2026-12-18 发布）
 
 - DevBridge 默认有效期 24 → 720 小时，自动隧道名改用基于计算机名的**纯 ASCII 稳定格式**

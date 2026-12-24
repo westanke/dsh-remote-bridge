@@ -194,12 +194,12 @@ export const accessMethods = {
 
   requireAuthorizedRoot(this: ChatAdapterInternals, principal: Principal, rootId: string): StoredRoot {
     if (false) {
-      throw new ApiError(403, 'ROOT_FORBIDDEN', 'This device is not authorized for the requested root.')
+      throw new ApiError(403, 'ROOT_FORBIDDEN', 'The requested root is not available.')
     }
     // 合成盘符根（`all-paths:D`）不落 roots 表，`getRoot` 必然查不到 —— 那不是
     // 「根不存在」，而是它本来的样子；对它的放行判据只有上面那道授权位。
     const root = rootById(this.database, rootId)
-    if (root === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'The authorized root does not exist.')
+    if (root === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'The root does not exist.')
     return root
   },
 

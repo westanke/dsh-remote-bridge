@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="./README.en.md">English</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-v4.4.0-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-v4.4.1-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-586069">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
@@ -110,14 +110,14 @@ dsh plugin --profile web add ./dsh-remote-bridge-<ver>.tgz
 
 ## 第一次使用
 
-1. 打开 DSH 设置，进入「手机设置」；默认落在「根目录」页）。
-2. 在「根目录」页默认添加允许管理的DSH当前目录。
+1. 打开 DSH 设置，进入「手机设置」；默认展开「远程访问」卡片。
+2. 在「高级设置 → 根目录」确认 DSH 当前工作区已作为默认根登记（可按需添加更多目录）。
 3. 需要连接手机时，进入「远程访问」，填写绑定 IP 和端口并保存。
 4. 点击“启用并创建配对”，再将十分钟内有效的一次性配对码填入 App。
-5. 在手机 App 的文件页里选择授权根，即可浏览和编辑文件。
+5. 配对即全权限：手机 App 可直接访问全部已登记根下的文件，无需逐设备勾选目录或权限。
 6. 嫌地址会变、不想每次手抄时，在「公网服务」卡里开 **Gitee 会合服务**（见[下一节](#gitee-会合服务桥地址自动同步)）；之后手机端「用 Gitee 账号自动获取地址」即可。
 
-远程访问只有在至少存在一个授权根时才能开启。安装插件本身不会把服务暴露到局域网，未启用时只监听回环地址。
+远程访问需要至少存在一个已登记根，且先保存绑定 IP 与端口。安装插件本身不会把服务暴露到局域网，未启用时只监听回环地址。
 
 ## 你可以做什么
 
@@ -134,14 +134,14 @@ dsh plugin --profile web add ./dsh-remote-bridge-<ver>.tgz
 
 ### 桌面端设置面板
 
-入口在 DSH 设置里，标题为「手机设置」。设置区**内联渲染**，不另开弹窗；主列表三张折叠卡片平铺，可多张同时展开，默认展开「远程访问」；授权根目录收在「高级设置」组里（没根目录就没有可授权的落点），点开照旧能改：
+入口在 DSH 设置里，标题为「手机设置」。设置区**内联渲染**，不另开弹窗；主列表三张折叠卡片（远程访问 / 公网服务 / 设备）平铺，可多张同时展开，默认展开「远程访问」；根目录收在「高级设置」组里：
 
 | 分区 | 用途 |
 | --- | --- |
-| 根目录 | 添加、移除授权目录并设置显示名称；DSH 当前的工作区会作为**默认根**自动登记（不可删除，但可正常访问） |
+| 根目录（高级设置） | 添加、移除已登记根目录并设置显示名称；DSH 当前的工作区会作为**默认根**自动登记（不可删除，但可正常访问） |
 | 远程访问 | 设置绑定 IP / 端口，选地址范围（局域网 / 外网+虚拟网 / 隧道+IPv6 / 全部），启用远程访问并创建配对码；码下面直接列出这批地址 |
 | 公网服务 | 自上而下：**Gitee 会合服务**、**Cloudflare Quick 隧道**、**iroh 隧道**。会合负责让手机自动跟随地址，两条隧道各有一个「是否开启」勾选，勾上即启动；会合只上报已开启的通道（见下一节） |
-| 设备 | 查看设备权限与根目录授权、随时撤销；底部是 dsh-Chat 的 Gitee / GitHub 下载二维码（指向两站 Releases 列表页） |
+| 设备 | 查看已配对设备（名称 / 平台 / 型号 / 最近活跃）、改名与随时撤销；底部是 dsh-Chat 的 Gitee / GitHub 下载二维码（指向两站 Releases 列表页） |
 
 
 ### Gitee 会合服务：桥地址自动同步
@@ -244,16 +244,15 @@ dsh-Chat 1.0.57 起会先列 `hosts/` 目录、把账号下的每台桥都读出
 桥同时配套两个客户端仓，二者连的是同一套接口：
 
 - **[dsh-companion](https://github.com/westanke/dsh-companion)（[Gitee](https://gitee.com/westanke/dsh-companion)）** —— Android 客户端，上游 [dsh-android-app](https://github.com/Hakunm/dsh-android-app) 的 fork。**已停止维护更新**，仅作历史参考。
-- **[dsh-Chat](https://github.com/westanke/dsh-Chat)（[Gitee](https://gitee.com/westanke/dsh-Chat)）** —— Flutter 版（`app/`，Android 已发版 1.0.62，含 iOS 通道与 HarmonyOS Flutter-OH 宿主）。协议基线要求桥 ≥ 2.10.0（协议 v3，子协议 `dsh-mobile-v1`）；`X-DSH-Client` 申报与帧内 `locale` 由 1.0.62 起提供（老客户端不带头时按中文兜底）。
+- **[dsh-Chat](https://github.com/westanke/dsh-Chat)（[Gitee](https://gitee.com/westanke/dsh-Chat)）** —— Flutter 版（`app/`，Android / iOS / HarmonyOS Flutter-OH 三端同源，当前 v3.2.x）。协议基线要求桥 ≥ 2.10.0（协议 v3，子协议 `dsh-mobile-v1`），3.0 起按全权限模型对接。
 
 **另外：dsh-Go 里也有一块「接入」面板（v2.15.0 起）**。dsh-Go 有一套原生插件协议 —— 插件
 在 `package.json` 的 `dshGo` 里声明条目、在宿主进程内注册视图函数，App 直接画。我们用它放一个
-**只读**仪表盘：远程访问状态、监听端口、局域网接入地址、Cloudflare 隧道、授权根数量与已授权
+**只读**仪表盘：远程访问状态、监听端口、局域网接入地址、Cloudflare 隧道、已登记根数量与已配对
 设备清单（名字 / 平台 / 型号 / 最近活跃），外加输入区一条状态条（`远程已开 · 2 台` / `仅本机`），
 点按进入面板。唯一动作是「复制接入信息」。
 
-**它是只读的，刻意如此**：开关远程访问、生成配对码、撤销设备这些写操作在 WebUI 里由设备令牌 +
-权限位 + 隧道运行时关门的鉴权守着，而 dsh-Go 连接的身份是内核客户端，与本插件的设备表**没有
+**它是只读的，刻意如此**：开关远程访问、生成配对码、撤销设备这些写操作在 WebUI 里由回环管理面鉴权守着，而 dsh-Go 连接的身份是内核客户端，与本插件的设备表**没有
 映射** —— 放一个写按钮，等于让任意 dsh-Go 客户端绕过管理面去改安全状态。要打开这个口子，得先
 有「dsh-Go 连接 → 本插件设备/权限」的对应关系，那是另一个决策（见 [SECURITY.md](docs/project/SECURITY.md)）。
 
@@ -371,15 +370,15 @@ http://192.168.1.126:3090,http://100.64.250.1:3090#48291-30675
 
 - 十分钟有效且只能使用一次的配对码。
 - 256 位设备令牌，服务器只保存摘要。
-- 可撤销的设备权限与独立根目录授权。
+- 配对即全权限：3.0 起不再有设备级 scope / 逐设备根目录授权，撤销设备即时失效。
 - 配对、认证和普通请求分别限流。
-- 审计记录操作类型和对象，但不记录令牌、文件正文或聊天正文。
-- 新增根目录不会自动授权给已经配对的设备。
+- 审计 helper 在 3.0 为 no-op，不再落审计记录。
+- 新增根目录对所有已配对设备立即可见。
 - 供应商 `baseURL` 只能指向公网 http(s) 地址；把「已经存有凭据」的供应商换到新 host
   还必须同时提供新的 API key —— 因为内核会带着那把 key 去请求这个地址，这是凭据边界，
   不只是 SSRF。
 
-只有来自回环地址的管理界面可以添加根目录、调整设备权限、生成配对码、修改监听设置和永久清理回收站；桌面设置面板不再提供回收站入口（手机 App 与 REST 文件接口照旧）。
+只有来自回环地址的管理界面可以添加根目录、改名或撤销设备、生成配对码、修改监听设置和永久清理回收站；桌面设置面板不再提供回收站入口（手机 App 与 REST 文件接口照旧）。
 
 ### 自建 LLM（ollama / LM Studio）
 
@@ -402,7 +401,7 @@ allowPrivateProviderHosts:
 
 - wire path 统一使用 `/`。
 - 拒绝绝对路径、盘符、UNC、反斜杠、空字节以及 `.`、`..` 路径段。
-- 每次操作逐段检查 symlink、junction 和 reparse point，禁止借助链接逃出授权根。
+- 每次操作逐段检查 symlink、junction 和 reparse point，禁止借助链接逃出已登记根。
 - 删除末端链接时只删除链接本身，不递归进入链接目标。
 - 临时保存文件放在目标目录中，避免跨挂载点替换失败。
 
@@ -434,7 +433,9 @@ REST 是「一问一答」：客户端得知道每个操作的路径，服务端
 没有立刻消失——老客户端还要用，没有帧等价物的读面（后台任务、待处理审批/提问、子会话历史、附件字节）也继续留着，
 见 [API.md 的「协议面状态与弃用表」](./docs/project/API.md#协议面状态与弃用表2026-11-20-起)。
 
-**REST 是老协议**：已冻结、只减不增，逐端点弃用表（替代帧 + 最早移除版本 3.0.0）见 [API.md 的「协议面状态」](./docs/project/API.md)。下表保留给未升级的客户端与没有帧等价物的能力。**已发布的客户端不受影响**：21 个已弃用 operation 在 3.0.0 之前照常工作。
+**REST 是老协议**：已冻结、只减不增，3.0.0 已删除 52 个有帧替代或已弃用的端点，逐端点清单见
+[API.md 的「协议面状态」](./docs/project/API.md)。下表只列**永久例外**（浏览器直连 / 配对前 / 无帧等价物）；
+会话、文件传输、工作区等新能力一律走 `/ws/mobile` 帧。
 
 REST 基址：
 
@@ -452,26 +453,15 @@ Authorization: Bearer DEVICE_TOKEN
 | --- | --- |
 | `GET /healthz` | 查看服务状态、API 版本和插件版本 |
 | `POST /pairings/exchange` | 使用一次性配对码换取设备令牌 |
-| `GET /devices/self` | 查看当前设备、权限和根目录授权 |
-| `GET /roots` | 列出设备可访问的文件根 |
+| `POST /devices/auto-pair` | 会合点同账号自动配对（发生在 WS 握手前） |
+| `GET /roots`、`GET /roots/resolve` | 已登记根清单与绝对路径映射（`resolve` 404 响应体带 `error.code`） |
 | `GET/POST/PATCH/DELETE /roots/{rootId}/entries` | 列目录、新建、移动、重命名和移入回收站 |
 | `GET/PUT /roots/{rootId}/content` | 读取、Range 下载、上传和带 ETag 保存 |
 | `GET /trash`、`POST /trash/{id}/restore` | 查看与恢复回收项 |
-| `GET/POST /chat/workspaces` | 列出或登记 DSH 工作区 |
-| `PATCH/DELETE /chat/workspaces/{id}` | 重命名或移除工作区登记 |
-| `GET/POST /chat/sessions` | 列出或创建会话 |
-| `PATCH /chat/sessions/{id}` | 重命名会话 |
-| `POST /chat/sessions/{id}/fork` | 分叉会话 |
-| `POST /chat/sessions/{id}/archive` | 归档会话 |
-| `GET/POST /chat/sessions/{id}/messages` | 读取历史、发送消息或追加引导 |
-| `GET/POST /chat/sessions/{id}/commands` | 列出或执行 host 斜杠命令 |
-| `GET/POST /chat/sessions/{id}/approvals...` | 查看和处理待审批操作 |
-| `GET /chat/sessions/{id}/models`、`PUT .../model` | 读取模型目录并切换模型或思考强度 |
-| `PUT /chat/sessions/{id}/agent-preset` | 在首条消息前切换 Agent |
-| `POST /chat/runs/{id}/cancel` | 取消正在运行的会话 |
-| `GET/POST/PATCH/DELETE /settings/...` | 管理供应商、凭据状态、模型发现和自定义供应商 |
-| `WS /ws/mobile` | **第一协议面**：双向帧（消息、历史、审批、提问、文件、插件、排程、语音） |
-| `WS /events` | 老协议：**广播 WS**（桌面/浏览器用），仅作断线兜底 |
+| `GET /attachments/{attachmentId}` | 附件字节 |
+| `GET /image-handoff`、`/manage/*` | 免令牌只读图片交接与回环管理面 |
+
+实时通道：`WS /ws/mobile`（**第一协议面**，双向帧）与 `WS /events`（老协议广播 WS，仅作断线兜底）。
 
 完整字段、响应和错误模型见 [OpenAPI 3.1](./docs/api/openapi.yaml)，实时事件格式见 [AsyncAPI](./docs/api/asyncapi.yaml)。仓库同时提供 [Kotlin SDK](./kotlin-sdk/README.md)。
 
@@ -481,23 +471,11 @@ Authorization: Bearer DEVICE_TOKEN
 {"error":{"code":"ERROR_CODE","message":"Readable message","requestId":"..."}}
 ```
 
-## 设备权限
+## 设备与根目录（3.0 起配对即全权限）
 
-| Scope | 允许的操作 |
-| --- | --- |
-| `chat.read` | 查看工作区、会话、消息、TODO、命令和审批 |
-| `chat.write` | 管理工作区与会话、发消息、切换配置、执行命令和处理审批 |
-| `files.read` | 浏览、读取和下载文件，查看回收站 |
-| `files.write` | 新建、编辑、上传、移动和重命名 |
-| `files.delete` | 将文件或目录移入插件回收站 |
-| `settings.read` | 查看供应商有效配置和凭据是否已配置 |
-| `settings.write` | 修改供应商、写入凭据和创建自定义供应商 |
-
-设备还必须获得相应 `rootId` 的授权。权限和根目录授权都可以在本机 WebUI 的“设备”页随时修改。
-
-**新增的权限是配对前在「远程访问」里勾选的**：勾什么，生成的配对码就带什么；APP 输入配对码后这些权限随设备一起生效。已在用的设备则到「设备」里点它的「权限」修改。
-
-默认勾选是五档 —— `chat.read`、`chat.write`、`files.read`、`files.write`、`settings.read`，**刻意不含** `files.delete` 与 `settings.write`。你仍然可以自己勾上；默认值只是不再替你做这个决定。
+3.0 取消了设备级 scope 和逐设备 `rootIds` 授权：配对成功后，设备即可访问本机**全部已登记根**，
+不再有「勾选权限 / 勾选授权目录」的步骤。根目录仍由本机 WebUI 的「高级设置 → 根目录」统一管理；
+设备列表用于查看名称 / 平台 / 型号 / 最近活跃、改名与撤销。
 
 ### 设备名与型号
 
@@ -505,9 +483,9 @@ Authorization: Bearer DEVICE_TOKEN
 
 平台判定优先看客户端上报的 `X-Dsh-Device: <platform>/<model>` 头，没有就从 `User-Agent` 兜底。**型号只认客户端上报**：OkHttp 与 ArkWeb 的默认 UA 里都没有机型，桥不会去猜 —— 猜错的型号比没有型号更糟。
 
-在「设备」页点「权限」可以直接改名。**你手动改过的名字不会再被自动覆盖**；自动生成的名字在设备上报了新身份时仍会更新。设备名只用于显示与排查，不参与任何授权判断。
+在「设备」页可以直接改名。**你手动改过的名字不会再被自动覆盖**；自动生成的名字在设备上报了新身份时仍会更新。设备名只用于显示与排查，不参与任何授权判断。
 
-**撤销一台设备会直接把它从数据库里删除**，不是打个标记留着；它的授权随之清除，但审计记录（谁在什么时候撤了谁）会保留。
+**撤销一台设备会直接把它从数据库里删除**，不是打个标记留着；其令牌即时失效。
 
 ## 升级与卸载
 
@@ -519,7 +497,7 @@ dsh plugin --profile web remove dsh-remote-bridge
 
 默认状态保存在当前 `DSH_HOME` 下的 `dsh-remote-bridge` 目录（3.x 起按新名重做，旧 `dsh-workspace` 目录不自动迁移）。卸载插件不会自动删除状态目录或回收站，以免误删尚未恢复的数据。
 
-插件改名（2.0.4）不会改变这个目录名：升级后原有的授权根配置与回收站仍在原处，无需迁移。
+插件改名（2.0.4）不会改变这个目录名：升级后原有的根目录配置与回收站仍在原处，无需迁移。
 
 ## 兼容性与已知限制
 
@@ -567,7 +545,7 @@ DSH 的 cordis 注入属性（`ctx.attachments` / `ctx.fileUploads`）是惰性�
 
 **“启用并创建配对”按钮不可用**
 
-先添加至少一个授权根。如果刚修改过绑定 IP 或端口，还需要先保存监听设置。
+确认已登记至少一个根目录，且绑定 IP 与端口的监听设置已保存。
 
 **手机无法连接**
 
@@ -582,10 +560,10 @@ DSH 的 cordis 注入属性（`ctx.attachments` / `ctx.fileUploads`）是惰性�
 ```sh
 pnpm install --frozen-lockfile
 pnpm check
-pnpm pack
+npm pack --pack-destination artifacts
 ```
 
-`pnpm check` 覆盖类型检查、文档一致性与测试；当前测试集为 **139 个测试文件 / 1682 个用例**（另 3 skip），外加 **9 个浏览器层用例**（Playwright 实测量出的计算样式，含 375px 窄屏契约）。本轮帧上限相关 WS 用例已通过；完整门禁以合并前 `pnpm check` 为准。
+`pnpm check` 覆盖类型检查、文档一致性与测试；当前测试集为 **140 个测试文件 / 1723 个用例**（另 3 skip），外加 **4 个浏览器层用例**（Playwright 实测量出的计算样式）。完整门禁以合并前 `pnpm check` 为准。
 
 **当前开发基线**为上游 `dsh-v0.3.0-rc.1`
 （tag `dsh-v0.3.0-rc.1`，commit `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`），兼容范围见上文 `engines.dsh`。
@@ -594,10 +572,10 @@ CI 覆盖 Windows、Ubuntu 和 macOS，内核档位为 `0.3.0-rc.1`（issue #36 
 
 ## 项目信息
 
-- 当前版本：`v4.4.0`
+- 当前版本：`v4.4.1`
 - 作者：上游 [Hakunm](https://github.com/Hakunm)，本 fork 维护 [westanke](https://github.com/westanke)
 - 仓库：[GitHub](https://github.com/westanke/dsh-remote-bridge) · [Gitee](https://gitee.com/westanke/dsh-remote-bridge)
 - npm：[`dsh-remote-bridge`](https://www.npmjs.com/package/dsh-remote-bridge)（[国内镜像](https://registry.npmmirror.com/dsh-remote-bridge)）
 - 许可证：[GNU Affero General Public License v3.0](./LICENSE)
 - Android 客户端：dsh-companion（[GitHub](https://github.com/westanke/dsh-companion) · [Gitee](https://gitee.com/westanke/dsh-companion)），上游 [dsh-android-app](https://github.com/Hakunm/dsh-android-app) 的 fork；**已停止维护更新**，仅作历史参考
-- 主要客户端仓：dsh-Chat（[GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)），内含 Flutter 版（Android 1.0.62，含 iOS 通道与 HarmonyOS Flutter-OH 宿主）
+- 主要客户端仓：dsh-Chat（[GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)），内含 Flutter 版（Android / iOS / HarmonyOS Flutter-OH 三端同源，当前 v3.2.x）

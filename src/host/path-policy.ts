@@ -37,10 +37,10 @@ export async function canonicalRoot(input: string): Promise<string> {
   try {
     canonical = await realpath(path.resolve(input))
   } catch {
-    throw new ApiError(400, 'ROOT_INVALID', 'The authorized root does not exist or cannot be resolved.')
+    throw new ApiError(400, 'ROOT_INVALID', 'The root does not exist or cannot be resolved.')
   }
   const info = await stat(canonical)
-  if (!info.isDirectory()) throw new ApiError(400, 'ROOT_INVALID', 'The authorized root must be a directory.')
+  if (!info.isDirectory()) throw new ApiError(400, 'ROOT_INVALID', 'The root must be a directory.')
   return canonical
 }
 
@@ -80,7 +80,7 @@ export async function resolveAuthorizedPath(
     }
   }
 
-  if (!isPathInside(root, current)) throw new ApiError(403, 'PATH_OUTSIDE_ROOT', 'The path escaped its authorized root.')
+  if (!isPathInside(root, current)) throw new ApiError(403, 'PATH_OUTSIDE_ROOT', 'The path escaped its registered root.')
   return { absolutePath: current, exists: true, leafIsLink: false }
 }
 

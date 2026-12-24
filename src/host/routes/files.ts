@@ -42,7 +42,7 @@ export async function rootsApi(ctx: ApiRouteCtx): Promise<boolean> {
     // 两侧字面不同就匹配不上（macOS 的 /var → /private/var 尤其明显）。
     const match = await matchAuthorizedRootResolved(path.resolve(requested), authorizedRoots(ctx, principal))
     if (match === undefined) {
-      throw new ApiError(404, 'PATH_OUTSIDE_ROOTS', 'The path is not inside any root this device may access.')
+      throw new ApiError(404, 'PATH_OUTSIDE_ROOTS', 'The path is not inside any registered root.')
     }
     sendJson(res, 200, await inspectResolvedPath(requireRoot(ctx, principal, match.rootId), match.path))
     return true
@@ -250,12 +250,12 @@ export function requireRoot(ctx: RouteCtx, principal: Principal, rootId: string)
     const synthetic = syntheticRootFor(rootId)
     if (synthetic !== undefined) {
       if (!allowAllPathsFor(principal)) {
-        throw new ApiError(403, 'ROOT_FORBIDDEN', 'This device is not authorized for the requested root.')
+        throw new ApiError(403, 'ROOT_FORBIDDEN', 'The requested root is not available.')
       }
       return synthetic
     }
     const root = ctx.options.database.getRoot(rootId)
-    if (root === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'The authorized root does not exist.')
+    if (root === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'The root does not exist.')
     return root
   }
 

@@ -230,7 +230,7 @@ export class DsBotHandler {
     try {
       if (this.remote === undefined) throw new ApiError(503, UNAVAILABLE, UNAVAILABLE_MESSAGE)
       if (DS_BOT_WRITE_ALL_ROOTS_ENDPOINTS.has(endpoint) && !hasAllRoots(principal) && !this.autoGrantAllRoots) {
-        throw new ApiError(403, 'FORBIDDEN_SCOPE', 'This DS Bot write needs access to all authorized paths.')
+        throw new ApiError(403, 'FORBIDDEN_SCOPE', 'This DS Bot write needs access to all registered roots.')
       }
       const rawState = await this.fetchState(principal, AbortSignal.timeout(CALL_TIMEOUT_MS))
       const visibility = await this.visibilityFor(principal, rawState)

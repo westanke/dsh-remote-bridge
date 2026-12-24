@@ -187,7 +187,7 @@ export const sessionsMethods = {
     }))
     const path = wireRelative(root.realPath, value.workspace.path)
     if (path === undefined) {
-      throw new ApiError(403, 'WORKSPACE_OUTSIDE_ROOT', 'The created DSH workspace is outside the authorized root.')
+      throw new ApiError(403, 'WORKSPACE_OUTSIDE_ROOT', 'The created DSH workspace is outside the registered roots.')
     }
     return {
       id: value.workspace.workspaceId,
@@ -209,7 +209,7 @@ export const sessionsMethods = {
     }))
     const renamed = (await this.visibleWorkspaces(principal, [value.workspace]))[0]
     if (renamed === undefined) {
-      throw new ApiError(403, 'WORKSPACE_OUTSIDE_ROOT', 'The renamed DSH workspace is outside the authorized roots.')
+      throw new ApiError(403, 'WORKSPACE_OUTSIDE_ROOT', 'The renamed DSH workspace is outside the registered roots.')
     }
     return { ...renamed, rootId: workspace.rootId, path: workspace.path }
   },
@@ -436,7 +436,7 @@ export const sessionsMethods = {
       payload: { sessionId, ...(atSeq === undefined ? {} : { atSeq }) },
     }))
     if (!await this.isSessionAuthorized(principal, value.sessionId)) {
-      throw new ApiError(403, 'SESSION_FORK_OUTSIDE_ROOT', 'The forked session is outside the authorized roots.')
+      throw new ApiError(403, 'SESSION_FORK_OUTSIDE_ROOT', 'The forked session is outside the registered roots.')
     }
     invalidateSessions(principal)
     return value.sessionId

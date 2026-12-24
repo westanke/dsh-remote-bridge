@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="./README.md">中文</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-v4.4.0-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-v4.4.1-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-586069">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
@@ -37,7 +37,7 @@ The interface is bilingual and defaults to Chinese, and **the strings the bridge
 
 The desktop entry lives **inside your DSH settings**: look for the section titled **📱 Phone settings**, which renders collapsible cards inline (three in the main list plus an Advanced settings group) — no second dialog. It is settings-only and contains **no file tree**: the standalone page `/dsh-workspace` and its file tree and CodeMirror editor were deleted in 2.2.0. The reason and the cost are covered in "No file-management UI on the desktop" below.
 
-Remote access remains disabled until a local administrator chooses a bind address, port, and initial device permissions.
+Remote access remains disabled until a local administrator chooses a bind address and port and registers at least one root. Since 3.0, pairing grants full access — no per-device scopes or root grants.
 
 ![Phone settings — the Roots card, open by default](assets/screenshots/panel-roots.png)
 
@@ -113,13 +113,13 @@ dsh plugin --profile web add ./dsh-remote-bridge-<ver>.tgz
 
 ## First connection
 
-1. Open DSH settings and go to **Phone settings** (it lands on **Roots**).
-2. Add a local directory under **Roots** and give it a recognizable label.
+1. Open DSH settings and go to **Phone settings** (it lands on **Remote** expanded).
+2. Under **Advanced settings → Roots**, confirm the current DSH workspace is registered as the default root; add more directories if needed.
 3. For mobile access, go to **Remote**, enter the bind IP and port, and save them.
 4. Select **Enable and create pairing**, then enter the ten-minute one-time code in the app.
-5. In the phone app's file page, select that root to browse and edit files.
+5. Pairing grants full access: the phone app can browse and edit files under **all registered roots** without per-device scope or root selection.
 
-Remote access cannot be enabled before at least one root exists. Installing the plugin does not expose it to the LAN; it listens on loopback until a local administrator enables remote access.
+Remote access requires at least one registered root. Installing the plugin does not expose it to the LAN; it listens on loopback until a local administrator enables remote access.
 
 ## Features
 
@@ -140,10 +140,10 @@ The entry lives in DSH settings under the title **Phone settings**. It renders t
 
 | Section | Purpose |
 | --- | --- |
-| Roots (Advanced) | Add or remove authorized directories and set display labels. The current DSH workspace is registered automatically as a **default root** — it cannot be removed, but it stays fully accessible |
+| Roots (Advanced) | Add or remove registered root directories and set display labels. The current DSH workspace is registered automatically as a **default root** — it cannot be removed, but it stays fully accessible |
 | Remote | Set bind IP/port, pick an address range (LAN / WAN+private net / tunnel+IPv6 / everything), enable remote access, and create pairing codes — the addresses appear right under the code |
 | Public services | Top to bottom: **Gitee rendezvous**, **Cloudflare Quick tunnel**, **iroh tunnel**. Rendezvous keeps the phone following the address; each tunnel has its own **enable** checkbox and starts as soon as it is checked; rendezvous reports only the channels you enabled (see the next section) |
-| Devices | Inspect and revoke device scopes and per-root grants; the dsh-Chat Gitee / GitHub download QR codes sit at the bottom |
+| Devices | Inspect paired devices (name / platform / model / last seen), rename or revoke them; the dsh-Chat Gitee / GitHub download QR codes sit at the bottom |
 
 The sidebar gear button was **removed**: having the entry in both the sidebar and the settings page gave one thing two starting points. The in-conversation **Files** tab is gone too, so the desktop now has exactly one entry point.
 
@@ -244,18 +244,18 @@ depends on the relay location; that is the main variable in the experimental pha
 Two client repositories are listed side by side; both talk to the same bridge:
 
 - **[dsh-companion](https://github.com/westanke/dsh-companion) ([Gitee](https://gitee.com/westanke/dsh-companion))** — the Android client, a fork of the upstream [dsh-android-app](https://github.com/Hakunm/dsh-android-app). **No longer maintained or updated**; kept for historical reference only.
-- **[dsh-Chat](https://github.com/westanke/dsh-Chat) ([Gitee](https://gitee.com/westanke/dsh-Chat))** — Flutter (`app/`, Android 1.0.62 released, with the iOS channel and the HarmonyOS Flutter-OH host). It targets bridge ≥ 2.10.0 (protocol v3, `dsh-mobile-v1` subprotocol); `X-DSH-Client` declarations and the in-frame `locale` ship from 1.0.62 (older clients send neither and fall back to Chinese).
+- **[dsh-Chat](https://github.com/westanke/dsh-Chat) ([Gitee](https://gitee.com/westanke/dsh-Chat))** — Flutter (`app/`, Android / iOS / HarmonyOS Flutter-OH from one codebase, currently v3.2.x). It targets bridge ≥ 2.10.0 (protocol v3, `dsh-mobile-v1` subprotocol) and uses the full-access model since 3.0.
 
 **There is also an "Access" panel inside dsh-Go (v2.15.0 onwards)**. dsh-Go has a native plugin
 protocol: a plugin declares entries in its `package.json` under `dshGo` and registers view functions
 in the host process, and the app draws them itself. We use it for a **read-only** dashboard —
-remote-access state, listening port, LAN access address, Cloudflare tunnel, root count, and the
-authorized device list (name / platform / model / last seen) — plus a one-line strip above the
+remote-access state, listening port, LAN access address, Cloudflare tunnel, registered root count, and the
+paired device list (name / platform / model / last seen) — plus a one-line strip above the
 composer (`Remote on · 2` / `Local only`) that opens the panel when tapped. Its only action is
 "copy access info".
 
 **Read-only on purpose**: switching remote access, minting pairing codes and revoking devices are
-write operations guarded in the WebUI by device tokens, scope bits and the tunnel runtime. A dsh-Go
+write operations guarded by the loopback admin surface in the WebUI. A dsh-Go
 connection is an ordinary kernel client and has **no mapping** to this plugin's device table, so a
 write button there would let any dsh-Go client bypass the admin surface and change security state.
 Opening that door needs a "dsh-Go connection → plugin device/permission" mapping first — a separate
@@ -369,10 +369,10 @@ The following controls remain active over both HTTP and HTTPS:
 
 - ten-minute, single-use pairing codes;
 - 256-bit device tokens stored server-side only as digests;
-- revocable scopes and per-root grants;
+- since 3.0, pairing grants full access to every registered root (no per-device scopes or root grants); revoking a device revokes its token immediately;
 - separate rate limits for pairing, authentication failures, and normal requests;
-- audit records that omit tokens, file bodies, and chat bodies;
-- no automatic access to roots added after a device was paired;
+- the audit helper is a no-op since 3.0;
+- newly registered roots are immediately visible to all paired devices;
 - provider `baseURL` changes are limited to public http(s) destinations, and moving a
   provider that already stores a credential to a new host also requires a fresh API key
   (the kernel sends that key to the address, so this is a credential boundary, not just SSRF).
@@ -445,26 +445,15 @@ Authorization: Bearer DEVICE_TOKEN
 | --- | --- |
 | `GET /healthz` | Service, API, and plugin version |
 | `POST /pairings/exchange` | Exchange a one-time code for a device token |
-| `GET /devices/self` | Current device, scopes, and root grants |
-| `GET /roots` | Granted file roots |
+| `POST /devices/auto-pair` | Same-account auto-pairing from rendezvous (before WS handshake) |
+| `GET /roots`, `GET /roots/resolve` | Registered roots and absolute-path mapping (404 body carries `error.code`) |
 | `GET/POST/PATCH/DELETE /roots/{rootId}/entries` | List, create, move, rename, and trash entries |
 | `GET/PUT /roots/{rootId}/content` | Read, Range download, upload, and ETag-safe save |
 | `GET /trash`, `POST /trash/{id}/restore` | List and restore trash items |
-| `GET/POST /chat/workspaces` | List or register DSH workspaces |
-| `PATCH/DELETE /chat/workspaces/{id}` | Rename or remove workspace registrations |
-| `GET/POST /chat/sessions` | List or create sessions |
-| `PATCH /chat/sessions/{id}` | Rename a session |
-| `POST /chat/sessions/{id}/fork` | Fork a session |
-| `POST /chat/sessions/{id}/archive` | Archive a session |
-| `GET/POST /chat/sessions/{id}/messages` | Read history, send, or steer messages |
-| `GET/POST /chat/sessions/{id}/commands` | List or run host slash commands |
-| `GET/POST /chat/sessions/{id}/approvals...` | View and decide approval requests |
-| `GET /chat/sessions/{id}/models`, `PUT .../model` | Model catalog, selection, and reasoning effort |
-| `PUT /chat/sessions/{id}/agent-preset` | Select an Agent before the first message |
-| `POST /chat/runs/{id}/cancel` | Cancel a running session |
-| `GET/POST/PATCH/DELETE /settings/...` | Providers, credential status, model discovery, and custom providers |
-| `WS /ws/mobile` | **Primary surface**: bidirectional frames (messages, history, approvals, questions, files, plugins, schedules, speech) |
-| `WS /events` | Legacy: **broadcast WS** (desktop/browser), kept only as a reconnect fallback |
+| `GET /attachments/{attachmentId}` | Attachment bytes |
+| `GET /image-handoff`, `/manage/*` | Token-free read-only image handoff and loopback admin surface |
+
+Real-time channels: `WS /ws/mobile` (**primary surface**, bidirectional frames) and `WS /events` (legacy broadcast WS, reconnect fallback only).
 
 See the [OpenAPI 3.1 contract](./docs/api/openapi.yaml), [AsyncAPI contract](./docs/api/asyncapi.yaml), and included [Kotlin SDK](./kotlin-sdk/README.md) for exact schemas.
 
@@ -474,23 +463,9 @@ Errors use one envelope:
 {"error":{"code":"ERROR_CODE","message":"Readable message","requestId":"..."}}
 ```
 
-## Device scopes
+## Devices and roots (full access on pairing since 3.0)
 
-| Scope | Access |
-| --- | --- |
-| `chat.read` | Workspaces, sessions, messages, TODOs, commands, and approvals |
-| `chat.write` | Manage workspaces/sessions, send, configure, run commands, and decide approvals |
-| `files.read` | Browse, read, download, and view trash |
-| `files.write` | Create, edit, upload, move, and rename |
-| `files.delete` | Move files or directories to plugin trash |
-| `settings.read` | Effective provider configuration and credential presence |
-| `settings.write` | Provider changes, credential writes, and custom providers |
-
-A device also needs an explicit grant for every `rootId`. Local administrators may change or revoke both scopes and root grants at any time.
-
-**New scopes are picked before pairing, in Remote access**: whatever you tick is what the generated pairing code carries, and those scopes take effect once the app enters the code. For a device that is already paired, open **Devices** and use its **Permissions** button.
-
-The default selection is five scopes — `chat.read`, `chat.write`, `files.read`, `files.write`, `settings.read` — and **deliberately excludes** `files.delete` and `settings.write`. You can still tick them; the default just no longer hands out destructive permissions on its own.
+3.0 removed device-level scopes and per-device `rootIds` grants: once paired, a device can access **all registered roots** on the host. Root directories are managed from **Advanced settings → Roots** on the local machine; the device list is for inspecting name / platform / model / last seen, renaming, and revoking.
 
 ### Device names and models
 
@@ -498,9 +473,9 @@ At pairing time the bridge has no idea who will use the token, so a new device s
 
 Platform detection prefers the client-declared `X-Dsh-Device: <platform>/<model>` header and falls back to the `User-Agent`. **The model is only taken from what the client reports**: neither okhttp nor ArkWeb puts a model in its default UA, and the bridge will not guess — a wrong model is worse than no model.
 
-Open **Devices** and use **Permissions** to rename a device. **A name you set yourself is never overwritten**; an automatically generated name still updates when the device reports a new identity. Device names are for display and troubleshooting only and take no part in authorization.
+Open **Devices** to rename a device. **A name you set yourself is never overwritten**; an automatically generated name still updates when the device reports a new identity. Device names are for display and troubleshooting only and take no part in authorization.
 
-**Revoking a device deletes it from the database** rather than leaving a marker row behind. Its grants go with it, while the audit trail (who revoked which device, and when) is kept.
+**Revoking a device deletes it from the database** rather than leaving a marker row behind; its token stops working immediately.
 
 ## Upgrade and uninstall
 
@@ -552,20 +527,20 @@ Another window or process changed the file. Reload it, merge the desired changes
 ```sh
 pnpm install --frozen-lockfile
 pnpm check
-pnpm pack
+npm pack --pack-destination artifacts
 ```
 
-`pnpm check` covers type-checking, documentation consistency, and tests. Its current test set is **139 test files / 1682 cases** (3 skipped), plus **9 browser-layer cases** (Playwright measuring real computed styles, including the 375px narrow-viewport contract). The WS specs touched by the current frame-limit change pass; `pnpm check` before merge is the full gate.
+`pnpm check` covers type-checking, documentation consistency, and tests. Its current test set is **140 test files / 1723 cases** (3 skipped), plus **4 browser-layer cases** (Playwright measuring real computed styles). `pnpm check` before merge is the full gate.
 
 **The current development baseline** is upstream `dsh-v0.3.0-rc.1` (tag `dsh-v0.3.0-rc.1`, commit `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`); see `engines.dsh` above for the supported range. CI covers Windows, Ubuntu, and macOS on kernel `0.3.0-rc.1` (a single tier since issue #36, down from the two `0.2.x` tiers).
 
 
 ## Project
 
-- Version: `v4.4.0`
+- Version: `v4.4.1`
 - Author: upstream [Hakunm](https://github.com/Hakunm); this fork maintained by [westanke](https://github.com/westanke)
 - Repository: [GitHub](https://github.com/westanke/dsh-remote-bridge) · [Gitee](https://gitee.com/westanke/dsh-remote-bridge)
 - npm: [`dsh-remote-bridge`](https://www.npmjs.com/package/dsh-remote-bridge) ([mainland-China mirror](https://registry.npmmirror.com/dsh-remote-bridge))
 - License: [GNU Affero General Public License v3.0](./LICENSE)
 - Android client: dsh-companion ([GitHub](https://github.com/westanke/dsh-companion) · [Gitee](https://gitee.com/westanke/dsh-companion)), a fork of the upstream [dsh-android-app](https://github.com/Hakunm/dsh-android-app); **no longer maintained or updated**, kept for historical reference only
-- Primary client repository: dsh-Chat ([GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)), containing a Flutter build (Android 1.0.62, iOS channel and HarmonyOS Flutter-OH host included)
+- Primary client repository: dsh-Chat ([GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)), containing a Flutter build (Android / iOS / HarmonyOS Flutter-OH from one codebase, currently v3.2.x)

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DeepSeek Harness Mobile API
-  version: 4.4.0
+  version: 4.4.1
   description: |
     Versioned file and chat BFF for mobile and third-party DSH clients. HTTP and HTTPS are both supported.
 
@@ -175,15 +175,17 @@ paths:
   /roots/resolve:
     get:
       operationId: resolveAbsolutePath
-      summary: Map a host absolute path to its authorized root
+      summary: Map a host absolute path to its registered root
       description: |
         Chat events carry server-absolute paths while `GET /roots` deliberately
         omits root absolute paths, so clients cannot perform this mapping
-        themselves. Resolves `path` against the device's authorized roots using
+        themselves. Resolves `path` against the host's registered roots using
         realpath-normalized longest-prefix matching, then stat-checks the
         target (rejecting symlinks inside the path) via the same machinery as
         file content reads. The response never contains an absolute host path.
-        Requires `files.read`.
+        Since 3.0 every paired device can access all registered roots; the
+        404 response body carries `error.code` as `PATH_OUTSIDE_ROOTS` or
+        `PATH_NOT_FOUND`.
       parameters:
         - name: path
           in: query
@@ -515,7 +517,7 @@ components:
         createdAt: { type: integer }
     ResolvedPath:
       type: object
-      description: Result of mapping an absolute host path into an authorized root; the root's absolute path itself is never included.
+      description: Result of mapping an absolute host path into a registered root; the root's absolute path itself is never included.
       required: [rootId, path, kind, size, modifiedAt, contentType]
       properties:
         rootId: { type: string, format: uuid }
@@ -602,7 +604,7 @@ components:
             Absolute path of the session working directory. Optional; older clients
             ignore it. Needed to compose `@absolute-path` mentions. Note that an
             empty `cwd` is legal and means the session working directory IS the
-            authorized root itself.
+            registered root itself.
         updatedAt: { type: integer }
         running: { type: boolean }
         blank: { type: boolean }

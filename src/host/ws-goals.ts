@@ -97,7 +97,7 @@ export class GoalsHandler {
     }
     try {
       if (!(await this.chat.isSessionAuthorized(principal, sessionId))) {
-        throw new ApiError(403, 'SESSION_FORBIDDEN', 'Session is outside authorized roots.')
+        throw new ApiError(403, 'SESSION_FORBIDDEN', 'Session is outside the registered roots.')
       }
       const goal = (await this.hostRemote.invoke('goals', 'get', { agentId: sessionId })) ?? null
       this.sendFrame({
@@ -211,7 +211,7 @@ export class GoalsHandler {
       // 注意必须 `await`：`isSessionAuthorized` 是异步判定，漏掉 await 时
       // `!Promise` 恒为 false，这一步会变成一句永远不生效的注释式检查。
       if (!(await this.chat.isSessionAuthorized(principal, sessionId))) {
-        throw new ApiError(403, 'SESSION_FORBIDDEN', 'Session is outside authorized roots.')
+        throw new ApiError(403, 'SESSION_FORBIDDEN', 'Session is outside the registered roots.')
       }
       if (type === 'goal-edit') {
         const objective = trimmedString(frame, 'objective')

@@ -219,7 +219,7 @@ export class SessionReadHandler {
     if (!(await this.isSessionAuthorized(principal, rawId))) {
       safeSend(send, {
         kind: 'error',
-        data: { code: 'SESSION_FORBIDDEN', message: 'Session is outside authorized roots.' },
+        data: { code: 'SESSION_FORBIDDEN', message: 'Session is outside the registered roots.' },
       })
       return true
     }

@@ -259,7 +259,7 @@ export class FileService {
   }
 
   async trashEntry(root: StoredRoot, relativePath: string): Promise<TrashView> {
-    if (relativePath === '') throw new ApiError(400, 'PATH_INVALID', 'An authorized root cannot be moved to trash.')
+    if (relativePath === '') throw new ApiError(400, 'PATH_INVALID', 'A registered root cannot be moved to trash.')
     const source = await resolveAuthorizedPath(root.realPath, relativePath, { allowLeafLink: true })
     const info = await lstat(source.absolutePath)
     const id = randomUUID()

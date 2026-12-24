@@ -140,7 +140,7 @@ export class RootsTable {
       throw new ApiError(403, 'ROOT_BUILTIN', 'The DSH workspace root cannot be removed.')
     }
     const result = this.db.prepare('DELETE FROM roots WHERE id = ?').run(id)
-    if (result.changes === 0) throw new ApiError(404, 'ROOT_NOT_FOUND', 'The authorized root does not exist.')
+    if (result.changes === 0) throw new ApiError(404, 'ROOT_NOT_FOUND', 'The root does not exist.')
     this.audit('admin', 'loopback-admin', 'root.remove', id)
   }
 }

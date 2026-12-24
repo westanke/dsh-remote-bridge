@@ -161,13 +161,13 @@ export class FilesHandler {
     if (rootIdHint !== undefined) {
       const hinted = roots.find(item => item.id === rootIdHint)
       if (hinted === undefined) {
-        throw new ApiError(404, 'ROOT_NOT_FOUND', 'The root does not exist or is not authorized.')
+        throw new ApiError(404, 'ROOT_NOT_FOUND', 'The root does not exist.')
       }
       if (requestedPath === '') return { root: hinted, relative: '' }
       if (!absolute) return { root: hinted, relative: requestedPath }
       const match = await matchAuthorizedRootResolved(resolvePath(requestedPath), roots)
       if (match === undefined || match.rootId !== hinted.id) {
-        throw new ApiError(403, 'PATH_OUTSIDE_ROOTS', 'The path is outside the authorized roots.')
+        throw new ApiError(403, 'PATH_OUTSIDE_ROOTS', 'The path is outside the registered roots.')
       }
       return { root: hinted, relative: match.path }
     }
@@ -176,18 +176,18 @@ export class FilesHandler {
       // 绝对路径兼容：双侧 realpath 归一定位授权根（与 router.ts entries 一致）。
       const match = await matchAuthorizedRootResolved(resolvePath(requestedPath), roots)
       if (match === undefined) {
-        throw new ApiError(403, 'PATH_OUTSIDE_ROOTS', 'The path is outside the authorized roots.')
+        throw new ApiError(403, 'PATH_OUTSIDE_ROOTS', 'The path is outside the registered roots.')
       }
       const matchedRoot = roots.find(item => item.id === match.rootId)
       if (matchedRoot === undefined) {
-        throw new ApiError(403, 'PATH_OUTSIDE_ROOTS', 'The path is outside the authorized roots.')
+        throw new ApiError(403, 'PATH_OUTSIDE_ROOTS', 'The path is outside the registered roots.')
       }
       return { root: matchedRoot, relative: match.path }
     }
 
     // 相对路径（含空串）：缺省取首个授权根。
     const root = roots[0]
-    if (root === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'No authorized root.')
+    if (root === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'No root is registered.')
     return { root, relative: requestedPath }
   }
 
@@ -207,7 +207,7 @@ export class FilesHandler {
       // 叶子目标尚不存在，无法对它双侧 realpath，交 FileService.createEntry 内部
       // 用 allowMissingLeaf + 父目录逐段 realpath 复核防逃逸。
       const selected = rootIdHint !== undefined ? roots.find(item => item.id === rootIdHint) : roots[0]
-      if (selected === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'No authorized root.')
+      if (selected === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'No root is registered.')
 
       const entry = await this.files.createEntry(selected, relativeInput.replace(/^\/+/, ''), 'directory')
       // 响应 kind 与移动端协议一致（同名回显 directory-create）；路径模型更严格——
@@ -395,12 +395,12 @@ export class FilesHandler {
     if (typeof hint === 'string' && hint !== '') {
       const selected = roots.find(root => root.id === hint)
       if (selected === undefined) {
-        throw new ApiError(404, 'ROOT_NOT_FOUND', 'The root does not exist or is not authorized.')
+        throw new ApiError(404, 'ROOT_NOT_FOUND', 'The root does not exist.')
       }
       return selected
     }
     const first = roots[0]
-    if (first === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'No authorized root.')
+    if (first === undefined) throw new ApiError(404, 'ROOT_NOT_FOUND', 'No root is registered.')
     return first
   }
 

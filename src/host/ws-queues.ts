@@ -200,7 +200,7 @@ export class QueueHandler {
       // 写之前先确认会话可见：`updateQueue` 走的是 owner peer，绕过设备授权根，
       // 这里漏一次判断就等于让任何 token 改任何会话的队列。
       if (!(await this.options.chat.isSessionAuthorized(principal, sessionId))) {
-        throw new ApiError(403, 'SESSION_FORBIDDEN', 'Session is outside authorized roots.')
+        throw new ApiError(403, 'SESSION_FORBIDDEN', 'Session is outside the registered roots.')
       }
       const remote = this.options.hostRemote
       if (remote === undefined) {
