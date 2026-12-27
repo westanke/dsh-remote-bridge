@@ -16,6 +16,21 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/westanke/dsh-Chat/releases"><img alt="Android / iOS / 鸿蒙" src="https://img.shields.io/badge/dsh--Chat-Android%20%7C%20iOS%20%7C%20HarmonyOS-087f8c?style=for-the-badge"></a>
+  <a href="https://gitee.com/westanke/dsh-Chat/releases"><img alt="Gitee 下载" src="https://img.shields.io/badge/Gitee-%E5%9B%BD%E5%86%85%E4%B8%8B%E8%BD%BD-2da44e?style=for-the-badge"></a>
+  <a href="./docs/landing.html"><img alt="落地页" src="https://img.shields.io/badge/%E4%BA%86%E8%A7%A3%E5%85%A8%E8%B2%AF-%E8%90%BD%E5%9C%B0%E9%A1%B5-1f2328?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <img src="assets/app-qr-chat-github.png" alt="扫码下载 dsh-Chat（GitHub Releases）" width="110">
+  <img src="assets/app-qr-chat-gitee.png" alt="扫码下载 dsh-Chat（Gitee Releases）" width="110">
+</p>
+
+<p align="center">
+  本仓是电脑端插件；手机端请装 <strong><a href="https://github.com/westanke/dsh-Chat">dsh-Chat</a></strong>（扫码或点上方徽章，GitHub / Gitee Releases 均指向最新版）。
+</p>
+
+<p align="center">
   <a href="./README.en.md">English</a> ·
   <img alt="Version" src="https://img.shields.io/badge/version-v4.4.1-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">

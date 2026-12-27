@@ -16,6 +16,21 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/westanke/dsh-Chat/releases"><img alt="Android / iOS / HarmonyOS" src="https://img.shields.io/badge/dsh--Chat-Android%20%7C%20iOS%20%7C%20HarmonyOS-087f8c?style=for-the-badge"></a>
+  <a href="https://gitee.com/westanke/dsh-Chat/releases"><img alt="Gitee mirror" src="https://img.shields.io/badge/Gitee-CN%20mirror-2da44e?style=for-the-badge"></a>
+  <a href="./docs/landing.html"><img alt="Landing page" src="https://img.shields.io/badge/Overview-Landing%20page-1f2328?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <img src="assets/app-qr-chat-github.png" alt="Scan to download dsh-Chat from GitHub Releases" width="110">
+  <img src="assets/app-qr-chat-gitee.png" alt="Scan to download dsh-Chat from Gitee Releases" width="110">
+</p>
+
+<p align="center">
+  This repo is the desktop plugin; get the phone app <strong><a href="https://github.com/westanke/dsh-Chat">dsh-Chat</a></strong> (scan or tap the badges above — both Releases links always point to the latest build).
+</p>
+
+<p align="center">
   <a href="./README.md">中文</a> ·
   <img alt="Version" src="https://img.shields.io/badge/version-v4.4.1-087f8c">
   <img alt="DSH plugin" src="https://img.shields.io/badge/DeepSeek_Harness-plugin-1f2328">

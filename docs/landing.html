@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-remote-bridge · 人已经出门，电脑还锁着 —— 掏出手机，继续用这台机器</title>
+<meta name="description" content="DeepSeek Harness 远程访问桥接插件与 dsh-Chat 手机客户端：聊天、会话、文件、设备全程留在同一台机器上。">
+<style>
+  :root{--bg:#0f141b;--card:#171e28;--line:#26313f;--ink:#e8eef6;--muted:#9aa9bb;--accent:#087f8c;--accent2:#2da44e;--blue:#2f81f7}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  a{color:#79c0ff;text-decoration:none}a:hover{text-decoration:underline}
+  .wrap{max-width:960px;margin:0 auto;padding:0 20px}
+  header{border-bottom:1px solid var(--line);padding:18px 0}
+  .nav{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;font-size:14px;color:var(--muted)}
+  .nav strong{color:var(--ink);font-size:16px}
+  .hero{padding:48px 0 28px;text-align:center}
+  .hero h1{margin:0 0 14px;font-size:clamp(28px,4.5vw,44px);line-height:1.25;letter-spacing:-.02em}
+  .hero p.sub{margin:0 auto 24px;max-width:720px;color:var(--muted);font-size:17px}
+  .cmd{display:inline-block;background:#0a0f15;border:1px solid var(--line);border-radius:8px;padding:10px 18px;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#7ee787}
+  .badges{margin:22px 0 10px;display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+  .badge{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;background:var(--card);color:var(--ink)}
+  .badge.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .qrs{display:flex;flex-wrap:wrap;gap:24px;justify-content:center;align-items:flex-start;margin:24px 0}
+  .qr{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;width:190px}
+  .qr img{display:block;width:150px;height:150px;margin:0 auto;border-radius:6px;background:#fff}
+  .qr b{display:block;text-align:center;margin-top:10px;font-size:14px}
+  .qr span{display:block;text-align:center;color:var(--muted);font-size:12px}
+  .hero-img{margin:26px auto 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;max-width:900px}
+  .hero-img img{display:block;width:100%}
+  section{padding:40px 0;border-top:1px solid var(--line)}
+  h2{margin:0 0 8px;font-size:24px}
+  .lead{color:var(--muted);margin:0 0 24px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px}
+  .card h3{margin:0 0 8px;font-size:17px}
+  .card p{margin:0;color:var(--muted);font-size:14px}
+  ol.steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+  ol.steps li{counter-increment:s;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px}
+  ol.steps li::before{content:counter(s);display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;font-size:14px;margin-bottom:10px}
+  ol.steps li b{display:block;margin-bottom:4px}
+  ol.steps li span{color:var(--muted);font-size:14px}
+  .note{background:#1b2230;border-left:3px solid var(--blue);border-radius:6px;padding:14px 18px;color:var(--muted);font-size:14px;margin-top:22px}
+  footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:13px}
+  footer ul{margin:10px 0 0;padding-left:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="nav">
+    <strong>dsh-remote-bridge · 配套客户端 dsh-Chat</strong>
+    <span><a href="https://github.com/westanke/dsh-remote-bridge">GitHub</a> · <a href="https://gitee.com/westanke/dsh-remote-bridge">Gitee</a> · <a href="../README.md">中文 README</a> · <a href="../README.en.md">English README</a></span>
+  </div>
+</header>
+
+<div class="hero">
+  <h1>人已经出门，电脑还锁着 ——<br>掏出手机，继续用这台机器。</h1>
+  <p class="sub">把 DeepSeek Harness 内核的私有 remote 协议翻译成 WebSocket 帧（首选）与版本化 REST（逐步下线），配上 <strong>dsh-Chat</strong> 手机客户端，聊天、会话、文件、设备全程留在同一台电脑上。</p>
+  <div class="cmd">dsh plugin --profile web add dsh-remote-bridge</div>
+  <div class="badges">
+    <a class="badge primary" href="https://github.com/westanke/dsh-Chat/releases">下载 dsh-Chat（Android / iOS / 鸿蒙）</a>
+    <a class="badge" href="https://gitee.com/westanke/dsh-Chat/releases">Gitee 国内下载</a>
+    <a class="badge" href="#start">三步开始</a>
+  </div>
+  <div class="qrs">
+    <div class="qr"><img src="../assets/app-qr-chat-github.png" alt="GitHub Releases 下载二维码"><b>GitHub Releases</b><span>扫码始终落到最新版</span></div>
+    <div class="qr"><img src="../assets/app-qr-chat-gitee.png" alt="Gitee Releases 下载二维码"><b>Gitee Releases</b><span>国内访问更快</span></div>
+  </div>
+  <div class="hero-img"><img src="../assets/promo-16x9.png" alt="dsh-remote-bridge 手机设置面板"></div>
+</div>
+
+<section id="start">
+  <h2>三步开始</h2>
+  <p class="lead">本仓库是电脑端插件；手机端需要单独安装 dsh-Chat。</p>
+  <ol class="steps">
+    <li><b>装电脑端插件</b><span>在 DSH「设置 → 插件」搜索 <code>dsh-remote-bridge</code>，或执行上方安装命令。</span></li>
+    <li><b>装手机端 App</b><span>扫描上方二维码或点下载徽章，安装 dsh-Chat（Android / iOS / HarmonyOS 三端同源）。</span></li>
+    <li><b>生成连接短码</b><span>在桌面「📱 手机设置 → 远程访问」生成连接短码或配对码，手机端扫码即可连上本机。</span></li>
+  </ol>
+  <div class="note"><strong>默认安全</strong>：远程访问默认关闭，未启用时只监听回环地址，装完不会自动把机器暴露到局域网。3.0 起配对即全权限，旧客户端须同步升级到 <code>dsh-Chat</code> 3.0.0；插件支持 Windows / macOS / Linux，安装包已含编译产物。</div>
+</section>
+
+<section>
+  <h2>能做什么</h2>
+  <p class="lead">对话、会话、文件与审批留在你自己的电脑上，不经过第三方云端服务。</p>
+  <div class="grid">
+    <div class="card"><h3>远程聊天与审批</h3><p>流式输出与工具调用实时同步；权限请求、提问卡、排队插话都能在手机上处理。</p></div>
+    <div class="card"><h3>会话与文件</h3><p>新建、重命名、分叉、搜索会话；浏览目录、读取与交接图片，文件始终落在你的机器上。</p></div>
+    <div class="card"><h3>多通道接入</h3><p>局域网、Cloudflare Quick Tunnel、iroh 点对点、华为 DevBridge 与 Gitee 会合地址同步。</p></div>
+    <div class="card"><h3>桌面设置面板</h3><p>DSH 设置里的「📱 手机设置」折叠卡片：远程访问 / 公网服务 / 设备 + 高级设置组。</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>文档与源码</h2>
+  <div class="grid">
+    <div class="card"><h3>README</h3><p><a href="../README.md">中文</a> · <a href="../README.en.md">English</a>：安装门槛、协议面、安全边界与常见问题。</p></div>
+    <div class="card"><h3>接口契约</h3><p><a href="api/openapi.yaml">OpenAPI</a> · <a href="api/asyncapi.yaml">AsyncAPI</a> · <a href="project/API.md">API.md</a>：新能力只进 <code>/ws/mobile</code> 帧，REST 只减不增。</p></div>
+    <div class="card"><h3>客户端仓库</h3><p><a href="https://github.com/westanke/dsh-Chat">dsh-Chat (GitHub)</a> · <a href="https://gitee.com/westanke/dsh-Chat">Gitee</a>：Flutter 三端同源客户端。</p></div>
+  </div>
+</section>
+
+<footer>
+  <div>当前版本：v4.4.1 · 许可证：<a href="../LICENSE">AGPL-3.0-only</a> · 配套客户端：<code>dsh-Chat</code> v3.2.x</div>
+  <ul>
+    <li>仓库：<a href="https://github.com/westanke/dsh-remote-bridge">GitHub</a> · <a href="https://gitee.com/westanke/dsh-remote-bridge">Gitee</a></li>
+    <li>npm：<a href="https://www.npmjs.com/package/dsh-remote-bridge">dsh-remote-bridge</a></li>
+  </ul>
+</footer>
+</div>
+</body>
+</html>
