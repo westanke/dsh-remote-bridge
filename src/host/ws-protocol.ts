@@ -322,6 +322,57 @@ export type ClientFrameType =
   | 'ds-bot-write'
   | 'ds-bot-feed-subscribe'
   | 'ds-bot-feed-unsubscribe'
+  // —— 手机端 Git 核心 13 帧（LOCAL-01，能力位 git-v1）——
+  // 封闭动词，只进 /ws/mobile 帧（§1.1）；写操作授权根内串行、永不 force push。
+  | 'git-repo'
+  | 'git-status'
+  | 'git-diff'
+  | 'git-log'
+  | 'git-show'
+  | 'git-branches'
+  | 'git-overview'
+  | 'git-stage'
+  | 'git-unstage'
+  | 'git-commit'
+  | 'git-checkout'
+  | 'git-push'
+  | 'git-commit-message'
+  | 'git-prs'
+  | 'git-pr-checks'
+  | 'git-pr-ready'
+  | 'git-pr-merge'
+  | 'git-pr-comments'
+  // LOCAL-02..07：补齐矩阵的新帧
+  | 'relay-routes'
+  | 'relay-config'
+  | 'relay-diagnostics'
+  | 'relay-enabled'
+  | 'relay-reconnect'
+  | 'relay-check-port'
+  | 'relay-probe'
+  | 'session-step'
+  | 'session-changes'
+  | 'turn-steps'
+  | 'stop-summary'
+  | 'run-timeline'
+  | 'answer-sources'
+  | 'skills'
+  | 'skill-content'
+  | 'skill-create'
+  | 'skill-save'
+  | 'skill-delete'
+  | 'skill-trash'
+  | 'skill-trash-restore'
+  | 'action-card-act'
+  | 'subagent-prompt'
+  | 'subagent-interrupt'
+  | 'references'
+  | 'channels'
+  | 'channel-discover'
+  | 'channel-save'
+  | 'channel-delete'
+  | 'deepseek-account'
+  | 'credentials-describe'
 
 /** 服务端 → 客户端的 `kind` 取值。 */
 /**
@@ -376,6 +427,19 @@ export const CLIENT_FRAME_TYPES: readonly ClientFrameType[] = [
   'job-kill',
   'session-read-subscribe', 'session-read-unsubscribe', 'session-read-mark',
   'ds-bot-call', 'ds-bot-write', 'ds-bot-feed-subscribe', 'ds-bot-feed-unsubscribe',
+  'git-repo', 'git-status', 'git-diff', 'git-log', 'git-show', 'git-branches',
+  'git-overview', 'git-prs', 'git-pr-checks', 'git-pr-ready', 'git-pr-merge',
+  'git-pr-comments', 'git-stage', 'git-unstage', 'git-commit', 'git-checkout',
+  'git-push', 'git-commit-message',
+  'relay-routes', 'relay-config', 'relay-diagnostics', 'relay-enabled',
+  'relay-reconnect', 'relay-check-port', 'relay-probe',
+  'session-step', 'session-changes', 'turn-steps', 'stop-summary',
+  'run-timeline', 'answer-sources',
+  'skills', 'skill-content', 'skill-create', 'skill-save',
+  'skill-delete', 'skill-trash', 'skill-trash-restore', 'action-card-act',
+  'subagent-prompt', 'subagent-interrupt', 'references',
+  'channels', 'channel-discover', 'channel-save', 'channel-delete',
+  'deepseek-account', 'credentials-describe',
 ]
 
 /**
@@ -571,6 +635,56 @@ export type ServerFrameKind =
   | 'device-tool-invoke'
   | 'device-tool-cancel'
   | 'device-tools-permissions'
+  // LOCAL-01：Git 核心 13 + GitHub PR 5 个封闭动词的同名应答。
+  | 'git-repo'
+  | 'git-status'
+  | 'git-diff'
+  | 'git-log'
+  | 'git-show'
+  | 'git-branches'
+  | 'git-overview'
+  | 'git-stage'
+  | 'git-unstage'
+  | 'git-commit'
+  | 'git-checkout'
+  | 'git-push'
+  | 'git-commit-message'
+  | 'git-prs'
+  | 'git-pr-checks'
+  | 'git-pr-ready'
+  | 'git-pr-merge'
+  | 'git-pr-comments'
+  // LOCAL-02..07：补齐矩阵的同名应答帧。
+  | 'relay-routes'
+  | 'relay-config'
+  | 'relay-diagnostics'
+  | 'relay-enabled'
+  | 'relay-reconnect'
+  | 'relay-check-port'
+  | 'relay-probe'
+  | 'session-step'
+  | 'session-changes'
+  | 'turn-steps'
+  | 'stop-summary'
+  | 'run-timeline'
+  | 'answer-sources'
+  | 'skills'
+  | 'skill-content'
+  | 'skill-create'
+  | 'skill-save'
+  | 'skill-delete'
+  | 'skill-trash'
+  | 'skill-trash-restore'
+  | 'action-card-act'
+  | 'subagent-prompt'
+  | 'subagent-interrupt'
+  | 'references'
+  | 'channels'
+  | 'channel-discover'
+  | 'channel-save'
+  | 'channel-delete'
+  | 'deepseek-account'
+  | 'credentials-describe'
 
 // ───────────────────────── 帧载荷类型 ─────────────────────────
 

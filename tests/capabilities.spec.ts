@@ -121,6 +121,21 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   'session-read-v1': {
     asyncapi: ['session-read-subscribe', 'session-read-unsubscribe', 'session-read-mark', 'session-read', 'session-read-marked', 'session-read-end'],
   },
+  // LOCAL-01：手机端 Git 核心 + GitHub PR 封闭动词，只进 /ws/mobile 帧。
+  'git-v1': {
+    asyncapi: [
+      'git-repo', 'git-status', 'git-diff', 'git-log', 'git-show', 'git-branches', 'git-overview',
+      'git-stage', 'git-unstage', 'git-commit', 'git-checkout', 'git-push', 'git-commit-message',
+      'git-prs', 'git-pr-checks', 'git-pr-ready', 'git-pr-merge', 'git-pr-comments',
+    ],
+  },
+  'relay-routes-v1': { asyncapi: ['relay-routes'] },
+  'relay-control-v1': { asyncapi: ['relay-config', 'relay-diagnostics', 'relay-enabled', 'relay-reconnect', 'relay-check-port', 'relay-probe'] },
+  'process-detail-v1': { asyncapi: ['session-step', 'session-changes', 'turn-steps', 'stop-summary', 'run-timeline', 'answer-sources'] },
+  'skills-management-v1': { asyncapi: ['skills', 'skill-content', 'skill-create', 'skill-save', 'skill-delete', 'skill-trash', 'skill-trash-restore', 'action-card-act'] },
+  'references-v1': { asyncapi: ['subagent-prompt', 'subagent-interrupt', 'references'] },
+  'channels-management-v1': { asyncapi: ['channels', 'channel-discover', 'channel-save', 'channel-delete', 'deepseek-account', 'credentials-describe'] },
+
   // 工具结果图片（2026-12-03，issue IKZX7G）：图片挂在 tool/result 等事件的
   // `images` 字段上，没有独立帧名 —— 依据是 AsyncAPI 里那三个事件 schema。
   'tool-result-images-v1': { asyncapi: ['tool/result', 'tool/ptc-dispatch', 'tool/code-dispatch'] },

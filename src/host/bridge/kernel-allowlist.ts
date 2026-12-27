@@ -170,6 +170,18 @@ export const KERNEL_ALLOWLIST: readonly KernelAllowlistEntry[] = [
   // 读它，因为内核 `resolveSelected` 会拒绝与配置不符的 provider/targetLanguage。
   { endpoint: 'cotTranslation/limits', scope: 'chat.read', summary: 'Read accepted translation preferences and the per-request text limit without sending text.' },
   { endpoint: 'cotTranslation/translate', scope: 'chat.read', summary: 'Translate one displayed reasoning or reply fragment through the configured provider.', sessions: requestSession },
+  // —— 补齐矩阵 ⑥：子代理续话 / 打断与 @ 引用发现（LOCAL-06）——
+  // 四个端点都在内核 0.3.0-rc.1 注册表里；session 维由桥侧 guard 判可见性。
+  { endpoint: 'subagents/prompt', scope: 'chat.write', summary: 'Deliver a message to a continuable child session.', sessions: requestSession },
+  { endpoint: 'subagents/interruptByUser', scope: 'chat.write', summary: 'Interrupt one running child session.', sessions: args => [typeof args.childSessionId === 'string' ? args.childSessionId : ''] },
+  { endpoint: 'fileReferences/list', scope: 'chat.read', summary: 'List file reference candidates for @ completion.', sessions: requestSession },
+  { endpoint: 'sessionReferenceResolver/candidates', scope: 'chat.read', summary: 'List session reference candidates for @ completion.', sessions: requestSession },
+  // —— 补齐矩阵 ⑤：技能目录与操作卡（LOCAL-05 / 补充）——
+  { endpoint: 'agentPresets/read', scope: 'chat.read', summary: 'Read one agent preset declaration as YAML.' },
+  { endpoint: 'actionCards/act', scope: 'chat.write', summary: 'Apply a user action to a logged card.', sessions: requestSession },
+  // —— 补齐矩阵 ⑧：工作区会话归档反向动作 ——
+  { endpoint: 'workspace/unarchiveSession', scope: 'chat.write', summary: 'Restore an archived session.', sessions: requestSession },
+  { endpoint: 'workspace/archiveAllSessions', scope: 'chat.write', summary: 'Archive all sessions in a workspace.' },
 ]
 
 /**

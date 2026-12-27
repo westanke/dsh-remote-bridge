@@ -16,7 +16,7 @@ import type { IncomingMessage } from 'node:http'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { WebSocket } from 'ws'
-import type { DevicePrincipal, Principal } from '../shared/contracts.ts'
+import { ADMIN_PRINCIPAL, type DevicePrincipal, type Principal } from '../shared/contracts.ts'
 
 import { AuthenticatedDevice } from './database.ts'
 import { WorkspaceDatabase } from './database.ts'
@@ -84,6 +84,10 @@ import { QueueHandler } from './ws-queues.ts'
 import { SessionPushes, type PushTarget } from './ws-pushes.ts'
 import type { JobAdapter } from './job-adapter.ts'
 import { WorkspaceChangesHandler } from './ws-workspace-changes.ts'
+import { GitHandler } from './ws-git.ts'
+import { GitService } from './git-service.ts'
+import { GitPrService, githubTargetOf } from './git-pr.ts'
+import { CompletionHandler } from './ws-completion.ts'
 import type { WorkspaceChangesService } from './ws-workspace-changes.ts'
 import { DeviceToolFrameHandler } from './ws-device-tools.ts'
 import type { DeviceToolBroker } from './device-tools.ts'
@@ -185,6 +189,8 @@ interface MobileSocketState {
     schedule: ScheduleHandler
     /** 工作区变更拉取帧（issue IKZX7G）；始终存在，缺内核服务时回 workspace-changes-unavailable。 */
     workspaceChanges: WorkspaceChangesHandler
+    git: GitHandler
+    completion: CompletionHandler
     /** 设备工具帧（issue IKZX7G）；始终存在，缺 broker 时回结构化错误。 */
     deviceTools: DeviceToolFrameHandler
     /** 插件设置命名空间写入（issue IL00L0）；始终存在，缺写入服务时回结构化错误。 */
@@ -331,6 +337,8 @@ export class MobileGatewayWsHandler {
   private sessionRead: SessionReadHandler
   /** DS Bot 只读访问面（ds-bot-v1，issue IL2S3S）：跨连接共享，feed 流按连接隔离。 */
   private dsBot: DsBotHandler
+  /** Git 域进程级服务（LOCAL-01）：按连接包成 GitHandler，避免每连接重启 git 串行队列。 */
+  private gitServices: { gitService: GitService; gitPrService: GitPrService }
   /** 文件分块下载/上传管理器：跨连接共享（每连接并发计数 + spool 落盘需要进程级状态）。 */
   private fileTransfer: FileTransferHandler | undefined
 
@@ -519,6 +527,26 @@ export class MobileGatewayWsHandler {
       options.dsBotSessions,
       options.dsBotAutoGrantAllRoots,
     )
+    // Git 域（LOCAL-01）：进程级服务 + 按连接装配处理器；会话→工作区解析先走 chat 可见性，
+    // 若只给 sessionId 也先判会话归属，避免把授权判定提前到不可信的客户端。
+    const gitService = new GitService(
+      this.database,
+      async (workspaceId) => {
+        const view = await this.chat.listWorkspaces(ADMIN_PRINCIPAL)
+        return view.find(item => item.id === workspaceId)?.path
+      },
+      this.hostRemote === undefined
+        ? undefined
+        : async (provider, model, prompt, signal) => {
+          const result = await this.hostRemote!.invoke('llm', 'stream', { provider, model, prompt }, signal)
+          return typeof result === 'string' ? result : ''
+        },
+    )
+    const gitPrService = new GitPrService(async (workspaceId) => {
+      const cwd = await gitService.resolveCwdForWorkspace(workspaceId)
+      return cwd === undefined ? undefined : githubTargetOf(cwd)
+    })
+    this.gitServices = { gitService, gitPrService }
     // 连接策略持的是 sockets 的**引用**：心跳要遍历同一张表，stop() 清空后它自然看到 0 条。
     this.connectionPolicy = new MobileConnectionPolicy(this.maxConnections, this.heartbeatIntervalMs, this.sockets)
   }
@@ -866,6 +894,23 @@ export class MobileGatewayWsHandler {
           this.chat,
           this.workspaceChanges,
           (frame) => this.sendFrame(webSocket, frame),
+        ),
+        git: new GitHandler(
+          this.gitServices.gitService,
+          this.gitServices.gitPrService,
+          frame => this.sendFrame(webSocket, frame),
+          async (sessionId) => {
+            const view = await this.chat.listSessions(ADMIN_PRINCIPAL, { cached: true })
+            return view.find(item => item.id === sessionId)?.rootId
+          },
+        ),
+        completion: new CompletionHandler(
+          {
+            kernelCall: kernelCallEnabled ? kernelService : undefined,
+            chat: this.chat,
+            routesOf: () => [],
+          },
+          frame => this.sendFrame(webSocket, frame),
         ),
         // 始终存在：无 broker 时 device-tool 帧仍被识别并回结构化错误（不是 UNKNOWN_TYPE）。
         deviceTools: new DeviceToolFrameHandler(
@@ -1217,6 +1262,8 @@ export class MobileGatewayWsHandler {
     if (await handlers.host.handle(state.principal, clientFrame)) return
     if (await handlers.schedule.handle(state.principal, clientFrame)) return
     if (await handlers.workspaceChanges.handle(state.principal, clientFrame)) return
+    if (await handlers.git.handle(state.principal, clientFrame)) return
+    if (await handlers.completion.handle(state.principal, clientFrame)) return
     if (await handlers.deviceTools.handle(state.principal, clientFrame)) return
     if (await handlers.pluginSettings.handle(state.principal, clientFrame)) return
     if (handlers.jobs !== undefined && await handlers.jobs.handle(state.principal, clientFrame)) return

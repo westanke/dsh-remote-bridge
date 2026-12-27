@@ -452,6 +452,13 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/client/cards/tunnel.tsx` | file | 公网服务卡（会合服务 → Cloudflare 快速隧道 → iroh → DevBridge；Cloudflare 勾选即启停，带进度） |
 | `src/client/cards/rendezvous.tsx` | file | 会合服务分区（Gitee 登录、二维码、跟随上报），挂在隧道卡里，status/enable/publish 不受 tunnel-mode 管理锁 |
 | `src/client/cards/devices.tsx` | file | 设备卡（已配对手机、权限与吊销、DeviceRow；草稿态非编辑时跟随服务端值） |
+| `src/host/git-exec.ts` | file | 移动端 Git 唯一进程入口（LOCAL-01）：固定 `git` 可执行文件、封闭参数数组、不经过 shell，按仓库根串行锁避免 `.git/index.lock`，GIT_TERMINAL_PROMPT=0 防挂起 |
+| `src/host/git-parse.ts` | file | Git 机器输出纯函数解析（LOCAL-01）：porcelain=v2 -z / numstat -z / log -z，只认 NUL/UNIT/RECORD 分隔，不啃人可读输出 |
+| `src/host/git-service-shared.ts` | file | Git 域共享入参助手（LOCAL-01）：workspaceId/sessionId 解析与文本裁剪 |
+| `src/host/git-service.ts` | file | 移动端 Git 核心 13 动词服务（LOCAL-01，能力位 git-v1）：授权根 realpath 校验、封闭动词、写操作串行、stderr 语义化、AI 写提交信息 |
+| `src/host/git-pr.ts` | file | GitHub PR 5 个封闭动词（LOCAL-01）：固定 `https://api.github.com`、环境变量令牌、不收 URL/host/method/GraphQL |
+| `src/host/ws-git.ts` | file | 移动端网关 WS Git 域处理器（LOCAL-01，能力位 git-v1）：18 个封闭动词分派、错误码脱敏、requestId 回显 |
+| `src/host/ws-completion.ts` | file | 补齐矩阵 ②–⑦ 的 WS 处理器（LOCAL-02..07）：⑥ 子代理续话/打断、@ 引用发现、⑤ 操作卡、⑧ 取消归档走内核白名单唯一执法；② 候选线路数据化、③ 中继只读诊断、④ 过程详情、⑦ 渠道账号按桥侧投影或结构化 NOT_IMPLEMENTED 降级 |
 | `src/shared/` | dir | 双端共享契约与版本 |
 | `src/shared/contracts.ts` | file | 共享契约类型 |
 | `src/shared/version.ts` | file | PLUGIN_VERSION |

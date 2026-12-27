@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: DeepSeek Harness Mobile Events
-  version: 4.4.1
+  version: 4.5.0
   description: |
     Live file and authorized DSH chat events. Reconnect clients must refresh
     REST state; unbounded replay is not provided.
@@ -1127,6 +1127,56 @@ components:
             - settings-namespaces
             - plugin-version-exemptions
             - plugin-version-exemption-set
+            # LOCAL-01：手机端 Git 核心 + GitHub PR 封闭动词（能力位 git-v1）
+            - git-repo
+            - git-status
+            - git-diff
+            - git-log
+            - git-show
+            - git-branches
+            - git-overview
+            - git-stage
+            - git-unstage
+            - git-commit
+            - git-checkout
+            - git-push
+            - git-commit-message
+            - git-prs
+            - git-pr-checks
+            - git-pr-ready
+            - git-pr-merge
+            - git-pr-comments
+            # LOCAL-02..07：补齐矩阵的新帧
+            - relay-routes
+            - relay-config
+            - relay-diagnostics
+            - relay-enabled
+            - relay-reconnect
+            - relay-check-port
+            - relay-probe
+            - session-step
+            - session-changes
+            - turn-steps
+            - stop-summary
+            - run-timeline
+            - answer-sources
+            - skills
+            - skill-content
+            - skill-create
+            - skill-save
+            - skill-delete
+            - skill-trash
+            - skill-trash-restore
+            - action-card-act
+            - subagent-prompt
+            - subagent-interrupt
+            - references
+            - channels
+            - channel-discover
+            - channel-save
+            - channel-delete
+            - deepseek-account
+            - credentials-describe
         requestId:
           type: string
           minLength: 1
@@ -1386,6 +1436,56 @@ components:
             - kernel-endpoints
             # 连接与反压
             - connection-resync-required
+            # LOCAL-01：Git 核心 + PR 封闭动词的同名应答
+            - git-repo
+            - git-status
+            - git-diff
+            - git-log
+            - git-show
+            - git-branches
+            - git-overview
+            - git-stage
+            - git-unstage
+            - git-commit
+            - git-checkout
+            - git-push
+            - git-commit-message
+            - git-prs
+            - git-pr-checks
+            - git-pr-ready
+            - git-pr-merge
+            - git-pr-comments
+            # LOCAL-02..07：补齐矩阵的同名应答帧
+            - relay-routes
+            - relay-config
+            - relay-diagnostics
+            - relay-enabled
+            - relay-reconnect
+            - relay-check-port
+            - relay-probe
+            - session-step
+            - session-changes
+            - turn-steps
+            - stop-summary
+            - run-timeline
+            - answer-sources
+            - skills
+            - skill-content
+            - skill-create
+            - skill-save
+            - skill-delete
+            - skill-trash
+            - skill-trash-restore
+            - action-card-act
+            - subagent-prompt
+            - subagent-interrupt
+            - references
+            - channels
+            - channel-discover
+            - channel-save
+            - channel-delete
+            - deepseek-account
+            - credentials-describe
         data:
           description: |
             Kind-specific payload. `hello` uses `MobileHello`, `paired` uses

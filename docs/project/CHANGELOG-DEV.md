@@ -1,6 +1,23 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 4.5.0 · 补齐矩阵 ①–⑦：手机端 Git/PR 与六项能力（2026-12-27 发布）
+
+- **① Git / GitHub PR（LOCAL-01，能力位 `git-v1`）**：新增 18 条 WS 帧（13 核心 + 5 PR），
+  `git-exec.ts` 固定 `git` 可执行文件与封闭参数数组、禁 shell/GitURL/force；realpath 授权根与
+  `..` 路径校验；按仓库串行锁避免 `.git/index.lock`；`diff` 单文件 200KB 按完整 hunk 截断；
+  PR 固定 `https://api.github.com`，凭据只取宿主 `GITHUB_TOKEN` / `GH_TOKEN`，不收调用方 URL/host。
+- **②–⑦（LOCAL-02..07，能力位 `relay-routes-v1` / `relay-control-v1` / `process-detail-v1` /
+  `skills-management-v1` / `references-v1` / `channels-management-v1`）**：新增 30 条帧；子代理续话/打断、
+  @ 引用发现、操作卡应答与取消归档走 `kernel-allowlist.ts` 唯一执法（新登记 9 条已实核内核端点）；
+  中继控制与诊断、过程详情、技能 CRUD、渠道账号按桥侧投影或结构化 `NOT_IMPLEMENTED` 降级，
+  不静默空表、不开放手机侧写宿主凭据。
+- wire schema 五处同步：`ws-protocol.ts`（132→180 ClientFrameType、178→226 ServerFrameKind）、
+  `capabilities.ts`、`asyncapi.yaml`、`API.md`、`tests/capabilities.spec.ts` EVIDENCE；
+  `docs/project/STRUCTURE.md` / `INTERFACES.md` 锚点双向对齐。
+- 验证：`pnpm check` 全绿（typecheck / test / docs:check / build），含 8 个 Git 服务与
+  安全回归用例。客户端 `dsh-Chat` 联动见其 v3.3.0。
+
 ## 4.4.1 · 清理 3.0 授权目录过期文案（2026-12-25 发布）
 
 - 3.0 取消授权目录/设备 scope 判定后，26 处 `ApiError` 英文 message 仍保留

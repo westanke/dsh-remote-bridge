@@ -922,4 +922,18 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export const PLUGINS_TAB_ID` | `src/client/plugins.tsx` | const |
 | `export function pluginsTabDefinition` | `src/client/plugins.tsx` | function |
 | `export function makePluginsTabBody` | `src/client/plugins.tsx` | function |
+| `export function runGit` | `src/host/git-exec.ts` | function |
+| `export function withRepoLock` | `src/host/git-exec.ts` | function |
+| `export function parseStatusZ` | `src/host/git-parse.ts` | function |
+| `export function parseNumstatZ` | `src/host/git-parse.ts` | function |
+| `export function parseLogZ` | `src/host/git-parse.ts` | function |
+| `export function cutDiff` | `src/host/git-parse.ts` | function |
+| `export function requireWorkspaceId` | `src/host/git-service-shared.ts` | function |
+| `export class GitService` | `src/host/git-service.ts` | class |
+| `export function validateRepoRelativePath` | `src/host/git-service.ts` | function |
+| `export function githubTargetOf` | `src/host/git-pr.ts` | function |
+| `export class GitPrService` | `src/host/git-pr.ts` | class |
+| `export class GitHandler` | `src/host/ws-git.ts` | class |
+| `export class CompletionHandler` | `src/host/ws-completion.ts` | class |
+| `export function kernelArgsOf` | `src/host/ws-completion.ts` | function |
 <!-- interfaces-check:end -->

@@ -241,7 +241,16 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   'ds-bot-v1', // WS: ds-bot-call / ds-bot-feed-subscribe / ds-bot-feed-unsubscribe
   // DS Bot 写访问面（ds-bot-write-v1，issue IL2S3S）：独立 ds-bot-write 帧，
   // 需要 chat.write；写端点白名单与参数校验见 ds-bot-write.ts，只开放团队协作写面。
-  'ds-bot-write-v1', // WS: ds-bot-write → ds-bot-write-result
+  'ds-bot-write-v1',
+  // —— 手机端 Git 核心 + GitHub PR 封闭动词（LOCAL-01）——
+  // 依据是 AsyncAPI 帧（18 个封闭动词，不新增 REST 路径）；仓库根只认已登记根。
+  'git-v1', // WS: git-repo / git-status / ... / git-pr-comments
+  'relay-routes-v1', // LOCAL-02：候选线路数据化，按实际端口上报
+  'relay-control-v1', // LOCAL-03：手机侧中继只读诊断与本地控制面边界
+  'process-detail-v1', // LOCAL-04：过程详情 / 停止交代 / 来源指针
+  'skills-management-v1', // LOCAL-05：技能目录与操作卡封闭动词
+  'references-v1', // LOCAL-06：@ 引用发现与子代理续话/打断
+  'channels-management-v1', // LOCAL-07：渠道与账号只读投影
 ]
 
 /**
