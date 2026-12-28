@@ -1,6 +1,6 @@
 {
   "name": "dsh-remote-bridge",
-  "version": "4.5.0",
+  "version": "4.5.1",
   "description": "把 DeepSeek Harness 的私有 remote 协议翻译成 WebSocket 帧与版本化 REST，让手机与可信客户端远程访问对话、文件和设备；含 DSH WebUI 内的「手机设置」面板与按客户端语言联动的双语文案。",
   "type": "module",
   "packageManager": "pnpm@11.19.0",

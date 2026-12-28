@@ -99,6 +99,20 @@ describe('GitService (LOCAL-01)', () => {
       .rejects.toMatchObject({ code: 'BAD_REQUEST' })
   })
 
+  it('resolves a workspace path relative to its registered root', async () => {
+    const { root, repo } = fixture()
+    const database = { listRoots: () => [{ id: 'r1', realPath: root, label: 'base', createdAt: '' }] } as never
+    const service = new GitService(
+      database,
+      // 模拟 ws-handler 把 ChatWorkspaceView.path 相对 rootId 拼成绝对路径
+      async () => path.join(root, 'repo'),
+    )
+    const status = await service.handle({ type: 'git-status', workspaceId: 'w1' })
+    expect(status.unstaged).toEqual([])
+    expect(status).not.toHaveProperty('error')
+    expect(repo).toContain(root)
+  })
+
   it('never leaks absolute paths in error messages', async () => {
     const { service, repo } = fixture()
     try {

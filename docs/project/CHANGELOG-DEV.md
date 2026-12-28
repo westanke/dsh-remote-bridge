@@ -1,6 +1,14 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 4.5.1 · 修复手机端 Git 工作区路径解析（2026-12-28 发布）
+
+- 真机验收发现：`ws-handler.ts` 给 `GitService` 注入的 `resolveCwd` 直接返回
+  `ChatWorkspaceView.path`，而 3.0 起它是**相对授权根**的路径（见 `src/host/chat/access.ts`），
+  导致所有 Git 帧误报 `FORBIDDEN`「这个工作区不在这台机器上」。现按 `rootId` 查登记根、
+  拼出绝对路径并经 `realpathSync` 归一化；补 `tests/git-service.spec.ts` 回归用例。
+- 无 wire schema、能力位或客户端变更。
+
 ## 4.5.0 · 补齐矩阵 ①–⑦：手机端 Git/PR 与六项能力（2026-12-27 发布）
 
 - **① Git / GitHub PR（LOCAL-01，能力位 `git-v1`）**：新增 18 条 WS 帧（13 核心 + 5 PR），

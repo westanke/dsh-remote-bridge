@@ -15,6 +15,8 @@
 import type { IncomingMessage } from 'node:http'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
+import { realpathSync } from 'node:fs'
+import path from 'node:path'
 import { WebSocket } from 'ws'
 import { ADMIN_PRINCIPAL, type DevicePrincipal, type Principal } from '../shared/contracts.ts'
 
@@ -533,7 +535,17 @@ export class MobileGatewayWsHandler {
       this.database,
       async (workspaceId) => {
         const view = await this.chat.listWorkspaces(ADMIN_PRINCIPAL)
-        return view.find(item => item.id === workspaceId)?.path
+        const item = view.find(entry => entry.id === workspaceId)
+        if (item === undefined) return undefined
+        // visibleWorkspaces 的 path 是相对授权根的路径，必须拼 rootId 对应的根
+        // 才能得到绝对路径；否则 git 帧会误报「这个工作区不在这台机器上」。
+        const root = this.database.getRoot(item.rootId)
+        if (root === undefined) return undefined
+        try {
+          return realpathSync(path.resolve(root.realPath, item.path))
+        } catch {
+          return undefined
+        }
       },
       this.hostRemote === undefined
         ? undefined
