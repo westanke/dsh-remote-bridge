@@ -1,7 +1,7 @@
 {
   "name": "dsh-remote-bridge",
   "version": "4.5.1",
-  "description": "把 DeepSeek Harness 的私有 remote 协议翻译成 WebSocket 帧与版本化 REST，让手机与可信客户端远程访问对话、文件和设备；含 DSH WebUI 内的「手机设置」面板与按客户端语言联动的双语文案。",
+  "description": "手机远程操控 DeepSeek Harness：看会话、继续聊、点审批、管文件，无需公网 IP。配 dsh-Chat 客户端（Android / iOS / 鸿蒙）。",
   "type": "module",
   "packageManager": "pnpm@11.19.0",
   "main": "lib/index.js",
@@ -95,14 +95,7 @@
     "node": "^22.19.0 || >=24.0.0",
     "dsh": ">=0.3.0-rc.1 <0.4.0"
   },
-  "keywords": [
-    "dsh-plugin",
-    "deepseek-harness",
-    "vibe-coding",
-    "android",
-    "remote-access",
-    "rest-api"
-  ],
+  "keywords": ["dsh-plugin", "deepseek-harness", "mobile", "remote-control", "android", "ios", "harmonyos", "relay", "self-hosted", "websocket"],
   "license": "AGPL-3.0-only",
   "author": "Hakunm (https://github.com/Hakunm)",
   "contributors": [

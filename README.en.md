@@ -2,9 +2,9 @@
 
 <p align="center">
   <strong>You left the house. The desktop is still locked. Take out your phone and keep using that machine.</strong><br>
-  Translates DSH's private remote protocol into WebSocket frames (primary) plus a versioned REST API (legacy, being retired) so the phone client
-  dsh-Chat keeps your chats,
-  sessions, files and devices on the same machine.
+  Control DeepSeek Harness from your phone: follow sessions, keep chatting, tap approvals and manage files — no public IP or port forwarding needed.<br>
+  Install this plugin plus <a href="https://github.com/westanke/dsh-Chat">dsh-Chat</a>;
+  your chats, sessions and files stay on your own computer.
 </p>
 
 <p align="center">
@@ -38,7 +38,9 @@
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
 </p>
 
-`dsh-remote-bridge` is the remote-access bridge plugin for DeepSeek Harness (DSH). It translates DSH's private remote protocol into **two device protocol surfaces**: the bidirectional `/ws/mobile` frames (every new capability lands only here, since v2.8) and the versioned REST `/api/v1` (legacy: frozen, shrink-only, being retired) so dsh-Chat ([GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)), among other trusted clients, can keep using the same chat, workspace, and file capabilities while away from the machine. On the desktop it provides a **Phone settings** section inside your DSH settings, rendering collapsible cards inline: three in the main list (Remote / Public services / Devices) plus a collapsed-by-default **Advanced settings** group holding Roots — every card folds on its own and several may stay open at once.
+`dsh-remote-bridge` is the phone remote-control plugin for DeepSeek Harness (DSH): follow sessions, keep chatting, tap approvals and manage files from your phone — no public IP and no router port forwarding. Direct over the same network; over a relay or iroh / Cloudflare tunnel when you are away. Your data stays on your own machine. Pair it with `dsh-Chat` ([GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat), Android / iOS / HarmonyOS); the **Phone settings** panel inside DSH settings lets you pair, manage devices and tunnels.
+
+Under the hood, it translates DSH's private remote protocol into two device protocol surfaces: `/ws/mobile` bidirectional frames (primary; every new capability lands here) and versioned REST `/api/v1` (legacy: frozen, shrink-only, being retired).
 
 **Who it is for**: people who use DSH as their main tool but do not want to be tied to the desk. Remote access is **off by default** — until you enable it, the plugin listens on loopback only, so installing it never exposes the machine to the LAN by itself.
 

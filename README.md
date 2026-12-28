@@ -2,9 +2,9 @@
 
 <p align="center">
   <strong>人已经出门，电脑还锁着 —— 掏出手机，继续用这台机器。</strong><br>
-  把 DSH 内核的私有 remote 协议翻译成 WebSocket 帧（首选）与版本化 REST（老协议，逐步下线），
-  配上手机客户端 dsh-Chat，
-  聊天、会话、文件、设备全程留在同一台机器上。
+  手机远程操控 DeepSeek Harness：看会话、继续聊、点审批、管文件，无需公网 IP。<br>
+  装上这个插件和 <a href="https://github.com/westanke/dsh-Chat">dsh-Chat</a>，
+  聊天、会话、文件全程留在你自己的电脑上。
 </p>
 
 <p align="center">
@@ -38,7 +38,9 @@
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
 </p>
 
-`dsh-remote-bridge` 是 DeepSeek Harness（DSH）的远程访问桥接插件：它把 DSH 内核的私有 remote 协议翻译成**两个设备协议面**——`/ws/mobile` 的双向帧（新能力只在这里落，v2.8 起）与版本化 REST `/api/v1`（老协议：已冻结、只减不增、逐步下线），让 dsh-Chat（[GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)）等受信任客户端在离开电脑后仍能使用同一套聊天、工作区与文件能力；桌面端在你的 DSH 设置里提供一个「手机设置」，内联折叠卡片：主列表三张（远程访问 / 公网服务 / 设备），另有默认收起的「高级设置」组收纳根目录，每张卡片各自折叠、可多张同时展开。
+`dsh-remote-bridge` 是 DeepSeek Harness（DSH）的手机远程控制插件，用来在手机上看会话、接着聊、点审批、管文件——不用公网 IP，也不用在路由器上开端口：同网段直连，出门走中继或 iroh / Cloudflare 隧道，数据仍留在你自己的电脑上。配 `dsh-Chat`（[GitHub](https://github.com/westanke/dsh-Chat) · [Gitee](https://gitee.com/westanke/dsh-Chat)，Android / iOS / 鸿蒙）使用；桌面端在 DSH 设置里提供「手机设置」面板，扫码配对、管理设备与隧道。
+
+实现上，它把 DSH 内核的私有 remote 协议翻译成两个设备协议面：`/ws/mobile` 双向帧（首选，新能力只在这里落）与版本化 REST `/api/v1`（老协议，已冻结、只减不增、逐步下线）。
 
 **它适合谁**：把 DSH 当主力工具、但不想被「必须坐在电脑前」绑住的人。远程访问**默认关闭**，未启用时只监听回环地址——装完不会自动把机器暴露到局域网。
 
