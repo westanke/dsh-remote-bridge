@@ -54,6 +54,23 @@ describe('file service', () => {
       database.close()
     }
   })
+
+  it('returns a structured 404 when a registered root directory disappears', async () => {
+    const base = await mkdtemp(path.join(os.tmpdir(), 'daw-root-gone-'))
+    cleanup.dir(base)
+    const database = cleanup.db(new WorkspaceDatabase(path.join(base, 'state')))
+    const files = new FileService(database, () => undefined)
+    try {
+      const root = await database.addRoot(base, 'Temporary')
+      await rm(base, { recursive: true, force: true })
+      await expect(files.list(root, '')).rejects.toMatchObject({
+        status: 404,
+        code: 'PATH_NOT_FOUND',
+      })
+    } finally {
+      database.close()
+    }
+  })
 })
 
 /**

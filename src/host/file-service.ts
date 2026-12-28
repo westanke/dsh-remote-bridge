@@ -63,8 +63,23 @@ export class FileService {
   constructor(private readonly database: WorkspaceDatabase, private readonly emit: EventSink) {}
 
   async list(root: StoredRoot, relativePath: string, limit = 200, cursor?: string): Promise<DirectoryPage> {
+    // 授权根登记时目录还在，之后被用户删掉/移动：`resolveAuthorizedPath('')` 直接
+    // 返回 root.realPath，随后 `stat` 抛裸 ENOENT → router 兜底包成 500
+    // `INTERNAL_ERROR`，手机 @ 目录面板整批失败。转成结构化 404，客户端能按根跳过。
+    let directory
+    try {
+      directory = await stat(root.realPath)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new ApiError(404, 'PATH_NOT_FOUND', 'The registered root directory no longer exists.')
+      }
+      throw error
+    }
+    if (!directory.isDirectory()) {
+      throw new ApiError(400, 'ROOT_INVALID', 'The root must be a directory.')
+    }
     const resolved = await resolveAuthorizedPath(root.realPath, relativePath)
-    const directory = await stat(resolved.absolutePath)
+    directory = await stat(resolved.absolutePath)
     if (!directory.isDirectory()) throw new ApiError(400, 'PATH_NOT_DIRECTORY', 'The requested path is not a directory.')
     const names = await readdir(resolved.absolutePath)
     names.sort((left, right) => left.localeCompare(right))
