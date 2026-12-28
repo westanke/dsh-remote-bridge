@@ -1,10 +1,10 @@
-//! 鸿蒙（OpenHarmony）的 C ABI 入口：在 **App 进程内** 起隧道。
+//! 鸿蒙（OpenHarmony）与 iOS 的 C ABI 入口：在 **App 进程内** 起隧道。
 //!
-//! 为什么不是子进程：鸿蒙应用沙箱不允许 fork+exec 自带可执行文件，能进进程的只有
-//! `.so`。Flutter 侧用 `dart:ffi` 直接 `DynamicLibrary.open` 加载本库、调
-//! [`iroh_serve_start`]，省掉 ArkTS 中转（Android 之所以要 JNI，是因为 iroh 的
-//! netdev 要从 JVM 拿 Application context；OHOS 上 netdev 走标准 socket/ifaddrs，
-//! 不需要额外 context，所以一条纯 C ABI 就够）。
+//! 为什么不是子进程：鸿蒙与 iOS 的应用沙箱都不允许 fork+exec 自带可执行文件。
+//! 鸿蒙上 Flutter 侧用 `dart:ffi` 直接 `DynamicLibrary.open` 加载 `.so` 调
+//! [`iroh_serve_start`]；iOS 上静态链接进 Runner.app，用 `DynamicLibrary.process()`
+//! 调同一符号。两者都不需要 Android 那种 JNI/Application context（netdev 走标准
+//! socket / ifaddrs），所以一条纯 C ABI 就够。
 //!
 //! 与 JNI 版本的差别只有「怎么拿参数」：那边从 `JString` 取，这边从 `*const c_char`。
 //! 建连、中继模式、后台线程、日志逻辑两边共用 `lib.rs` 的同一套实现。

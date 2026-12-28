@@ -39,9 +39,9 @@ mod android;
 #[cfg(target_os = "android")]
 mod jni_bridge;
 
-// 鸿蒙（OpenHarmony）：沙箱不允许 fork+exec 自带可执行文件，只能进程内加载 .so。
-// 这里暴露纯 C ABI 给 Flutter 的 `dart:ffi`（不经 ArkTS 中转，理由见模块头注释）。
-#[cfg(target_env = "ohos")]
+// 鸿蒙（OpenHarmony）与 iOS：沙箱不允许 fork+exec 自带可执行文件，只能进程内加载
+// 静态/dynamic 库。这里暴露纯 C ABI 给 Flutter 的 `dart:ffi`（不经 ArkTS / Swift 中转）。
+#[cfg(any(target_env = "ohos", target_os = "ios"))]
 mod ffi_bridge;
 
 // ---------------------------------------------------------------- 日志
