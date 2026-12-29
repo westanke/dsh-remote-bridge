@@ -56,13 +56,16 @@ describe('file service', () => {
   })
 
   it('returns a structured 404 when a registered root directory disappears', async () => {
+    // 状态库不能放在将被 rm 的那个目录里：Windows 上 sqlite 的 -shm 文件被占用，
+    // rm 会 EBUSY（GitHub Actions windows runner 实测），测的是「根没了」而不是删库。
     const base = await mkdtemp(path.join(os.tmpdir(), 'daw-root-gone-'))
     cleanup.dir(base)
+    const rootDir = await mkdtemp(path.join(base, 'root-'))
     const database = cleanup.db(new WorkspaceDatabase(path.join(base, 'state')))
     const files = new FileService(database, () => undefined)
     try {
-      const root = await database.addRoot(base, 'Temporary')
-      await rm(base, { recursive: true, force: true })
+      const root = await database.addRoot(rootDir, 'Temporary')
+      await rm(rootDir, { recursive: true, force: true })
       await expect(files.list(root, '')).rejects.toMatchObject({
         status: 404,
         code: 'PATH_NOT_FOUND',
