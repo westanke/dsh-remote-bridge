@@ -16,14 +16,16 @@ const asyncapi = readFileSync(new URL('../docs/api/asyncapi.yaml', import.meta.u
 const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   // 3.0.0 起 /devices/self 已删（改走 hello 帧），配对位钉仍保留的兑换端点 + 帧。
   'device-pairing-v1': { openapi: ['/pairings/exchange'], asyncapi: ['hello'] },
-  'file-browse-v1': { openapi: ['/roots/{rootId}/entries', '/roots/{rootId}/content'] },
+  'file-browse-v1': {
+    openapi: ['/roots/{rootId}/entries', '/roots/{rootId}/content'],
+    asyncapi: ['file-list', 'roots-list', 'root-resolve', 'root-resolved'],
+  },
   // 两条依据都写：REST 路径是旧客户端的门槛，帧是新能力的实际落点（2026-11-28）。
   'file-write-v1': {
     openapi: ['/roots/{rootId}/entries', '/roots/{rootId}/content'],
     asyncapi: ['file-write', 'file-written', 'file-rename', 'file-renamed', 'file-delete', 'file-deleted'],
   },
   'file-trash-v1': {
-    openapi: ['/trash', '/trash/{trashId}/restore'],
     asyncapi: ['trash-list', 'trash-restore', 'trash-restored'],
   },
   // 3.0.0 REST 退役：sessions 列表/改名/fork/archive 已删，依据按原
@@ -48,12 +50,11 @@ const EVIDENCE: Record<string, { openapi?: string[]; asyncapi?: string[] }> = {
   'workspace-manage-v1': {
     asyncapi: ['workspace-update', 'workspace-updated', 'workspace-delete', 'workspace-deleted'],
   },
-  // settings 的 providers/plugins/models 与 namespaces 的按 ns 写在 3.0.0 全删，
+  'workspace-environments-v1': { asyncapi: ['environment-view', 'environment-set', 'environment-check'] },
+  // settings 的 providers/models 与 namespaces 的按 ns 写在 3.0.0 全删，
   // 原 x-dsh-replaced-by 都指向 kernel-call 帧。
   'provider-settings-v1': { asyncapi: ['kernel-call'] },
   'model-catalog-v1': { asyncapi: ['kernel-call'] },
-  'plugin-inventory-v1': { asyncapi: ['kernel-call'] },
-  'plugin-toggle-v1': { asyncapi: ['kernel-call'] },
   // 3.0.0 起 REST `GET /settings/namespaces` / `PATCH …/{ns}` 均退役，读走
   // `settings-namespaces` 帧、写走 `plugin-settings-mutate` 帧。
   'settings-namespaces-v1': {
@@ -311,20 +312,24 @@ describe('bridge capability declaration', () => {
    * `tests/kernel-endpoints.spec.ts` 的 `kernelCapabilityFlags` 用例里。
    */
   it('drops the kernel endpoint bits when the kernel probe finds nothing', () => {
-    const withoutKernel = availableCapabilities({ kernelCatalog: false, kernelCall: false })
+    const withoutKernel = availableCapabilities({ kernelCatalog: false, kernelCall: false, workspaceEnvironments: false })
     expect(withoutKernel).not.toContain('kernel-endpoint-catalog-v1')
     expect(withoutKernel).not.toContain('kernel-call-v1')
+    expect(withoutKernel).not.toContain('workspace-environments-v1')
     // 其余能力位不受影响（新开关不能把整份清单打掉）。
     expect(withoutKernel).toContain('approvals-v1')
   })
 
   it('keeps the general call surface off until the endpoint allowlist exists', () => {
     // 阶段 2：目录在、白名单还没落地 —— 只能声明目录，不能声明调用面。
-    const catalogOnly = availableCapabilities({ kernelCatalog: true, kernelCall: false })
+    const catalogOnly = availableCapabilities({ kernelCatalog: true, kernelCall: false, workspaceEnvironments: false })
     expect(catalogOnly).toContain('kernel-endpoint-catalog-v1')
     expect(catalogOnly).not.toContain('kernel-call-v1')
-    const both = availableCapabilities({ kernelCatalog: true, kernelCall: true })
+    const both = availableCapabilities({ kernelCatalog: true, kernelCall: true, workspaceEnvironments: false })
     expect(both).toContain('kernel-call-v1')
+    expect(both).not.toContain('workspace-environments-v1')
+    expect(availableCapabilities({ kernelCatalog: true, kernelCall: true, workspaceEnvironments: true }))
+      .toContain('workspace-environments-v1')
   })
 
   it('declares a positive integer history format version', () => {

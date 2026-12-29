@@ -13,7 +13,7 @@ import { setWorkspaceLocale, translate } from '../src/client/i18n.tsx'
  *
  * 注销成不成功由宿主决定，我们既验证不了也补偿不了，所以正确的做法是**压根不重注册**：
  * `label` 交 thunk，宿主每次使用现取（DSH 客户端契约就是这么写的：thunk 而不是现取
- * 的字符串，切语言不用重新注册 —— 见 `tests/plugins-tab.spec.ts` 的同类断言）。
+ * 的字符串，切语言不用重新注册 —— 本文件下面的 label thunk 断言即钉住这一点）。
  *
  * 这个用例钉的是**注册次数**，与宿主 dispose 语义无关：无论宿主怎么实现注销，
  * 切语言都不该多出一次 `register()`。旧实现会数到 3，新实现恒为 1。
@@ -70,8 +70,8 @@ function fakeHost(): {
     ctx,
     registrations,
     registerCalls,
-    slotRegistrations: () => registrations.filter(item => item.name === 'settings.section'),
-    slotRegisterCalls: () => registerCalls.filter(item => item.name === 'settings.section'),
+    slotRegistrations: () => registrations.filter(item => item.name === 'plugins.tab' && item.id === 'dsh-remote-bridge'),
+    slotRegisterCalls: () => registerCalls.filter(item => item.name === 'plugins.tab' && item.id === 'dsh-remote-bridge'),
   }
 }
 
@@ -95,15 +95,15 @@ afterEach(() => {
   setWorkspaceLocale('zh-CN')
 })
 
-describe('设置页里的「手机设置」一节', () => {
-  it('只登记一次，且 id / order 稳定（宿主靠 id 去重，靠 order 排在手机访问之后）', () => {
+describe('插件页「发现」位置的「手机设置」tab', () => {
+  it('只登记一次，且 id / order 稳定（宿主靠 id 去重，靠 order 排在发现之前）', () => {
     const host = fakeHost()
     apply(host.ctx as never)
 
     const section = host.slotRegistrations()
     expect(section).toHaveLength(1)
     expect(section[0]!.id).toBe('dsh-remote-bridge')
-    expect(section[0]!.order).toBe(2)
+    expect(section[0]!.order).toBe(-1)
   })
 
   it('标题跟着语言走，但**不重新注册**（重复登记就会整节出现两次）', () => {

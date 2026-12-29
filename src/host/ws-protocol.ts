@@ -171,6 +171,10 @@ export type ClientFrameType =
   | 'file-download-cancel'
   | 'file-resolve'
   | 'file-list'
+  // 授权根清单与绝对路径解析（3.0.x REST GET /api/v1/roots、GET /api/v1/roots/resolve 退役后的唯一通道）。
+  // 只回 rootId / 根内相对路径与文件元数据，绝不回显宿主绝对路径。
+  | 'roots-list'
+  | 'root-resolve'
   | 'directory-create'
   // 文件写操作（能力位 file-write-v1 / file-trash-v1，2026-11-28）。REST 的
   // `PUT /roots/{id}/content`、`PATCH/DELETE /roots/{id}/entries`、`/trash*`
@@ -181,6 +185,9 @@ export type ClientFrameType =
   | 'trash-list'
   | 'trash-restore'
   | 'host'
+  // 宿主服务注入面诊断（3.0.x REST GET /api/v1/debug/host-services 退役后的唯一通道）。
+  // 只在已鉴权连接上可用；本构建未注入报告时回 NOT_FOUND。
+  | 'host-diagnostics'
   | 'default-model'
   | 'save-default-model'
   | 'models'
@@ -238,6 +245,10 @@ export type ClientFrameType =
   // `PATCH` / `DELETE /chat/workspaces/{workspaceId}`。
   | 'workspace-update'
   | 'workspace-delete'
+  // 0.4.0 工作区多目录环境（能力位 workspace-environments-v1，帧优先于内核端点直露）。
+  | 'environment-view'
+  | 'environment-set'
+  | 'environment-check'
   | 'select-agent-preset'
   | 'file-upload-open'
   | 'file-upload-chunk'
@@ -392,8 +403,8 @@ export const CLIENT_FRAME_TYPES: readonly ClientFrameType[] = [
   'image-upload-open', 'image-upload-finish', 'image-upload-cancel',
   'image-download-open', 'image-download-read',
   'file-download-open', 'file-download-read', 'file-download-cancel', 'file-resolve',
-  'file-list', 'directory-create', 'file-write', 'file-rename',
-  'file-delete', 'trash-list', 'trash-restore', 'host',
+  'file-list', 'roots-list', 'root-resolve', 'directory-create', 'file-write', 'file-rename',
+  'file-delete', 'trash-list', 'trash-restore', 'host', 'host-diagnostics',
   'default-model', 'save-default-model', 'models', 'providers',
   'commands', 'command-execute', 'command-options', 'command-select',
   'select-model', 'permission-options', 'permission', 'context-usage',
@@ -406,7 +417,8 @@ export const CLIENT_FRAME_TYPES: readonly ClientFrameType[] = [
   'question-cancel', 'questions', 'approval-response', 'session-create',
   'session-cancel', 'session-archive', 'session-rename', 'session-pin',
   'session-unpin', 'session-wait', 'session-agent-preset', 'fork',
-  'workspace-create', 'workspace-update', 'workspace-delete', 'select-agent-preset',
+  'workspace-create', 'workspace-update', 'workspace-delete',
+  'environment-view', 'environment-set', 'environment-check', 'select-agent-preset',
   'file-upload-open', 'file-upload-chunk', 'file-upload-finish', 'file-upload-cancel',
   'file-upload-status', 'agent-team', 'subagents', 'subagent-history',
   'team-mode-set',
@@ -500,6 +512,9 @@ export type ServerFrameKind =
   | 'file-download-chunk'
   | 'file-download-cancelled'
   | 'file-resolved'
+  | 'roots-list'
+  | 'root-resolved'
+  | 'host-diagnostics'
   | 'file-upload-opened'
   | 'file-upload-chunk-accepted'
   | 'file-upload-completed'
@@ -583,6 +598,9 @@ export type ServerFrameKind =
   | 'workspace-create'
   | 'workspace-updated'
   | 'workspace-deleted'
+  | 'environment-view'
+  | 'environment-set'
+  | 'environment-check'
   | 'session-stats'
   | 'context-usage'
   | 'session-archived'

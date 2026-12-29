@@ -32,7 +32,7 @@ import type { Principal } from '../shared/contracts.ts'
 import type { ClientFrame, SendFrame, ServerFrameKind } from './ws-protocol.ts'
 import type { DshChatAdapter, PromptContentPart } from './chat-adapter.ts'
 import type { ClientProfile } from './client-brief.ts'
-import { withClientBrief } from './client-brief.ts'
+import { setSessionClientBrief } from './client-brief.ts'
 import type { HostLocale } from './i18n.ts'
 import { localeOf } from './i18n.ts'
 import { ApiError } from './errors.ts'
@@ -212,10 +212,12 @@ export class MessageChunkHandler {
       }
 
       const parts = this.normalizeParts(parsed)
+      // 与 `message` 帧同一条路：先登记本会话最近一次画像，由 systemPrompt.context 注入。
+      setSessionClientBrief(state.sessionId, this.options.clientProfile, state.locale)
       const { accepted, command } = await this.options.chat.prompt(
         principal,
         state.sessionId,
-        withClientBrief(state.sessionId, parts, this.options.clientProfile, state.locale),
+        parts,
         state.mode,
         state.clientTimeZone,
         state.locale,

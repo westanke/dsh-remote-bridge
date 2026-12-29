@@ -11,6 +11,7 @@
 
 import { randomUUID } from 'node:crypto'
 import type { Dsh02HostServices, ModelCatalogLike, SessionAddressLike } from './kernel-services.ts'
+import type { WorkspaceRegistryLike } from './kernel-contracts.ts'
 import type { KernelGateway } from './proxy-options.ts'
 import {
   invokeBareEndpoint,
@@ -66,7 +67,8 @@ export async function listSessions(
 }
 
 /**
- * delta 6/7/8：历史读取 —— `session/follow` 取最新窗口，`beforeSeq` 时改走 `session/page`，
+ * delta 6/7/8：历史读取 —— `session/follow` 取最新窗口，`beforeSeq` 时改走 `session/events`
+ * （0.4.0-alpha.2 前叫 `session/page`），
  * 投影优先用 snapshot 自带的、子会话不回退。
  */
 export async function readSessionHistory(
@@ -113,10 +115,11 @@ export async function readSessionHistory(
         hasMore: snapshot.hasMore === true,
       })
     }
+    const historyEndpoint = kernel.catalog.byName.has('session/events') ? 'session/events' : 'session/page'
     const page = await invokeRequestEndpoint<{ records?: unknown[]; hasMore?: boolean }>(
       kernel.caller,
       kernel.catalog.byName,
-      'session/page',
+      historyEndpoint,
       { address, ...historyPageQuery(snapshot, beforeSeq, maxMessages) },
       controller.signal,
     )
@@ -253,6 +256,24 @@ export async function readSessionModels(
 }
 
 /**
+ * 取工作区主目录：0.3.x 用 `Workspace.path`，0.4.0 起改由
+ * `WorkspaceRegistry.environments.mainDirectory(defaultEnvironmentId)` 提供。
+ * 两侧都兼容，函数集中在一处避免各调用点漂移。
+ */
+export function workspaceMainDirectory(
+  registry: Pick<WorkspaceRegistryLike, 'environments'> | undefined,
+  workspace: { path?: string; defaultEnvironmentId?: string } | undefined,
+): string | undefined {
+  if (workspace === undefined) return undefined
+  const envId = workspace.defaultEnvironmentId
+  if (envId !== undefined && registry?.environments !== undefined) {
+    const main = registry.environments.mainDirectory(envId)
+    if (typeof main === 'string' && main.trim() !== '') return main
+  }
+  return typeof workspace.path === 'string' && workspace.path.trim() !== '' ? workspace.path : undefined
+}
+
+/**
  * `workspace/follow` 的首帧 `baseline`，外加 delta：归档集合为空时回退注册表。
  *
  * 为什么必须立刻 abort 而不是在 `finally` 里：generator 的 `finally` 只有在返回之后
@@ -273,7 +294,21 @@ export async function listWorkspace(
       | {
           type?: unknown
           value?: {
-            items?: { workspaceId: string; path: string; title: string; sessionIds: string[]; createdAt: string; updatedAt: string }[]
+            items?: {
+              workspaceId: string
+              /** 0.4.0 起字段名为 `id`，且 `path` 线上值仍为主目录（另有 `defaultEnvironmentId`）。 */
+              id?: string
+              path?: string
+              defaultEnvironmentId?: string
+              title: string
+              sessionIds: string[]
+              createdAt: string
+              updatedAt: string
+            }[]
+            environments?: readonly {
+              environmentId: string
+              resources: readonly { kind: string; path: string }[]
+            }[]
             archivedSessionIds?: string[]
             pinnedSessionIds?: string[]
           }
@@ -281,8 +316,22 @@ export async function listWorkspace(
       | undefined
     const baseline = frame?.type === 'baseline' ? frame.value : undefined
     const items = Array.isArray(baseline?.items) ? baseline.items : []
+    // 0.4.0-alpha.1 起工作区拥有环境：把默认环境的主目录补回 `path`，
+    // 让客户端/内置根登记在 0.3.x 与 0.4.x 上看到同一字段。
+    const environments = new Map(
+      (baseline?.environments ?? []).map(env => [env.environmentId, env.resources.find(r => r.kind === 'dir')?.path]),
+    )
+    const normalizedItems = items.map(item => ({
+      ...item,
+      ...(item.id === undefined ? {} : { workspaceId: item.id }),
+      path: item.path
+        ?? (item.defaultEnvironmentId === undefined ? undefined : environments.get(item.defaultEnvironmentId))
+        ?? workspaceMainDirectory(host.workspaceRegistry, item)
+        ?? '',
+    }))
     return {
-      items,
+      items: normalizedItems,
+      environments: baseline?.environments ?? [],
       // 空集合时仍从注册表补一次：baseline 是快照，而 `readArchivedSessionIds` 有回头路
       // （getter 缺席时读字段）。留这条兜底是为了「端点给了空数组但注册表有值」时不会
       // 静默把已归档会话放回列表。

@@ -59,6 +59,7 @@ afterEach(async () => {
 interface Harness {
   port: number
   token: string
+  rootId: string
   close: () => Promise<void>
 }
 
@@ -110,6 +111,7 @@ async function startHarness(): Promise<Harness> {
   return {
     port: remote.status().port,
     token,
+    rootId: root.id,
     close: async () => { await remote.stop() },
   }
 }
@@ -155,7 +157,7 @@ describe('CORS：只对回环 Origin 回显（2.5.2）', () => {
       // 所以服务端会正常应答 200 —— 真正拦住浏览器读取的是**缺失的 ACAO**，
       // 这正是 CORS 该负责的那一层。admin 头那条路径的 403 由
       // `admin-loopback-escalation.spec.ts` 覆盖，两者各管一层、都在。
-      const response = await call(harness, 'GET', '/api/v1/roots', {
+      const response = await call(harness, 'GET', `/api/v1/roots/${harness.rootId}/entries`, {
         origin: 'https://evil.example',
         authorization: `Bearer ${harness.token}`,
       })
@@ -171,7 +173,7 @@ describe('CORS：只对回环 Origin 回显（2.5.2）', () => {
     const harness = await startHarness()
     try {
       const origin = 'http://127.0.0.1:3080'
-      const response = await call(harness, 'GET', '/api/v1/roots', {
+      const response = await call(harness, 'GET', `/api/v1/roots/${harness.rootId}/entries`, {
         origin,
         authorization: `Bearer ${harness.token}`,
       })
@@ -188,7 +190,7 @@ describe('CORS：只对回环 Origin 回显（2.5.2）', () => {
     const harness = await startHarness()
     try {
       // 本机 curl / 脚本不带 Origin：不需要 CORS，也就不该有 ACAO。
-      const response = await call(harness, 'GET', '/api/v1/roots', {
+      const response = await call(harness, 'GET', `/api/v1/roots/${harness.rootId}/entries`, {
         authorization: `Bearer ${harness.token}`,
       })
       expect(response.status).toBe(200)
@@ -203,7 +205,7 @@ describe('CORS：只对回环 Origin 回显（2.5.2）', () => {
     try {
       // 桌面面板是同源的 —— 它带 X-Dsh-Remote-Bridge-Admin 根本不需要预检许可。
       // 把这个头写进 Allow-Headers，等于在协议层宣告「它可以被跨站带」。
-      const response = await call(harness, 'GET', '/api/v1/roots', {
+      const response = await call(harness, 'GET', `/api/v1/roots/${harness.rootId}/entries`, {
         origin: 'http://127.0.0.1:3080',
         authorization: `Bearer ${harness.token}`,
       })
@@ -220,7 +222,7 @@ describe('CORS：只对回环 Origin 回显（2.5.2）', () => {
     const harness = await startHarness()
     try {
       // 修复前：任何路径的 OPTIONS 都 204，连不存在的路由也「预检通过」。
-      const response = await call(harness, 'OPTIONS', '/api/v1/roots', {
+      const response = await call(harness, 'OPTIONS', `/api/v1/roots/${harness.rootId}/entries`, {
         origin: 'https://evil.example',
         'access-control-request-method': 'GET',
         'access-control-request-headers': 'x-dsh-remote-bridge-admin',
@@ -236,7 +238,7 @@ describe('CORS：只对回环 Origin 回显（2.5.2）', () => {
     const harness = await startHarness()
     try {
       const origin = 'http://127.0.0.1:3080'
-      const response = await call(harness, 'OPTIONS', '/api/v1/roots', {
+      const response = await call(harness, 'OPTIONS', `/api/v1/roots/${harness.rootId}/entries`, {
         origin,
         'access-control-request-method': 'GET',
       })
@@ -252,7 +254,7 @@ describe('CORS：只对回环 Origin 回显（2.5.2）', () => {
     try {
       // 没有 Origin 的 OPTIONS 不是浏览器预检（curl 常这么探活）——
       // 不该因为「没有 Origin」被判成跨站。这与 adminRefusal 放行缺 Origin 的口径一致。
-      const response = await call(harness, 'OPTIONS', '/api/v1/roots')
+      const response = await call(harness, 'OPTIONS', `/api/v1/roots/${harness.rootId}/entries`)
       expect(response.status).toBe(204)
       expect(response.headers['access-control-allow-origin']).toBeUndefined()
     } finally {

@@ -149,7 +149,7 @@ describe('WebSocket 令牌传递方式', () => {
   it('refuses an upgrade on a path other than /api/v1/events', async () => {
     const harness = await startServer()
     try {
-      expect(await connectOn(harness.port, '/api/v1/roots', harness.token)).toBe('rejected')
+      expect(await connectOn(harness.port, `/api/v1/roots/${harness.rootId}/entries`, harness.token)).toBe('rejected')
     } finally {
       await harness.close()
     }

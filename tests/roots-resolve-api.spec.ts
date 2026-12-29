@@ -1,4 +1,4 @@
-import {mkdtemp, writeFile} from 'node:fs/promises'
+import {mkdtemp} from 'node:fs/promises'
 import { TestCleanup } from './test-cleanup.ts'
 import os from 'node:os'
 import path from 'node:path'
@@ -13,12 +13,13 @@ import { RemoteApiServer } from '../src/host/server.ts'
 import { DshSettingsAdapter } from '../src/host/settings-adapter.ts'
 
 /**
- * 仍存活的 HTTP 端点契约：`/api/v1/roots/resolve`（roots 例外）与
- * `/manage/config/text`（管理面永久保留）。
+ * 仍存活的 HTTP 端点契约：`/manage/config/text`（管理面永久保留）。
  *
- * `GET /api/v1/settings/plugins` 已在 3.0.0 REST 退役中删除（改走 kernel-call 帧），
- * 原 4 条该端点的 HTTP 用例随之移除；插件清单的纯逻辑仍由 `plugin-inventory.spec.ts`
- * 覆盖，HTTP 级鉴权由 `security*.spec.ts` 覆盖。
+ * 3.0.x REST 退役后本文件只剩配置文本契约：
+ * - 原插件清单端点 `GET/PATCH /api/v1/settings/plugins` 已删除（改走 kernel-call / plugin-* 帧）；
+ * - 原 `/api/v1/roots/resolve` 已删除，改走 `/ws/mobile` 帧 `root-resolve` → `root-resolved`
+ *   （帧契约用例在 `tests/ws-roots-frames.spec.ts`，本文件不再覆盖它）；
+ * - `/api/v1/roots` 已删除，改走帧 `roots-list`。
  */
 
 const cleanup = new TestCleanup()
@@ -28,7 +29,7 @@ afterEach(async () => {
 })
 
 async function startServer(): Promise<{ baseUrl: string; database: WorkspaceDatabase; close: () => Promise<void> }> {
-  const base = await mkdtemp(path.join(os.tmpdir(), 'daw-plugins-api-'))
+  const base = await mkdtemp(path.join(os.tmpdir(), 'daw-roots-resolve-api-'))
   cleanup.dir(base)
   const database = cleanup.db(new WorkspaceDatabase(path.join(base, 'state')))
   const events = new WorkspaceEventBus()
@@ -53,97 +54,6 @@ async function startServer(): Promise<{ baseUrl: string; database: WorkspaceData
     close: () => remote.stop(),
   }
 }
-
-describe('GET /api/v1/roots/resolve', () => {
-  it('maps an absolute path to rootId plus relative path without leaking the root path', async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'daw-resolve-api-'))
-    cleanup.dir(root)
-    await writeFile(path.join(root, 'notes.md'), '# notes')
-
-    const server = await startServer()
-    try {
-      const rootRecord = await server.database.addRoot(root, 'workspace')
-      const pairing = server.database.createPairing([rootRecord.id], ['files.read'])
-      const token = server.database.exchangePairing(pairing.code, 'Resolve test').token
-
-      const response = await fetch(
-        `${server.baseUrl}/api/v1/roots/resolve?path=${encodeURIComponent(path.join(root, 'notes.md'))}`,
-        { headers: { Authorization: `Bearer ${token}` } },
-      )
-
-      expect(response.status).toBe(200)
-      const body = await response.json() as Record<string, unknown>
-      expect(body).toMatchObject({ rootId: rootRecord.id, path: 'notes.md', kind: 'file' })
-      // 关键安全断言：响应里不得出现授权根的绝对路径。
-      expect(JSON.stringify(body)).not.toContain(root)
-    } finally {
-      await server.close()
-    }
-  })
-
-  it('rejects a path outside every authorized root', async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'daw-resolve-api-'))
-    cleanup.dir(root)
-    const server = await startServer()
-    try {
-      const rootRecord = await server.database.addRoot(root, 'workspace')
-      const pairing = server.database.createPairing([rootRecord.id], ['files.read'])
-      const token = server.database.exchangePairing(pairing.code, 'Resolve test').token
-
-      const response = await fetch(
-        `${server.baseUrl}/api/v1/roots/resolve?path=${encodeURIComponent('/etc/hostname')}`,
-        { headers: { Authorization: `Bearer ${token}` } },
-      )
-
-      expect(response.status).toBe(404)
-      await expect(response.json()).resolves.toMatchObject({ error: { code: 'PATH_OUTSIDE_ROOTS' } })
-    } finally {
-      await server.close()
-    }
-  })
-
-  it('rejects a relative path instead of guessing a base directory', async () => {
-    const server = await startServer()
-    try {
-      const pairing = server.database.createPairing([], ['files.read'])
-      const token = server.database.exchangePairing(pairing.code, 'Resolve test').token
-
-      const response = await fetch(`${server.baseUrl}/api/v1/roots/resolve?path=notes.md`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-
-      expect(response.status).toBe(400)
-      await expect(response.json()).resolves.toMatchObject({ error: { code: 'PATH_NOT_ABSOLUTE' } })
-    } finally {
-      await server.close()
-    }
-  })
-
-  it('resolves an authorized root path for any paired device regardless of its former scopes', async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'daw-resolve-api-'))
-    cleanup.dir(root)
-    await writeFile(path.join(root, 'notes.md'), '# notes')
-
-    const server = await startServer()
-    try {
-      const rootRecord = await server.database.addRoot(root, 'workspace')
-      const pairing = server.database.createPairing([rootRecord.id], ['settings.read'])
-      const token = server.database.exchangePairing(pairing.code, 'No files').token
-
-      const response = await fetch(
-        `${server.baseUrl}/api/v1/roots/resolve?path=${encodeURIComponent(path.join(root, 'notes.md'))}`,
-        { headers: { Authorization: `Bearer ${token}` } },
-      )
-
-      // 3.0.0 起取消设备 scope：即便配对时只有 settings.read，也能解析已登记根下的文件。
-      expect(response.status).toBe(200)
-      const body = await response.json() as Record<string, unknown>
-      expect(body).toMatchObject({ rootId: rootRecord.id, path: 'notes.md' })
-    } finally {
-      await server.close()
-    }
-  })
-})
 
 describe('POST /manage/config/text', () => {
   const origin = 'http://127.0.0.1:3080'

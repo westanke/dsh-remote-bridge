@@ -10,7 +10,6 @@ import type { ConfigTextResult } from '../api.ts'
 import type { Translate } from '../i18n.tsx'
 import type { MessageKey } from '../i18n.tsx'
 import { useWorkspaceI18n } from '../i18n.tsx'
-import type { PluginEntry } from '../../shared/contracts.ts'
 import { WorkspaceApiError } from '../api.ts'
 
 /**
@@ -124,14 +123,6 @@ function apiErrorKey(error: WorkspaceApiError): MessageKey | undefined {
   if (error.code === 'ADMIN_PROXY_FORWARDED') return 'errorAdminProxyForwarded'
   if (error.code === 'ADMIN_HOST_NOT_LOOPBACK') return 'errorAdminHostNotLoopback'
   if (error.code === 'ADMIN_LOOPBACK_REQUIRED') return 'errorAdminLoopbackRequired'
-  // 插件启停的五种拒绝（v2.7.0）。每一种都指向不同的下一步：官方包只能作罢、
-  // 名字写错要改、profile 找不到要去查安装、package.json 坏了不能硬写、
-  // 没装要先装 —— 压成一句「操作失败」会让人反复点同一个按钮。
-  if (error.code === 'PLUGIN_OFFICIAL_IMMUTABLE') return 'pluginsErrorOfficial'
-  if (error.code === 'PLUGIN_NAME_INVALID') return 'pluginsErrorNameInvalid'
-  if (error.code === 'PROFILE_UNKNOWN') return 'pluginsErrorProfileUnknown'
-  if (error.code === 'MANIFEST_UNREADABLE') return 'pluginsErrorManifestUnreadable'
-  if (error.code === 'PLUGIN_NOT_INSTALLED') return 'pluginsErrorNotInstalled'
   if (error.code.includes('PATH') || error.code.includes('SYMLINK') || error.code.includes('REPARSE')) return 'errorPathInvalid'
   if (error.status === 403) return 'errorForbidden'
   if (error.status === 404) return 'errorNotFound'
@@ -148,13 +139,6 @@ export function messageOf(cause: unknown, t: Translate): string {
   return cause instanceof Error ? cause.message : String(cause)
 }
 
-
-export function pluginStateKey(state: PluginEntry['state']): MessageKey {
-  if (state === 'loaded') return 'pluginsStateLoaded'
-  if (state === 'runtime-provided') return 'pluginsStateRuntimeProvided'
-  if (state === 'installed-not-loaded') return 'pluginsStateInstalledNotLoaded'
-  return 'pluginsStateDeclaredMissing'
-}
 
 /**
  * Shows a freshly minted one-line short code (`<url1>,<url2>,…#<pairingCode>`).

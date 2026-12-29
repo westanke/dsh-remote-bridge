@@ -1532,7 +1532,7 @@ sha256 也不在任何一台设备上。
 
 **回归锚**：`tests/im-tunnel-command.spec.ts` 断言回复第一行就是 `<url>#<pairingCode>` 且**不含** `DSH1:`；
 `tests/tunnel-create-config.spec.ts` 断言 `openTunnelForCommand()` 与 `/manage/config/text`
-都只签发短码、且不预建设备；`tests/plugin-inventory-api.spec.ts` 断言响应键只有
+都只签发短码、且不预建设备；`tests/roots-resolve-api.spec.ts` 断言响应键只有
 `deviceName/displayName/endpoints/shortCode`（无 token）；`tests/config-text.spec.ts`
 断言模块不再导出编码器（issue #28）。
 
@@ -2046,7 +2046,7 @@ allowAllPaths，`refreshDevicePrincipal` 会替换 `state.principal`（降权不
 快照，其中一份永远停在切换那一刻，于是「面板上的勾选和数据库不一致」也会被误判成保存失败。
 
 **正确做法**：槽位**只登记一次**，`label` 交 thunk。DSH 客户端契约里 `label`/`title` 允许是
-函数，且**每次使用重读**（`tests/plugins-tab.spec.ts` 有一条断言专门钉这件事）。代价最多是
+函数，且**每次使用重读**（`tests/settings-section.spec.ts` 的 label thunk 断言专门钉这件事）。代价最多是
 「宿主若把 label 缓存成字符串，标题要等下次重渲染才换语言」——标题滞后远好过整节重复。
 
 **怎么验**：`tests/settings-section.spec.ts` 用假宿主数 `slots.register` 的**调用次数**：
@@ -2249,16 +2249,23 @@ issue IL1X2U（2026-12-10）：Windows 用户开 iroh 隧道固定报「iroh-ser
 
 **症状**：加完 `X-DSH-Client` 解析后，每轮都在用户消息前插一行 `[client-brief]`；
 模型回答变得啰嗦、提示缓存命中率掉，长会话里上下文涨得很快。
+以及 2026-12 起发现它拼在用户消息 content 首行，电脑端会话页面会把它显示在用户气泡里。
 
-**根因**：把「环境」当成每轮都要重新申报的字段。它描述的是「这一轮是谁在驱动」，
-同一个客户端连着说话时画像**没变**，重复注入只是噪声，还会让前缀缓存失效。
+**根因**：把「环境」当成每轮都要重新申报的字段，且把 runtime-context 混进了用户消息。
+同一客户端连续说话时画像**没变**，重复注入只是噪声，还会让前缀缓存失效。
 
-**现在怎么办**：`src/host/client-brief.ts` 的 `withClientBrief()` 按 `sessionId` 记指纹
-（`clientBriefFingerprint`），只有画像变了才插；换端（手机 ↔ CLI）、切语言、转屏才重注。
-注入是**桥侧对 `content` 的变换**，不新增 wire 字段，也不动 chat 适配器与内核参数。
+**现在怎么办**：简报改由内核 `systemPrompt.context()` 注入为 runtime-context
+（`src/host/client-brief.ts` 的 `attachClientBriefContext()`，在 `src/index.ts` 的 `apply`
+里经 `ctx.inject(['systemPrompt'], ...)` 动态注册，不进静态 `inject`；name 为
+`dsh-remote-bridge:client-brief`，order 取 `getContextOrder('PLUGIN_CLIS')`，缺失回退 230，
+`interpolate: false`）。WS 两条发送路径（`message` 帧与 `message-finish`）在调 `chat.prompt`
+前用 `setSessionClientBrief(sessionId, profile, locale)` 记该会话最近一次画像与语言；
+`text(context)` 按 `context.agent?.id ?? context.session?.id` 查表，未申报返回空串。
+去重由内核 `RuntimeContextProjection` 的 runtime-context 快照 diff 保证：快照没变就不会重写
+消息历史，也不影响用户消息气泡。`withClientBrief()` 仅作为不再变换内容的兼容导出保留。
 
 **铁律**：环境提示「变化才注」，不要每轮重写；坏 JSON / 没申报一律静默退化，
-绝不能让发消息本身失败。
+绝不能让发消息本身失败；别再把它拼回用户消息 content。
 
 ### REST 退役期间不为它补本地化
 

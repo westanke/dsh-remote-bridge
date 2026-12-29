@@ -103,6 +103,8 @@ interface Harness {
   proxyPort: number
   database: WorkspaceDatabase
   devToken: string
+  /** 已登记根 id（用 entries 读面做限流探针；裸 /api/v1/roots 已在 3.0.x 删除）。 */
+  rootId: string
   close: () => Promise<void>
 }
 
@@ -158,6 +160,7 @@ async function startTunnelTopology(options: { tunnelActive?: boolean } = {}): Pr
     proxyPort: (proxy.address() as { port: number }).port,
     database,
     devToken,
+    rootId: root.id,
     close: async () => {
       await remote.stop()
       await new Promise<void>(resolve => { proxy.close(() => resolve()) })
@@ -205,10 +208,10 @@ describe('隧道拓扑下的限流分桶（2.5.2 修复后：本机不再被公�
       // 分桶**不是**取消限流：隧道侧照旧有预算，只是不再与本机共用。
       // 隧道桶容量 120/60s，第 121 次必须 429。
       for (let index = 0; index < 120; index += 1) {
-        const response = await viaTunnel(harness, '/api/v1/roots', { authorization: `Bearer ${harness.devToken}` })
+        const response = await viaTunnel(harness, `/api/v1/roots/${harness.rootId}/entries`, { authorization: `Bearer ${harness.devToken}` })
         expect(response.status, `第 ${index + 1} 次`).toBe(200)
       }
-      const limited = await viaTunnel(harness, '/api/v1/roots', { authorization: `Bearer ${harness.devToken}` })
+      const limited = await viaTunnel(harness, `/api/v1/roots/${harness.rootId}/entries`, { authorization: `Bearer ${harness.devToken}` })
       expect(limited.status).toBe(429)
       expect(limited.body).toContain('RATE_LIMITED')
     } finally {
@@ -221,15 +224,15 @@ describe('隧道拓扑下的限流分桶（2.5.2 修复后：本机不再被公�
     try {
       // 隧道侧打满它**自己的**桶。
       for (let index = 0; index < 125; index += 1) {
-        await viaTunnel(harness, '/api/v1/roots', { authorization: `Bearer ${harness.devToken}` })
+        await viaTunnel(harness, `/api/v1/roots/${harness.rootId}/entries`, { authorization: `Bearer ${harness.devToken}` })
       }
       // 隧道侧此刻确实被限了（先证明"洪水真的发生"）。
-      const flooded = await viaTunnel(harness, '/api/v1/roots', { authorization: `Bearer ${harness.devToken}` })
+      const flooded = await viaTunnel(harness, `/api/v1/roots/${harness.rootId}/entries`, { authorization: `Bearer ${harness.devToken}` })
       expect(flooded.status).toBe(429)
       // 而本机直连（经 loopback 管理面身份，不经隧道）必须仍然可用 ——
       // 这是 2.5.2 的核心修复：**公网扫描不能把本机管理面连坐锁死**。
       // 2.5.1 及之前这里会 429（见文件头「当前行为，属可用性缺陷」那段历史）。
-      const local = await request(harness.port, '/api/v1/roots', { authorization: `Bearer ${harness.devToken}` })
+      const local = await request(harness.port, `/api/v1/roots/${harness.rootId}/entries`, { authorization: `Bearer ${harness.devToken}` })
       expect(local.status).toBe(200)
     } finally {
       await harness.close()
@@ -243,7 +246,7 @@ describe('隧道拓扑下的限流分桶（2.5.2 修复后：本机不再被公�
     const harness = await startTunnelTopology({ tunnelActive: true })
     try {
       for (let index = 0; index < 125; index += 1) {
-        await viaTunnel(harness, '/api/v1/roots', { authorization: `Bearer ${harness.devToken}` })
+        await viaTunnel(harness, `/api/v1/roots/${harness.rootId}/entries`, { authorization: `Bearer ${harness.devToken}` })
       }
       const localAdmin = await request(harness.port, '/manage/status')
       // 隧道开着 → 判据 0 会 403 管理面（那是**预期的**安全行为，不是限流问题）；

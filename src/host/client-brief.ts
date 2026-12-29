@@ -12,6 +12,8 @@
  *
  * 每轮都注 = 每轮改写前缀，提示缓存全失效，而且会把用户消息越撑越长。同一客户端
  * 连续说话时画像没变，一个字都不该多。换端（手机 ↔ CLI）、切语言、转屏这类变化才重注。
+ * 如今由内核 `RuntimeContextProjection` 对 runtime-context 快照做 diff 去重，
+ * 桥侧只负责按会话记「最近一次画像」，不再自己按指纹判断要不要插。
  *
  * ## 为什么失败一律静默
  *
@@ -222,30 +224,130 @@ export function clientAdaptationLine(profile: ClientProfile, locale: HostLocale)
   return instructions.length === 0 ? undefined : `｜适配：${instructions.join('；')}`
 }
 
-/** 会话 → 最近一次已注入的画像指纹。 */
-const injected = new Map<string, string>()
+/** 会话 → 最近一次上报的画像与语言。 */
+const sessionBriefs = new Map<string, { readonly profile: ClientProfile; readonly locale: HostLocale }>()
 
 /** 测试用：清空记忆，避免用例之间互相影响。 */
 export function resetClientBriefMemo(): void {
-  injected.clear()
+  sessionBriefs.clear()
 }
 
 /**
- * 给 `parts` 前面补一行环境简报（只在画像变化时）。
+ * 记下某会话最近一次上报的客户端画像与界面语言。
  *
- * 返回**新数组**，不改入参 —— 调用方可能还要拿原 `parts` 做别的事（审计、幂等缓存）。
- * 没有申报、解析失败、画像没变，都原样返回。
+ * 没有画像（未申报 / 坏 JSON）时不改动已有登记：那是「没声明」，不是「撤回声明」。
+ * 与会话数上限保护沿用旧 Map 的做法，超出就整体清空（内存兜底，不做 LRU 花活）。
  */
-export function withClientBrief(
+export function setSessionClientBrief(
   sessionId: string,
-  parts: readonly PromptContentPart[],
   profile: ClientProfile | undefined,
   locale: HostLocale,
+): void {
+  if (sessionId === '' || profile === undefined) return
+  if (!sessionBriefs.has(sessionId) && sessionBriefs.size >= MAX_SESSIONS) sessionBriefs.clear()
+  sessionBriefs.set(sessionId, { profile, locale })
+}
+
+/**
+ * 取某会话的当前简报文本；未申报过返回空串（内核空文本不贡献，符合「没申报就没有简报」）。
+ *
+ * 这是 `systemPrompt.context()` 的 `text(context)` 回调的唯一取数入口。
+ */
+export function clientBriefTextForSession(sessionId: string | undefined): string {
+  if (sessionId === undefined || sessionId === '') return ''
+  const entry = sessionBriefs.get(sessionId)
+  if (entry === undefined) return ''
+  return clientBriefLine(entry.profile, entry.locale)
+}
+
+/** 简报在 systemPrompt.context 里的注册名（唯一，内核按名字去重）。 */
+export const CLIENT_BRIEF_CONTEXT_NAME = 'dsh-remote-bridge:client-brief'
+/** 内核 `CONTEXT_ORDERS` 缺 `PLUGIN_CLIS` 时的回退顺序（与内核常量一致）。 */
+export const DEFAULT_CLIENT_BRIEF_ORDER = 230
+
+/** `systemPrompt.context()` 需要的定义形状（只列桥用到的字段，避免依赖内核类型包）。 */
+export interface ClientBriefContextDefinition {
+  readonly name: string
+  readonly order: number
+  readonly interpolate?: boolean
+  readonly required?: boolean
+  readonly text: (context: ClientBriefAssembleContext) => string
+}
+
+/** `AssembleContext` 里桥用到的字段：agent.id 优先，其次 session.id。 */
+export interface ClientBriefAssembleContext {
+  readonly agent?: { readonly id?: unknown; readonly session?: { readonly id?: unknown } }
+  readonly session?: { readonly id?: unknown }
+}
+
+/** `systemPrompt` 服务里注册 runtime-context 所需的最小面。 */
+export interface ClientBriefSystemPrompt {
+  context(definition: ClientBriefContextDefinition): (() => void | Promise<void>) | undefined
+  getContextOrder?(name: string): number | undefined
+}
+
+/** 宿主侧注册入口：cordis 的 `inject` 可选（老内核 / 测试桩缺席时静默不注册）。 */
+export interface ClientBriefHost {
+  inject?(
+    dependencies: readonly string[],
+    register: (scope: { systemPrompt: ClientBriefSystemPrompt }) => (() => void | Promise<void>) | void,
+  ): unknown
+}
+
+/**
+ * 把「客户端环境简报」注册为内核 runtime-context（`systemPrompt.context`）。
+ *
+ * 用 `ctx.inject(['systemPrompt'], ...)` 动态等待服务就绪，不放进静态 `inject`
+ * （硬依赖；cordis.patch.yml 与 src/index.ts 的 inject 必须完全一致，且 0.2.x 内核
+ * 未必有该服务）。回调返回 `context()` 的 disposer，cordis 在卸载/重载时自动清理；
+ * 宿主没有 cordis 注入器（老内核、测试桩）时静默不注册。
+ */
+export function attachClientBriefContext(
+  ctx: ClientBriefHost,
+  logger?: { warn(error: Error): void },
+): void {
+  if (typeof ctx.inject !== 'function') return
+  try {
+    ctx.inject(['systemPrompt'], scope => {
+      try {
+        const systemPrompt = scope.systemPrompt
+        if (typeof systemPrompt?.context !== 'function') return
+        const order = typeof systemPrompt.getContextOrder === 'function'
+          ? systemPrompt.getContextOrder('PLUGIN_CLIS') ?? DEFAULT_CLIENT_BRIEF_ORDER
+          : DEFAULT_CLIENT_BRIEF_ORDER
+        const off = systemPrompt.context({
+          name: CLIENT_BRIEF_CONTEXT_NAME,
+          order,
+          interpolate: false,
+          text: context => {
+            const agentId = context.agent?.id ?? context.agent?.session?.id
+            const sessionId = agentId ?? context.session?.id
+            return typeof sessionId === 'string' ? clientBriefTextForSession(sessionId) : ''
+          },
+        })
+        return typeof off === 'function' ? off : undefined
+      } catch (error) {
+        logger?.warn(error instanceof Error ? error : new Error(String(error)))
+        return undefined
+      }
+    })
+  } catch (error) {
+    logger?.warn(error instanceof Error ? error : new Error(String(error)))
+  }
+}
+
+/**
+ * 旧入口（已不再插入用户消息）：保留只是为了不破坏既有调用方/测试的导入。
+ *
+ * 简报已迁到 `systemPrompt.context`（见 {@link attachClientBriefContext}），
+ * 由内核渲染成 runtime-context 快照并按快照 diff 去重。这里只返回原 `parts` 的副本，
+ * 不做任何变换。
+ */
+export function withClientBrief(
+  _sessionId: string,
+  parts: readonly PromptContentPart[],
+  _profile: ClientProfile | undefined,
+  _locale: HostLocale,
 ): PromptContentPart[] {
-  if (profile === undefined) return [...parts]
-  const fingerprint = clientBriefFingerprint(profile)
-  if (injected.get(sessionId) === fingerprint) return [...parts]
-  if (injected.size >= MAX_SESSIONS) injected.clear()
-  injected.set(sessionId, fingerprint)
-  return [{ type: 'text', text: clientBriefLine(profile, locale) }, ...parts]
+  return [...parts]
 }

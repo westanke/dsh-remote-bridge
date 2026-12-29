@@ -35,6 +35,7 @@ import { FileService } from '../src/host/file-service.ts'
 import { ApiError } from '../src/host/errors.ts'
 import { manageDevicesAndAccess } from '../src/host/routes/devices.ts'
 import { authorizedRoots, manageRoots, requireRoot, rootsApi } from '../src/host/routes/files.ts'
+import { RootsHandler } from '../src/host/ws-roots.ts'
 import { type ApiRouteCtx } from '../src/host/routes/shared.ts'
 import { type DevicePrincipal} from '../src/shared/contracts.ts'
 
@@ -159,8 +160,16 @@ async function harness() {
   }
 }
 
-function resolveQuery(target: string): string {
-  return `/api/v1/roots/resolve?path=${encodeURIComponent(target)}`
+/** 帧化后的 root-resolve：走 `RootsHandler`，用真假结合的消息回调收集应答（与 REST 同一判据）。 */
+async function resolveFrame(h: { database: WorkspaceDatabase }, principal: DevicePrincipal, target: string): Promise<{ frame: unknown }> {
+  const sent: unknown[] = []
+  const handler = new RootsHandler(h.database, frame => sent.push(frame))
+  await handler.handle(principal, { type: 'root-resolve', path: target })
+  const reply = sent.at(-1) as { kind?: string; data?: Record<string, unknown> }
+  if (reply?.kind === 'error') {
+    throw Object.assign(new Error(String(reply.data?.message)), { code: reply.data?.code, status: reply.data?.statusCode })
+  }
+  return { frame: reply?.data }
 }
 
 describe('all-paths authorization for every paired device', () => {
@@ -180,24 +189,21 @@ describe('all-paths authorization for every paired device', () => {
 
   it('rejects an outside path for every device equally', async () => {
     const h = await harness()
-    const target = resolveQuery(path.join(h.outsideDir, 'outside.txt'))
+    const target = path.join(h.outsideDir, 'outside.txt')
     // 3.0.0 起所有设备等价：根外路径不在任何已登记根内，一律拒绝。
     for (const device of [h.granted, h.plain]) {
-      const { ctx } = h.callWith(device, target)
-      await expect(rootsApi(ctx)).rejects.toMatchObject({ code: 'PATH_OUTSIDE_ROOTS' })
+      await expect(resolveFrame(h, device, target)).rejects.toMatchObject({ code: 'PATH_OUTSIDE_ROOTS' })
     }
   })
 
   it('serves a registered root to every device, with no per-device bit', async () => {
     const h = await harness()
-    const target = resolveQuery(path.join(h.rootDir, 'inside.txt'))
+    const target = path.join(h.rootDir, 'inside.txt')
 
     for (const device of [h.granted, h.plain]) {
-      // 同一台桥、同一个已登记根下的路径 —— 所有设备都能解析。
-      const { ctx, out } = h.callWith(device, target)
-      await rootsApi(ctx)
-      expect(out.status).toBe(200)
-      const body = JSON.parse(out.body) as { rootId: string; path: string }
+      // 同一台桥、同一个已登记根下的路径 —— 所有设备都能解析（帧 root-resolve）。
+      const { frame } = await resolveFrame(h, device, target)
+      const body = frame as { rootId: string; path: string }
       expect(body.rootId).toBe(h.root.id)
 
       // 解析出来的 rootId + 相对路径必须真能取到字节。
@@ -223,10 +229,10 @@ describe('all-paths authorization for every paired device', () => {
     const h = await harness()
     const stranger = devicePrincipal({ id: 'device-stranger' })
     const target = h.rootDir
-    const { ctx, out } = h.callWith(stranger, resolveQuery(target))
-    await rootsApi(ctx)
-    expect(out.status).toBe(200)
+    const { frame } = await resolveFrame(h, stranger, target)
+    expect((frame as { rootId: string }).rootId).toBe(h.root.id)
     // 设备根授权被忽略，所有已登记根都可见（最长匹配命中 h.root）。
+    const { ctx } = h.callWith(stranger, '/api/v1/roots')
     expect(authorizedRoots(ctx, stranger).map(root => root.id)).toContain(h.root.id)
     expect(requireRoot(ctx, stranger, h.root.id).id).toBe(h.root.id)
   })

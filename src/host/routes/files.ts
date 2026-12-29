@@ -8,46 +8,13 @@ import { type StoredRoot } from '../database.ts'
 import { ApiError } from '../errors.ts'
 import { allowAllPathsFor, rootsForPrincipal, syntheticRootFor } from '../all-paths.ts'
 import { imageHandoffView, saveHandoffSubdir } from '../image-handoff.ts'
-import { inspectResolvedPath, matchAuthorizedRootResolved } from '../root-resolver.ts'
 import { readJson, readBytes, sendJson, optionalInteger, etagMatches, parseRange, decodePathSegment, audit, type ApiRouteCtx, type RouteCtx } from './shared.ts'
 
-// rootsApi：/api/v1/roots, /api/v1/roots/resolve, /api/v1/trash（原 router.ts dispatch 块，issue #3 纯搬移）
+// rootsApi：/api/v1/roots/{rootId}/entries 与 /content（原 router.ts dispatch 块，issue #3 纯搬移）。
+// 3.0.x REST 退役：`/api/v1/roots`、`/api/v1/roots/resolve` 已删除（帧 roots-list / root-resolve
+// → root-resolved 为唯一通道）；`/api/v1/trash` 读面与恢复已删除（帧 trash-list / trash-restore）。
 export async function rootsApi(ctx: ApiRouteCtx): Promise<boolean> {
   const { method, pathname, principal, req, res, url, requestId, options, bff } = ctx
-
-  if (method === 'GET' && pathname === '/api/v1/roots') {
-    const roots = authorizedRoots(ctx, principal).map(({ id, label, createdAt }) => ({ id, label, createdAt }))
-    sendJson(res, 200, { items: roots })
-    return true
-  }
-
-
-  // 把服务器绝对路径解析成「属于哪个授权根 + 相对路径」。
-  //
-  // 存在的理由：会话事件里的文件路径是服务器绝对路径，而 /roots 刻意不返回根的绝对路径，
-  // 客户端无法自己完成这段映射；把绝对路径直接传给 /roots/:id/content 又会被
-  // PATH_INVALID 拒绝（实测 400）。所以必须由服务端做这一次转换。
-  //
-  // 返回**只含 rootId 与相对路径**，依然不泄露授权根的绝对路径。
-  if (method === 'GET' && pathname === '/api/v1/roots/resolve') {
-    const requested = url.searchParams.get('path')?.trim() ?? ''
-    if (requested === '') {
-      throw new ApiError(400, 'BODY_INVALID', 'path is required.')
-    }
-    if (!path.isAbsolute(requested)) {
-      // 相对路径会被 path.resolve 按服务端 cwd 解析，语义不确定，直接拒绝比猜更安全。
-      throw new ApiError(400, 'PATH_NOT_ABSOLUTE', 'path must be an absolute path.')
-    }
-    // 走 realpath 归一版：授权根入库时解析过符号链接，客户端请求的路径通常没解析，
-    // 两侧字面不同就匹配不上（macOS 的 /var → /private/var 尤其明显）。
-    const match = await matchAuthorizedRootResolved(path.resolve(requested), authorizedRoots(ctx, principal))
-    if (match === undefined) {
-      throw new ApiError(404, 'PATH_OUTSIDE_ROOTS', 'The path is not inside any registered root.')
-    }
-    sendJson(res, 200, await inspectResolvedPath(requireRoot(ctx, principal, match.rootId), match.path))
-    return true
-  }
-
 
   const rootRoute = pathname.match(/^\/api\/v1\/roots\/([^/]+)\/(entries|content)$/)
 
@@ -64,24 +31,6 @@ export async function rootsApi(ctx: ApiRouteCtx): Promise<boolean> {
   }
 
 
-  if (method === 'GET' && pathname === '/api/v1/trash') {
-    const rootIds = undefined
-    sendJson(res, 200, { items: options.files.listTrash(rootIds) })
-    return true
-  }
-
-
-  const restoreRoute = pathname.match(/^\/api\/v1\/trash\/([^/]+)\/restore$/)
-
-  if (method === 'POST' && restoreRoute !== null) {
-    const record = options.database.getTrash(decodePathSegment(restoreRoute[1] as string))
-    if (record === undefined) throw new ApiError(404, 'TRASH_NOT_FOUND', 'The trash item does not exist.')
-    const root = requireRoot(ctx, principal, record.rootId)
-    await options.files.restoreTrash(root, record.id)
-    audit(ctx, principal, 'trash.restore', root.id, record.relativePath, requestId)
-    sendJson(res, 200, { restored: true })
-    return true
-  }
   return false
 }
 

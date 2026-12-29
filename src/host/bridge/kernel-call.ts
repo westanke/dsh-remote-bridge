@@ -40,6 +40,7 @@ import type { Principal } from '../../shared/contracts.ts'
 import type { KernelEndpointCatalog } from './kernel-endpoints.ts'
 import {
   authorizeKernelEndpoint,
+  KERNEL_ALLOWLIST,
   isKernelEndpointAllowed,
   KernelCallDeniedError,
   kernelAllowlistIndex,
@@ -131,6 +132,8 @@ export interface KernelCallService {
   pending(): number
   /** `kernel-endpoints` 帧的内容：白名单 ∩ 目录。 */
   endpoints(): readonly KernelEndpointSummary[]
+  /** 兼容别名：旧客户端按已下线端点名调用时映射到替代端点（应答由 adaptsFrom 归一）。 */
+  aliases(): ReadonlyMap<string, string>
 }
 
 const DEFAULT_STREAM_FRAME_LIMIT = 64
@@ -169,6 +172,11 @@ export function createKernelCallService(options: KernelCallServiceOptions): Kern
   const { caller, catalog, authorizer, idempotency, guard } = options
   const streamFrameLimit = options.streamFrameLimit ?? DEFAULT_STREAM_FRAME_LIMIT
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  // 0.4.0 下线一元 `session/search`，老客户端按旧名发来的调用透明映射到
+  // `session/searchStream`：授权与目录检查都针对真实端点，应答由 adaptsFrom 归一。
+  const aliasEndpoints: ReadonlyMap<string, string> = new Map(
+    KERNEL_ALLOWLIST.flatMap(entry => entry.adaptsFrom === undefined ? [] : [[entry.adaptsFrom, entry.endpoint] as const]),
+  )
   // 在飞表里连「这个端点支不支持取消」一起记：对没声明 `cancellation` 的端点，
   // 说一句「已取消」而内核照跑，比明确说「停不了」更危险（客户端会以为状态对上了）。
   const inflight = new Map<string, { controller: AbortController; cancellable: boolean }>()
@@ -190,7 +198,8 @@ export function createKernelCallService(options: KernelCallServiceOptions): Kern
     request: KernelCallRequest,
     outerSignal?: AbortSignal,
   ): Promise<KernelCallResult> {
-    const { callId, endpoint } = request
+    const endpoint = aliasEndpoints.get(request.endpoint) ?? request.endpoint
+    const callId = request.callId
     const args = request.args ?? {}
     let entry: KernelAllowlistEntry
     try {
@@ -244,7 +253,10 @@ export function createKernelCallService(options: KernelCallServiceOptions): Kern
         throw new KernelCallTimeoutError()
       }
       const value = settled.value
-      const visible = entry.filtersSessions === true ? await filterSessionHits(principal, value) : value
+      const adapted = entry.adaptsFrom === 'session/search'
+        ? adaptSearchStreamFrames(value)
+        : value
+      const visible = entry.filtersSessions === true ? await filterSessionHits(principal, adapted) : adapted
       const result: KernelCallResult = { callId, ok: true, value: visible }
       // 只缓存成功：失败多是瞬时的（服务还没起来、被取消），缓存下来等于把一次抖动
       // 变成 24 小时不可恢复。
@@ -312,6 +324,27 @@ export function createKernelCallService(options: KernelCallServiceOptions): Kern
     return { ...(value as object), items: kept }
   }
 
+  /**
+   * `session/searchStream` 在 `kernel-call` 一帧里收流后，适配成旧一元 `session/search` 的
+   * `{ items, hasMore }` 形状：逐个 `matches` 帧取 `items`，`done` 帧取 `hasMore`；
+   * 每个命中仍按 `filtersSessions` 在调用方做设备根授权过滤。
+   */
+  function adaptSearchStreamFrames(value: unknown): unknown {
+    if (typeof value !== 'object' || value === null) return value
+    const frames = (value as { frames?: unknown }).frames
+    if (!Array.isArray(frames)) return value
+    const items: unknown[] = []
+    let doneHasMore = false
+    for (const frame of frames) {
+      if (typeof frame !== 'object' || frame === null) continue
+      const typed = frame as { type?: unknown; items?: unknown; hasMore?: unknown }
+      if (typed.type === 'matches' && Array.isArray(typed.items)) items.push(...typed.items)
+      else if (typed.type === 'done' && typed.hasMore === true) doneHasMore = true
+    }
+    const truncated = (value as { truncated?: unknown }).truncated === true
+    return { items, hasMore: doneHasMore || truncated }
+  }
+
   async function invokeUnary(
     namespace: string,
     method: string,
@@ -357,6 +390,10 @@ export function createKernelCallService(options: KernelCallServiceOptions): Kern
     return summaries
   }
 
+  function aliases(): ReadonlyMap<string, string> {
+    return aliasEndpoints
+  }
+
   function cancel(callId: string): boolean {
     const entry = inflight.get(callId)
     if (entry === undefined) return false
@@ -376,5 +413,6 @@ export function createKernelCallService(options: KernelCallServiceOptions): Kern
     },
     pending: () => inflight.size,
     endpoints,
+    aliases,
   }
 }

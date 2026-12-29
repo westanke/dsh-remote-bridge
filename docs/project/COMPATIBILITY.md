@@ -5,7 +5,7 @@
 | 组件 | 支持范围 | 验证方式 |
 | --- | --- | --- |
 | Node.js | `^22.19.0 || >=24.0.0` | CI 22.19 和 24 |
-| DSH | `0.3.0-rc.1` 起（`engines.dsh` 声明 `>=0.3.0-rc.1 <0.4.0`）。**`0.2.x` 内核不再支持，请继续用桥 `2.28.0`** —— `0.3.0-rc.1` 把模型目录从 `session` 命名空间搬到 `models`、从 `SessionController` 搬到 `modelController`（issue #36），桥按破坏性变更处理，不做双端点回落 | tarball profile 安装、配置组合和真实启动；CI 内核档位 `0.3.0-rc.1` |
+| DSH | `0.3.0-rc.1` 起（`engines.dsh` 声明 `>=0.3.0-rc.1`，含 `0.4.0-rc.1` 及后续）。**`0.2.x` 内核不再支持，请继续用桥 `2.28.0`** —— `0.3.0-rc.1` 把模型目录从 `session` 命名空间搬到 `models`、从 `SessionController` 搬到 `modelController`（issue #36），桥按破坏性变更处理，不做双端点回落；`0.4.0` 的 `Workspace.path` 移除、`session/search`→`session/searchStream`、`session/page` 移除、`workspace/follow` environments 已按运行时能力适配 | tarball profile 安装、配置组合和真实启动；CI 内核档位 `0.3.0-rc.1` 与 `0.4.0-rc.1` |
 | Windows | Windows Server 2022 / Windows 11 | `windows-latest` |
 | macOS | GitHub 当前 macOS runner | `macos-latest` |
 | Linux | Ubuntu 当前 LTS runner | `ubuntu-latest` |
@@ -47,14 +47,18 @@ dsh-Chat 的协议基线为 bridge ≥ 2.10.0（协议 v3，子协议 `dsh-mobil
 | 项 | 现状 | 最早移除 |
 | --- | --- | --- |
 | REST 已弃用端点 **47 个** + 有帧替代的活跃端点 **5 个**（工作区写、子会话历史、会话模型别名） | 3.0.x 已从 `openapi.yaml`、路由 handler 与文档中一并删除，旧路径返回 404；替代帧逐条见 [API.md](API.md) §1。迁移窗口已随 3.0.0 结束 | **已移除（3.0.x）** |
-| REST 暂缓删除 **2 个**：`POST /chat/sessions/{sessionId}/messages`（大消息）、`GET /settings/namespaces` | 仍保留 `deprecated: true`，客户端主路径仍依赖，待 `dsh-Chat` 补齐对应帧后再删 | 待定（补帧后移除） |
+| REST 暂缓删除 **2 个**：`POST /chat/sessions/{sessionId}/messages`（大消息）、`GET /settings/namespaces` | 3.0.x 已删除，改走 `message-open`/`message-chunk`/`message-finish` 与 `settings-namespaces` 帧 | **已移除（3.0.x）** |
+| `GET /roots`、`GET /roots/resolve`、`GET /debug/host-services` | 3.0.x 已从 `openapi.yaml`、路由 handler 与文档删除，旧路径返回 404/401；替代帧 `roots-list` / `root-resolve` → `root-resolved` / `host-diagnostics`（见 [API.md](API.md) §1） | **已移除（3.0.x）** |
 | `/api/v1/events`（广播 WS，非 SSE） | 只作 `/ws/mobile` 断线兜底 | 不早于 3.0.0，与 REST 同步评估 |
-| 例外（`/manage/*`、图片与裸路由、roots 全套、trash、附件字节、`healthz`/`debug` 探针、配对交换与 auto-pair） | 没有帧等价物，或 HTTP 语义本身就是需求，保留；设置面/子会话历史/工作区写已随本次删除出表 | 不计划移除 |
+| 例外（`/manage/*`、图片与裸路由、roots 字节读写 `entries`/`content`、附件字节、`healthz` 探针、配对交换与 auto-pair） | 没有帧等价物，或 HTTP 语义本身就是需求，保留；roots 清单/解析与 debug 探针已改走帧，设置面/子会话历史/工作区写已随本次删除出表 | 不计划移除 |
 
 **已发布客户端的现状**：`dsh-Chat` 已接 `dshrb-v1`，是当前唯一在更新的客户端；历史 `dsh-companion`
-（已停止更新）v2.2.x 曾以帧为主、REST 仅回落。本次删除前已确认 `dsh-Chat` 不再调用被删端点
-（历史 `dsh-companion` 安装不作为阻塞，见 `AGENTS.md` §3.5）；因客户端主路径依赖而暂缓的两条
-见上表第二行。
+（已停止更新）v2.2.x 曾以帧为主、REST 仅回落。本次删除前已确认 `dsh-Chat` 主路径不再调用被删端点
+（历史 `dsh-companion` 安装不作为阻塞，见 `AGENTS.md` §3.5）。2026-12-29 复核发现 `dsh-Chat` 里仍保留
+5 处**对已删端点的死回落**（`PATCH /chat/workspaces/{id}`、`GET /chat/sessions/{id}/questions`、
+`GET /chat/sessions/{lead}/subagents/{id}/messages`、`agent-presets`、`settings/plugins`），一律返回 404，
+已在 `dsh-Chat` 侧同步删除；桥侧 `openapi.yaml` 登记的 10 条路径全部为永久例外（见 `API.md` §3），
+没有可继续下线的 REST。
 
 当前 npm 上的旧版 DSH 包存在未发布的内部依赖，独立插件开发仓库设置 `auto-install-peers=false`；插件不在运行时导入这些包，而由已启动的 DSH Host 通过 Cordis service 注入 `apiProxy` 和 `webServer`。
 

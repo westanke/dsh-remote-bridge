@@ -71,7 +71,14 @@ export class KernelCallHandler {
   /** 连接建立时推一帧能力目录（白名单 ∩ 目录，不含内核全量）。 */
   announce(): void {
     if (!this.options.enabled || this.service === undefined) return
-    this.sendFrame({ kind: 'kernel-endpoints', data: { endpoints: this.service.endpoints() } })
+    this.sendFrame({
+      kind: 'kernel-endpoints',
+      data: {
+        endpoints: this.service.endpoints(),
+        // 0.4.0 下线端点兼容别名；老客户端继续按旧端点名调用，不读这个字段也不受影响。
+        aliases: Object.fromEntries(this.service.aliases()),
+      },
+    })
   }
 
   /** 连接断开：中止该连接上所有在飞行中的调用。 */

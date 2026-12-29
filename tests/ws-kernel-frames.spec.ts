@@ -6,7 +6,11 @@ import { KernelFrameHandler } from '../src/host/ws-kernel-frames.ts'
 
 const ADMIN = { kind: 'admin', id: 'loopback-admin' } as unknown as Principal
 
-function harness(options: { enabled?: boolean; result?: KernelCallResult } = {}) {
+function harness(options: {
+  enabled?: boolean
+  result?: KernelCallResult
+  catalog?: (() => { byName: ReadonlyMap<string, unknown> }) | undefined
+} = {}) {
   const sent: ServerFrame[] = []
   const invoke = vi.fn(async (_principal: Principal, request: KernelCallRequest): Promise<KernelCallResult> =>
     options.result ?? { callId: request.callId, ok: true, value: { endpoint: request.endpoint } })
@@ -16,8 +20,12 @@ function harness(options: { enabled?: boolean; result?: KernelCallResult } = {})
     dispose: () => {},
     pending: () => 0,
     endpoints: () => [],
+    aliases: () => new Map(),
   }
-  const handler = new KernelFrameHandler(service, f => sent.push(f), { enabled: options.enabled ?? true })
+  const handler = new KernelFrameHandler(service, f => sent.push(f), {
+    enabled: options.enabled ?? true,
+    catalog: options.catalog,
+  })
   return { handler, sent, invoke }
 }
 
@@ -122,7 +130,10 @@ describe('kernel frame handler (issue #26 stage 7)', () => {
   it('covers every plugin frame declared in KERNEL_FRAME_CALLS', async () => {
     const { KERNEL_FRAME_CALLS } = await import('../src/host/bridge/kernel-allowlist.ts')
     const { handler, sent, invoke } = harness()
-    for (const call of KERNEL_FRAME_CALLS) {
+    // 0.4.0 环境三帧单独有 0.4.0 内核目录与安全根测试（见下 describe），
+    // 这里只遍历通用插件帧（它们不依赖特定内核版本）。
+    const pluginCalls = KERNEL_FRAME_CALLS.filter(call => !call.frame.startsWith('environment-'))
+    for (const call of pluginCalls) {
       // 必填载荷键各给一个占位：缺键的拒绝路径由下面单独的用例守。
       const required = Object.fromEntries((call.requiredPayload ?? []).map(key => [key, 'placeholder']))
       // 必填的布尔入参也要给占位，否则会被本地判据先拒掉。
@@ -139,6 +150,89 @@ describe('kernel frame handler (issue #26 stage 7)', () => {
       // 三帧另有 kind（网关口径）：应答的 kind 取 responseKind，没有就与请求同名。
       expect(sent.at(-1)?.kind).toBe(call.responseKind ?? call.frame)
     }
-    expect(invoke).toHaveBeenCalledTimes(KERNEL_FRAME_CALLS.length)
+    expect(invoke).toHaveBeenCalledTimes(pluginCalls.length)
+  })
+})
+
+describe('0.4.0 workspace environment frames', () => {
+  const catalog040 = () => ({
+    byName: new Map<string, unknown>([
+      ['workspace/updateEnvironment', {}],
+      ['workspace/checkResources', {}],
+    ]),
+  })
+
+  it('answers NOT_IMPLEMENTED on kernels without the 0.4.0 environment endpoints', async () => {
+    const { handler, sent, invoke } = harness()
+    expect(await handler.handle(ADMIN, { type: 'environment-set', environmentId: 'env-1', resources: [] })).toBe(true)
+    expect(sent.at(-1)?.kind).toBe('error')
+    expect((sent.at(-1)?.data as Record<string, unknown>).code).toBe('NOT_IMPLEMENTED')
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('forwards environment-check with the descriptor wire key', async () => {
+    const { handler, sent, invoke } = harness({ catalog: catalog040 })
+    const resources = [{ kind: 'dir', path: '/workspace/project' }]
+    expect(await handler.handle(ADMIN, { type: 'environment-check', resources, requestId: 'ec1' })).toBe(true)
+    expect(requestOf(invoke)).toMatchObject({ endpoint: 'workspace/checkResources', args: { request: { resources } } })
+    expect(sent.at(-1)?.kind).toBe('environment-check')
+  })
+
+  it('rejects environment-set paths outside authorized roots before calling the kernel', async () => {
+    const tmp = await import('node:fs/promises')
+    const os = await import('node:os')
+    const path = await import('node:path')
+    const rootDir = await tmp.mkdtemp(path.join(os.tmpdir(), 'dshrb-env-'))
+    const outsideDir = await tmp.mkdtemp(path.join(os.tmpdir(), 'dshrb-out-'))
+    try {
+      const database = {
+        listRoots: () => [{ id: 'root-1', realPath: rootDir, label: 'root', createdAt: '' }],
+      } as never
+      const { handler, sent, invoke } = harness({ catalog: catalog040 })
+      // 直接注入 database 句柄（替代 ws-handler 装配）
+      ;(handler as unknown as { options: { database: unknown } }).options.database = database
+      expect(await handler.handle(ADMIN, {
+        type: 'environment-set',
+        environmentId: 'env-1',
+        resources: [{ kind: 'dir', path: outsideDir }],
+      })).toBe(true)
+      expect(invoke).not.toHaveBeenCalled()
+      expect(sent.at(-1)?.kind).toBe('error')
+      expect((sent.at(-1)?.data as Record<string, unknown>).code).toBe('WORKSPACE_OUTSIDE_ROOT')
+      expect(JSON.stringify(sent.at(-1))).not.toContain(outsideDir)
+    } finally {
+      await tmp.rm(rootDir, { recursive: true, force: true })
+      await tmp.rm(outsideDir, { recursive: true, force: true })
+    }
+  })
+
+  it('accepts environment-set paths inside authorized roots and never echoes host paths on failure', async () => {
+    const tmp = await import('node:fs/promises')
+    const os = await import('node:os')
+    const path = await import('node:path')
+    const rootDir = await tmp.mkdtemp(path.join(os.tmpdir(), 'dshrb-env-'))
+    try {
+      const database = {
+        listRoots: () => [{ id: 'root-1', realPath: rootDir, label: 'root', createdAt: '' }],
+      } as never
+      const { handler, sent, invoke } = harness({
+        catalog: catalog040,
+        result: { callId: 'x', ok: false, error: { code: 'INTERNAL_ERROR', message: `failed at ${rootDir}` } },
+      })
+      ;(handler as unknown as { options: { database: unknown } }).options.database = database
+      expect(await handler.handle(ADMIN, {
+        type: 'environment-set',
+        environmentId: 'env-1',
+        resources: [{ kind: 'dir', path: rootDir }],
+      })).toBe(true)
+      expect(requestOf(invoke)).toMatchObject({ endpoint: 'workspace/updateEnvironment' })
+      expect(sent.at(-1)?.kind).toBe('environment-set')
+      // 内核失败也收敛成固定文案，不回显宿主绝对路径。
+      const data = sent.at(-1)?.data as { ok: boolean; error: { message: string } }
+      expect(data.ok).toBe(false)
+      expect(data.error.message).not.toContain(rootDir)
+    } finally {
+      await tmp.rm(rootDir, { recursive: true, force: true })
+    }
   })
 })

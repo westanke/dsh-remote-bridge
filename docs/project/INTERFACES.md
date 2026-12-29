@@ -33,7 +33,7 @@
 1. `docs/project/API.md`（文字说明）
 2. `docs/api/openapi.yaml` / `docs/api/asyncapi.yaml`（机器契约，`docs:check` 核对路径与版本）
 3. `kotlin-sdk/`（给 App 的 SDK）
-4. `tests/` 的合约测试（`http-api` / `job-api` / `plugin-inventory-api` 等；3.0 已删 approval-api / command-api 等 REST 合约测试）
+4. `tests/` 的合约测试（`http-api` / `job-api` / `roots-resolve-api` 等；3.0 已删 approval-api / command-api 等 REST 合约测试）
 5. 本文 [INTERFACES.md](INTERFACES.md) 的正文与文末锚点
 
 ---
@@ -82,18 +82,17 @@
 `auth` 列的取值：`—` 无鉴权 · `token` 设备 token · `admin` 回环 admin ·
 `scope:<x>` 需要该 scope · `root` 还需请求的 rootId 在该设备授权范围内。
 
-> **3.0.x REST 退役后本表只剩 18 条**：永久例外（healthz / debug / 配对与 auto-pair /
-> roots 全套 / trash / image-handoff / attachments 字节）加两条**暂缓删除**的端点。
+> **3.0.x REST 退役后只剩永久例外与暂缓删除项**：healthz / 配对与 auto-pair /
+> roots 字节读写 / image-handoff / attachments 字节。原 `GET /api/v1/roots`、
+> `GET /api/v1/roots/resolve`、`GET /api/v1/debug/host-services` 已改走帧
+> `roots-list` / `root-resolve` → `root-resolved` / `host-diagnostics`。
 > 其余 52 条已删除，替代帧与逐条清单见 [API.md](API.md) 的「协议面状态与弃用表」§1。
 
 | 方法 | 路径 | auth | 说明 | handler |
 | --- | --- | --- | --- | --- |
 | GET | `/api/v1/healthz` | — | 存活探针，只回 `{ok,version,pluginVersion}` | `router.ts` dispatch 健康探针分支 |
-| GET | `/api/v1/debug/host-services` | `scope:settings.read` | 宿主服务注入面报告（不可用时 404）。2.5.2 起移到鉴权之后（SEC-H1） | `router.ts` dispatch host-services 分支 |
 | POST | `/api/v1/pairings/exchange` | — | 配对码换设备 token（按对端限流） | `router.ts` dispatch pairing 分支 |
 | POST | `/api/v1/devices/auto-pair` | — | 会合服务 autoPairKey 换设备令牌（与配对兑换共限流桶） | `router.ts` dispatch auto-pair 分支 |
-| GET | `/api/v1/roots` | `scope:files.read` | **只含 id/label/createdAt**，刻意不返回绝对路径 | `router.ts` dispatch roots 分支 |
-| GET | `/api/v1/roots/resolve?path=` | `scope:files.read` | 绝对路径 → `{rootId,path,kind,size,modifiedAt,contentType}`；非绝对路径 400，越界 404 | `router.ts` dispatch resolve 分支 |
 | GET | `/api/v1/roots/{rootId}/entries?path=&limit=&cursor=` | `scope:files.read`+root | 列目录（分页） | `dispatchEntries` |
 | POST | `/api/v1/roots/{rootId}/entries` | `scope:files.write`+root | 新建文件/目录 `{path, kind}` | `dispatchEntries` |
 | PATCH | `/api/v1/roots/{rootId}/entries` | `scope:files.write`+root | 移动/改名 `{path, destinationPath}` | `dispatchEntries` |
@@ -127,7 +126,6 @@
 实现 `src/host/remote-command.ts`，宿主侧入口 `ApiRouter.openRemoteForCommand(scope, via?)` / `closeRemoteForCommand()`；
 `via` 进审计（默认 `im-command`，dsh-Go 面板传 `dsh-go-panel`，见 issue #7）。
 **身份校验不在这里**：由 IM 插件的访问策略（allowlist + `canExecuteCommands`）在派发前完成，见 SECURITY.md。
-| GET | `/api/v1/settings/namespaces` | `scope:settings.read` | **暂缓删除**：全部插件设置命名空间（按 schema 生成表单），客户端主路径仍依赖 | `routes/settings.ts` providersAndNamespaces 块 |
 
 > handler 列只指分支名，不抄行号（行号随提交漂移，AGENTS.md §3.2）。
 > 路径与方法的机器真值：`docs/api/openapi.yaml` 的 `paths`，与 `src/host/router.ts`
@@ -247,6 +245,15 @@
   `sessions` 的端点先判会话可见性（不可见回 `chat/session-not-found`，**不碰内核**），
   `filtersSessions` 端点对结果逐条过滤（`hasMore` 不变）。单次调用 30 s 硬上限
   （`call/timeout`）；`cancel()` 只对声明了 `cancellation` 的端点生效，其余回 `call/not-found`。
+- **0.4.0 工作区多目录环境帧**（能力位 `workspace-environments-v1`，仅内核目录同时含
+  `workspace/updateEnvironment` 与 `workspace/checkResources` 时宣告）：
+  `environment-view {}` → `{ok:true, value:{defaultEnvironmentId?, environments}}`；
+  `environment-set {environmentId, resources}` → `{ok:true, value:{environment}}`；
+  `environment-check {resources}` → `{ok:true, value:{unavailable}}`。失败一律
+  `{ok:false, error:{code,message}}`（`environment-set` 的路径越界先于内核被拒为
+  `WORKSPACE_OUTSIDE_ROOT` 403，不回显宿主绝对路径）。`resources` 元素形状
+  `{kind:'dir', path}`，主目录排第一；`environment-set` 的每条路径都要经 `realpath`
+  + 授权根匹配（与 `workspace-create` 同源），旧内核回 `NOT_IMPLEMENTED`。
   幂等键含端点（`kernel-call:<principal>:<endpoint>:<callId>`）、只缓存成功、24 h 窗口由读取侧判。
 - **插件族与排程直通（issue #26 阶段 7）**：十种插件帧（`plugin-catalog/inspect/install/settings`
   升级 + `plugin-detail/install-status/remove/update/versions/registries` 新增）与五种排程帧
@@ -256,6 +263,7 @@
   `kernel-call` 帧同源（同一份 `KernelCallService`）。这十帧在**任何**子协议下都收，但未协商
   `dshrb-v1` 或内核服务缺席时回 `NOT_IMPLEMENTED`。
 - 连接即推 `hello`：`{kind:'hello', protocol:3, capabilities, frames, authenticated, device, port, clients, maxFrameBytes}`；能力位与 §3.4 同源（`src/host/capabilities.ts`）。`frames`（2026-11-28）是**本连接实际能处理的客户端帧 type**，去重 + 字典序（`availableClientFrames()`；`dsh-mobile-v1` 连接不含 `kernel-call`/`kernel-call-cancel`），给客户端一个帧级可用性判据，不必拿能力位反推 REST 面。协商到 `dshrb-v1` 时，`hello` **之后**再推一帧 `kernel-endpoints`（白名单 ∩ 目录，含每个端点的 `scope`/`stream`/`wires`/`summary`）。
+- **根清单 / 路径解析 / 宿主诊断（3.0.x）**：`roots-list` `{requestId?}` → `roots-list {roots:[{id,label,createdAt}]}`（**只含 id/label/createdAt，绝不回显宿主绝对路径**）；`root-resolve {path}` → `root-resolved {rootId,path,kind,size,modifiedAt,contentType}`（复用 `matchAuthorizedRootResolved` + `inspectResolvedPath`；空/缺 `path` → `BODY_INVALID` 400、相对路径 → `PATH_NOT_ABSOLUTE` 400、越界 → `PATH_OUTSIDE_ROOTS` 404）；`host-diagnostics` → `host-diagnostics`（报告本体 `{pluginVersion,injected,observed,summary}`，有 metrics 时附 `metrics`；仅在已鉴权连接可达，未注入报告回 `NOT_FOUND` 404）。落在 `ws-roots.ts`（RootsHandler）与 `ws-host.ts`（HostHandler）；旧 REST `GET /roots`、`GET /roots/resolve`、`GET /debug/host-services` 已删除。
 - **帧面补齐（2026-11-28）**：`file-write` / `file-rename` / `file-delete`（能力位 `file-write-v1`）、`trash-list` / `trash-restore`（`file-trash-v1`）、`workspace-update` / `workspace-delete`（`workspace-manage-v1`）、`subagent-history`（`subagent-history-v1`）全部落在既有域处理器里（`ws-files.ts` / `ws-sessions.ts` / `ws-team.ts`，不新增文件），背后与（现已删除的）REST 端点共用同一套 `FileService`/`chat.*Workspace`/`chat.subagentHistory`。写类帧只收根内相对路径；`file-list` 以「`rootId` + 相对 `path`」为主，宿主绝对路径仅作兼容且仍过授权根 realpath 校验。`SHA256_MISMATCH` 是 `file-write` 的 `expectedSha256` 前置条件不满足码（`error-codes.ts` 的 state 组）。
 - **团队动作会话开关（2026-12-18）**：`agent-team` 回包新增布尔 `data.enabled`（镜像在 `data.agentTeam.enabled`，缺省 false、非布尔按 false，三态投影语义不变）；写帧 `team-mode-set {sessionId, enabled, requestId?}` → 同名应答（`error` 帧回 `MISSING_PARAMS` / `INVALID_PARAMS` / `SESSION_FORBIDDEN` / `team-mode-set/unavailable` / `team-mode-set/failed`），落在既有 `TeamHandler`（`src/host/ws-team.ts`，仍不新增源文件）。该帧以 owner peer 调内核 `agentTeams/setEnabled`（`agentTeams` 在 kernel-call 拒绝名单里，无通用调用面），会话可见性在桥侧先判。能力位 `team-mode-v1` 由 `AgentTeamsProbe` 每 15s 现读：cordis 服务 `agentTeams` 在场 +（内核有 remotes 注册表时）`agentTeams/setEnabled` 在 **`typert.remotes`** 里才发位（Remote 面不是 local 面；写方法不能拿来探活，避免真改用户设置）。
 - 客户端帧 `{type:…}`：**清单不在此抄第二份**（抄了必漂 —— 本行此前就漏过 file-upload-*、agent-team/subagents、speech-* 与 schedule-* 家族）。权威是
@@ -471,7 +479,6 @@ export class FileService {  // 构造 (database, emit)
 | `BRIDGE_CAPABILITIES` / `HISTORY_FORMAT_VERSION` / `connectionReadyData()` | `capabilities.ts` | 能力位与历史格式版本 |
 | `DshSettingsAdapter`（`listProviders` / `catalog` / `updateProvider` / `createProvider` / `removeProvider` / `discover` / `describeNamespaces` / `mutateNamespace`） | `settings-adapter.ts` | 提供商与模型目录、通用设置命名空间读写 |
 | `isSettingsNamespaceWriteAllowed` / `settingsNamespaceReason` / `redactSettingsSecrets` / `parseSettingsNamespaceOps` / `settingsNamespaceOpFields` / `settingsNamespaceCredentialChanged` / `projectSettingsNamespace` | `settings-namespace.ts` | 命名空间写策略、密钥脱敏、ops 校验与响应投影（纯函数） |
-| `readPluginInventory` / `withUpdateCheck` / `resolveState` / `togglePlugin` / `PluginToggleError` / `resolveDshHome` / `resolveProfileName` / `normalizeProfileName` | `plugin-inventory.ts` | 插件清单与启停 |
 | `JobAdapter`（`list` / `follow` / `watch` / `kill`）、`JobApiError` | `job-adapter.ts` | 后台任务（`watch` 只给 WS 推送消费内核 `list` 的后续帧，REST 仍只读首帧） |
 | `JobsHandler` / `JobWatchers` | `ws-jobs.ts` | 后台任务 WS 拉取帧 + 状态推送 watcher（引用计数、授权过滤） |
 | `WorkspaceEventBus`（`emit` / `subscribe`） | `event-bus.ts` | 进程内事件总线 |
@@ -515,9 +522,8 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | 手机设置面板外壳 | `workspace.tsx` | 分区常量（`ADMIN_TABS` 3 张 / `ADVANCED_TABS` 1 张）、共享状态（refresh / 隧道 / 通知）、`CardsProvider` 接线 |
 | 卡片共享上下文 | `cards/context.ts` | `CardsContext` / `useCards()`：至少两卡共用的状态与动作 |
 | 卡片外壳 | `cards/shell.tsx` | `SettingsCard` / `AdvancedGroup` / `tabIcon` / `tabLabelKey` / `tabDescKey` / `TAB_DESC_KEYS` |
-| 跨卡小部件与纯函数 | `cards/shared.tsx` | `CopyButton` / `formatBytes` / `formatEndpoint` / `messageOf` / `apiErrorKey` / `pluginStateKey` / `delay` |
+| 跨卡小部件与纯函数 | `cards/shared.tsx` | `CopyButton` / `formatBytes` / `formatEndpoint` / `messageOf` / `apiErrorKey` / `delay` |
 | 六张设置卡/分区 | `cards/{devices,iroh,remote,rendezvous,roots,tunnel}.tsx` | 每卡一个文件，签名统一 `{ open, onToggle }`；主列表 devices / iroh / remote / tunnel，高级组 roots，另有 rendezvous 分区 |
-| `PLUGINS_TAB_ID` / `PLUGINS_TAB_KIND` / `pluginsTabDefinition` / `PluginsTabTitle` / `makePluginsTabBody` | `plugins.tsx` | 插件清单的右侧栏 tab：`SidebarRightTabDefinition` + guide 卡片（rc.3 起可 pin） |
 | 交接消息解析 | `handoff.tsx` | 用户消息行首标记 → 图片 |
 | 语言 store 与文案 | `i18n.tsx` | `zh-CN` / `en` |
 | `AppQrCode` / `APP_QR_CODES` | `app-qr.ts` | 应用下载二维码（生成物）：`client`（当前只有 `dsh-Chat`）、`key`、`label`、`url`、`dataUrl` |
@@ -778,6 +784,7 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export function createHostRemoteServices` | `src/host/ws-host-services.ts` | function |
 | `export interface HostRemoteHandle` | `src/host/ws-host-services.ts` | interface |
 | `sessionProjections` | `src/host/chat/sessions.ts` | method（读会话投影基线，agent-team/subagents 用） |
+| `export class RootsHandler` | `src/host/ws-roots.ts` | class（roots-list / root-resolve → root-resolved；不回显绝对路径） |
 | `export class FilesHandler` | `src/host/ws-files.ts` | class |
 | `FilesHandler.handleDirectoryCreate` | `src/host/ws-files.ts` | method |
 | `FilesHandler.handleFileWrite` | `src/host/ws-files.ts` | method（`file-write`：base64 → `writeContent`，上限与 REST `maxUploadBytes` 同源） |
@@ -912,16 +919,11 @@ export const PLUGIN_VERSION: string          // shared/version.ts，与 package.
 | `export function parseRetryAfterSec` | `src/host/cloudflared.ts` | function（解析 cloudflared 输出的 Retry-After 秒数，issue IL479C） |
 | `export async function writeFromTgz` | `src/host/cloudflared.ts` | function |
 | `export function probeHostServices` | `src/host/host-service-probe.ts` | function |
-| `export async function readPluginInventory` | `src/host/plugin-inventory.ts` | function |
-| `export async function togglePlugin` | `src/host/plugin-inventory.ts` | function |
 | `export interface DeviceView` | `src/shared/contracts.ts` | interface |
 | `export interface WorkspaceEvent` | `src/shared/contracts.ts` | interface |
 | `export const PLUGIN_VERSION` | `src/shared/version.ts` | const |
 | `export class WorkspaceApiError` | `src/client/api.ts` | class |
 | `export interface AppQrCode` | `src/client/app-qr.ts` | interface |
-| `export const PLUGINS_TAB_ID` | `src/client/plugins.tsx` | const |
-| `export function pluginsTabDefinition` | `src/client/plugins.tsx` | function |
-| `export function makePluginsTabBody` | `src/client/plugins.tsx` | function |
 | `export function runGit` | `src/host/git-exec.ts` | function |
 | `export function withRepoLock` | `src/host/git-exec.ts` | function |
 | `export function parseStatusZ` | `src/host/git-parse.ts` | function |

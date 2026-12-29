@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { clientBriefTextForSession, parseClientBrief, resetClientBriefMemo } from '../src/host/client-brief.ts'
 import { MessageChunkHandler } from '../src/host/ws-message-chunks.ts'
 import type { ClientFrame, ServerFrame } from '../src/host/ws-protocol.ts'
 import type { DshChatAdapter } from '../src/host/chat-adapter.ts'
@@ -11,7 +12,7 @@ import type { DshChatAdapter } from '../src/host/chat-adapter.ts'
  */
 const DEVICE = { kind: 'device', id: 'dev-1', name: 'Phone' } as const
 
-function harness(options: { prompt?: ReturnType<typeof vi.fn>; withWriter?: boolean } = {}) {
+function harness(options: { prompt?: ReturnType<typeof vi.fn>; withWriter?: boolean; clientProfile?: unknown } = {}) {
   const sent: ServerFrame[] = []
   const prompt = options.prompt ?? vi.fn(async () => ({ accepted: true, command: undefined }))
   const idempotent = new Map<string, { status: number; body: unknown; createdAt: number }>()
@@ -19,6 +20,9 @@ function harness(options: { prompt?: ReturnType<typeof vi.fn>; withWriter?: bool
     chat: { prompt } as unknown as DshChatAdapter,
     sendFrame: frame => sent.push(frame),
     locale: 'en',
+    ...(options.clientProfile === undefined
+      ? {}
+      : { clientProfile: parseClientBrief(JSON.stringify(options.clientProfile)) as NonNullable<ReturnType<typeof parseClientBrief>> }),
     ...(options.withWriter === true
       ? {
           writer: {
@@ -70,6 +74,21 @@ async function openAndFeed(
 }
 
 describe('message-open / message-chunk / message-finish', () => {
+  beforeEach(() => {
+    resetClientBriefMemo()
+  })
+
+  it('registers the session client brief without altering user content', async () => {
+    const h = harness({ clientProfile: { name: 'dsh-chat', version: '1.0.61', screen: { w: 360, h: 780, dpr: 3 } } })
+    const parts = [{ type: 'text', text: '你好' }]
+    const uploadId = await openAndFeed(h, parts)
+    await h.handler.handle(DEVICE, { type: 'message-finish', uploadId } as ClientFrame)
+    const call = h.prompt.mock.calls[0] as unknown[]
+    expect(call[2]).toEqual(parts)
+    expect(clientBriefTextForSession('sess-1')).toContain('[client-brief]')
+    expect(clientBriefTextForSession('sess-1')).toContain('dsh-chat 1.0.61')
+  })
+
   it('reassembles chunks by index and calls the same chat.prompt path', async () => {
     const h = harness()
     const parts = [

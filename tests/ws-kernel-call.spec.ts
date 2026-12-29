@@ -26,6 +26,7 @@ function harness(options: { enabled?: boolean } = {}) {
     dispose,
     pending: () => 0,
     endpoints,
+    aliases: () => new Map(),
   }
   const handler = new KernelCallHandler(service, f => sent.push(f), { enabled: options.enabled ?? true })
   return { handler, sent, invoke, cancel, endpoints, dispose }
@@ -99,7 +100,7 @@ describe('kernel-call WS handler', () => {
   it('announces the allowlist snapshot only when the subprotocol was negotiated', () => {
     const enabled = harness()
     enabled.handler.announce()
-    expect(enabled.sent).toEqual([{ kind: 'kernel-endpoints', data: { endpoints: enabled.endpoints() } }])
+    expect(enabled.sent).toEqual([{ kind: 'kernel-endpoints', data: { endpoints: enabled.endpoints(), aliases: {} } }])
     const disabled = harness({ enabled: false })
     disabled.handler.announce()
     expect(disabled.sent).toHaveLength(0)

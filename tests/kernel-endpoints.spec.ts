@@ -173,21 +173,21 @@ describe('readKernelEndpoints', () => {
 describe('kernelCapabilityFlags', () => {
   it('never declares the catalog bit for an empty catalog', () => {
     // 探测不到内核（或登记表为空）⇒ 两枚位都不给。
-    expect(kernelCapabilityFlags(createKernelEndpointCatalog(undefined))).toEqual({ kernelCatalog: false, kernelCall: false, translation: false })
-    expect(kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([])))).toEqual({ kernelCatalog: false, kernelCall: false, translation: false })
+    expect(kernelCapabilityFlags(createKernelEndpointCatalog(undefined))).toEqual({ kernelCatalog: false, kernelCall: false, translation: false, workspaceEnvironments: false })
+    expect(kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([])))).toEqual({ kernelCatalog: false, kernelCall: false, translation: false, workspaceEnvironments: false })
   })
 
   it('withholds the call surface when no catalogued endpoint is on the allowlist', () => {
     // 「给位 ⇒ 目录非空」的另一半；调用面还要白名单里至少有一条端点。
     const flags = kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([descriptor()])))
-    expect(flags).toEqual({ kernelCatalog: true, kernelCall: false, translation: false })
+    expect(flags).toEqual({ kernelCatalog: true, kernelCall: false, translation: false, workspaceEnvironments: false })
   })
 
   it('declares the call surface once the catalog overlaps the allowlist', () => {
-    // 阶段 5：白名单 14 条与目录有交集 ⇒ 调用面可以声明。
-    const allowed = descriptor({ namespace: 'session', method: 'search' })
+    // 阶段 5：白名单与目录有交集 ⇒ 调用面可以声明。
+    const allowed = descriptor({ namespace: 'session', method: 'searchStream', mode: 'stream' })
     const flags = kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([allowed])))
-    expect(flags).toEqual({ kernelCatalog: true, kernelCall: true, translation: false })
+    expect(flags).toEqual({ kernelCatalog: true, kernelCall: true, translation: false, workspaceEnvironments: false })
   })
 
   // issue #33：翻译要**两个**端点都在目录里。只装了一半（或别的白名单端点撑着
@@ -203,6 +203,14 @@ describe('kernelCapabilityFlags', () => {
   it('keeps translation false for an empty catalog even if both names are allowlisted', () => {
     // 白名单是静态的；能不能用最终看**本机内核目录**。这条守住「没有目录就不声明」。
     expect(kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([]))).translation).toBe(false)
+  })
+
+  it('declares workspaceEnvironments only when both 0.4.0 endpoints are catalogued', () => {
+    const update = descriptor({ namespace: 'workspace', method: 'updateEnvironment' })
+    const check = descriptor({ namespace: 'workspace', method: 'checkResources' })
+    expect(kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([update]))).workspaceEnvironments).toBe(false)
+    expect(kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([check]))).workspaceEnvironments).toBe(false)
+    expect(kernelCapabilityFlags(createKernelEndpointCatalog(registryOf([update, check]))).workspaceEnvironments).toBe(true)
   })
 })
 

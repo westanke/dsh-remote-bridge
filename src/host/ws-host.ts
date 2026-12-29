@@ -14,6 +14,8 @@ import type { DshChatAdapter } from './chat-adapter.ts'
 import { ApiError } from './errors.ts'
 import { dshRuntimeVersion } from './runtime-version.ts'
 import type { ClientFrame, SendFrame } from './ws-protocol.ts'
+import { readMetricsSnapshot } from './routes/shared.ts'
+import type { HostServiceReport } from './host-service-probe.ts'
 
 interface CatalogLike {
   groups?: unknown
@@ -26,10 +28,13 @@ export class HostHandler {
     private readonly chat: DshChatAdapter,
     private readonly sendFrame: SendFrame,
     private readonly catalog?: () => Promise<CatalogLike>,
+    /** 宿主服务注入面报告快照（apply 期采集）。缺省时 host-diagnostics 帧回 404 NOT_FOUND。 */
+    private readonly hostServiceReport?: () => HostServiceReport | undefined,
   ) {}
 
   /** 处理 host 帧。返回 true 表示已处理。 */
   async handle(principal: Principal, frame: ClientFrame): Promise<boolean> {
+    if (frame.type === 'host-diagnostics') return await this.handleHostDiagnostics(frame)
     if (frame.type !== 'host') return false
     try {
       // 附着会话数 = 该设备可见的非归档会话数；默认模型从全局目录取首个组的首个模型（尽力）。
@@ -65,6 +70,36 @@ export class HostHandler {
         this.sendFrame({ kind: 'error', data: { code: error.code, message: error.message, statusCode: error.status } })
       } else {
         this.sendFrame({ kind: 'error', data: { code: 'INTERNAL_ERROR', message: 'Failed to describe host.' } })
+      }
+    }
+    return true
+  }
+
+  /**
+   * `host-diagnostics` 帧：宿主服务注入面诊断报告（3.0.x 起替代
+   * `GET /api/v1/debug/host-services`）。
+   *
+   * 只在已鉴权的 `/ws/mobile` 连接上可达（建连前已经过 4001/AUTH_REQUIRED 鉴权）；
+   * 响应与旧 REST 同形：报告本体，另在有 metrics 收集器时附加运行期 `metrics`。
+   * 报告快照未注入（本构建没有探针）时回结构化 404 `NOT_FOUND`。
+   * 错误文案与报告都不得包含宿主绝对路径（报告只含服务名与错误文本）。
+   */
+  private async handleHostDiagnostics(frame: ClientFrame): Promise<boolean> {
+    try {
+      const report = this.hostServiceReport?.()
+      if (report === undefined) {
+        throw new ApiError(404, 'NOT_FOUND', 'host service probe is not available in this build.')
+      }
+      const metrics = await readMetricsSnapshot()
+      this.sendFrame({
+        kind: 'host-diagnostics',
+        data: metrics === undefined ? report : { ...report, metrics },
+      })
+    } catch (error) {
+      if (error instanceof ApiError) {
+        this.sendFrame({ kind: 'error', data: { code: error.code, message: error.message, statusCode: error.status, requestType: 'host-diagnostics' } })
+      } else {
+        this.sendFrame({ kind: 'error', data: { code: 'INTERNAL_ERROR', message: 'Failed to read host diagnostics.', requestType: 'host-diagnostics' } })
       }
     }
     return true

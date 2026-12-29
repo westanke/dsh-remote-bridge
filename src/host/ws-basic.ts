@@ -12,7 +12,7 @@
  * SDK 是跨仓契约）。拆出来的只是「谁持有这段逻辑」，不是「这段逻辑说什么」。
  */
 import type { Principal } from '../shared/contracts.ts'
-import { withClientBrief } from './client-brief.ts'
+import { setSessionClientBrief } from './client-brief.ts'
 import { localeOf } from './i18n.ts'
 import type { DshChatAdapter } from './chat-adapter.ts'
 import { ApiError } from './errors.ts'
@@ -44,7 +44,8 @@ export class MobileBasicFrames {
     private readonly onMessageOrigin?: ((sessionId: string, deviceId: string | undefined) => void) | undefined,
     /**
      * 这条连接自己的环境画像（`X-DSH-Client` 升级头）与界面语言（`Accept-Language`）。
-     * 环境简报只在画像变化时注一次，见 `client-brief.ts`。
+     * 在发送消息时按会话登记最近一次画像，由内核 `systemPrompt.context()` 注入
+     * runtime-context（见 `client-brief.ts`），不再拼进用户消息 content。
      */
     private readonly clientProfile?: import('./client-brief.ts').ClientProfile | undefined,
     private readonly clientLocale: import('./i18n.ts').HostLocale = 'zh',
@@ -84,15 +85,12 @@ export class MobileBasicFrames {
 
     // 帧里的 `locale` 优先（客户端自己最清楚），否则用连接头的 Accept-Language。
     const turnLocale = locale === undefined ? this.clientLocale : localeOf(locale)
+    // 先登记本会话最近一次客户端画像：模型这一步的 systemPrompt 组装会读它。
+    setSessionClientBrief(sessionId, this.clientProfile, turnLocale)
     const { accepted, command } = await this.chat.prompt(
       this.currentPrincipal,
       sessionId,
-      withClientBrief(
-        sessionId,
-        content as import('./chat-adapter.ts').PromptContentPart[],
-        this.clientProfile,
-        turnLocale,
-      ),
+      content as import('./chat-adapter.ts').PromptContentPart[],
       mode as 'queue' | 'steer',
       clientTimeZone,
       turnLocale,

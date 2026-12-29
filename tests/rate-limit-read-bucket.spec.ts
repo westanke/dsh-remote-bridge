@@ -21,8 +21,8 @@ import { ApiRouter } from '../src/host/router.ts'
  *
  * ## 修法与三条断言
  *
- * 字节流只读的**四条**路由（`roots/resolve`、`roots/{id}/content`、
- * `attachments/{id}`、`image-handoff`）走独立读桶 600/60s：
+ * 字节流只读的**三条**路由（`roots/{id}/content`、`attachments/{id}`、`image-handoff`）
+ * 走独立读桶 600/60s（3.0.x 起 `roots/resolve` REST 已删，改走 WS 帧 root-resolve，不占 REST 配额）：
  *
  * 1. **白名单 fail-closed**：只有 `GET` + 精确路径命中才进读桶；同路径 `POST`
  *    仍走主桶（写操作不许被放宽），`roots/{id}/entries`、`messages` 这类只读但
@@ -43,8 +43,7 @@ const withBearer = (token: string, remote = '127.0.0.1'): IncomingMessage =>
   make({ authorization: `Bearer ${token}` }, remote)
 
 describe('isByteStreamRequest：白名单是穷举且 fail-closed', () => {
-  it('accepts the four byte-stream GET routes the image path actually uses', () => {
-    expect(isByteStreamRequest('GET', '/api/v1/roots/resolve')).toBe(true)
+  it('accepts the three byte-stream GET routes the image path actually uses', () => {
     expect(isByteStreamRequest('GET', '/api/v1/roots/root-1/content')).toBe(true)
     expect(isByteStreamRequest('GET', '/api/v1/attachments/sha256:abc')).toBe(true)
     expect(isByteStreamRequest('GET', '/api/v1/image-handoff')).toBe(true)
@@ -53,7 +52,6 @@ describe('isByteStreamRequest：白名单是穷举且 fail-closed', () => {
   it('rejects the same paths when the method is not GET', () => {
     // 写操作（`PUT .../content` 覆盖文件）绝不允许被放宽到 600/60s。
     for (const pathname of [
-      '/api/v1/roots/resolve',
       '/api/v1/roots/root-1/content',
       '/api/v1/attachments/sha256:abc',
       '/api/v1/image-handoff',
@@ -66,7 +64,6 @@ describe('isByteStreamRequest：白名单是穷举且 fail-closed', () => {
   it('rejects other read-only paths that are not part of the image render chain', () => {
     // 「只读」不是判据 —— 否则每个读端点都要争论一次。判据是「渲染一屏图片必经」。
     for (const pathname of [
-      '/api/v1/roots',
       '/api/v1/roots/root-1/entries',
       '/api/v1/chat/sessions/s1/messages',
       '/api/v1/trash',
@@ -167,11 +164,10 @@ describe('ApiRouter：按路径选桶（接线）', () => {
   it('passes bucket:"read" only for the whitelisted GET paths', async () => {
     const base = await start()
     // 404/500 都是预期（路由体是 stub）—— 这条用例只钉「选桶」这一步。
-    await fetch(`${base}/api/v1/roots/resolve?path=a.png`).catch(() => undefined)
     await fetch(`${base}/api/v1/roots/root-1/content?path=a.png`).catch(() => undefined)
     await fetch(`${base}/api/v1/roots/root-1/entries?path=.`).catch(() => undefined)
     await fetch(`${base}/api/v1/chat/sessions/s1/messages`).catch(() => undefined)
-    expect(handled.map(options => options.bucket ?? null)).toEqual(['read', 'read', null, null])
+    expect(handled.map(options => options.bucket ?? null)).toEqual(['read', null, null])
     // `allowAdmin` 一列没变 —— 读桶只换配额，不碰身份判据。
     expect(handled.every(options => options.allowAdmin === true)).toBe(true)
   })

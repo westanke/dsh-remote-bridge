@@ -83,7 +83,6 @@ type HttpMethod = (typeof HTTP_METHODS)[number]
  * 键使用「还原斜杠」形态（与 regexHits 产出一致）：`/` 不写 `\/`。
  */
 const PARAM_NAMES_BY_SOURCE: Readonly<Record<string, readonly string[]>> = {
-  '^/api/v1/trash/([^/]+)/restore$': ['trashId'],
   '^/api/v1/chat/sessions/([^/]+)/messages$': ['sessionId'],
   '^/api/v1/attachments/([^/]+)$': ['attachmentId'],
 }

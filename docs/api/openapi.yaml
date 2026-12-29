@@ -32,75 +32,6 @@ paths:
                   ok: { type: boolean, const: true }
                   version: { type: string, const: v1 }
                   pluginVersion: { type: string, const: 3.0.0 }
-  /debug/host-services:
-    get:
-      operationId: hostServices
-      summary: Host service injection probe
-      description: |
-        Reports which DSH host services the plugin actually resolved on the running
-        kernel. This plugin deliberately imports no `@deepseek-ai/*` package and
-        consumes every host service through a structural type injected by the Host,
-        so "is the service there at all" is otherwise unanswerable without guessing.
-
-        `injected` covers the services named in the plugin's `inject` declaration;
-        `observed` covers services confirmed present in the web profile but not yet
-        consumed (currently only `workingDirectory`, added by DSH 0.2.1).
-
-        Requires a device token or loopback admin: it exposes host
-        internals. Since 2.5.2 the endpoint sits behind authentication like
-        every other `/api/v1` route (SEC-H1); it previously returned before the
-        principal was resolved. The response may additionally carry a
-        best-effort `metrics` object with runtime diagnostics; it is omitted in
-        builds without the metrics collector (and a missing probe still yields
-        `404`, not `500`).
-      responses:
-        '200':
-          description: Injection probe snapshot taken while the plugin applied.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [pluginVersion, injected, observed, summary]
-                properties:
-                  pluginVersion: { type: string }
-                  injected:
-                    type: array
-                    items:
-                      type: object
-                      required: [name, available, resolvable]
-                      properties:
-                        name: { type: string }
-                        available: { type: boolean }
-                        resolvable: { type: boolean }
-                        error: { type: string }
-                  observed:
-                    type: array
-                    items:
-                      type: object
-                      required: [name, available, resolvable]
-                      properties:
-                        name: { type: string }
-                        available: { type: boolean }
-                        resolvable: { type: boolean }
-                        error: { type: string }
-                  summary:
-                    type: object
-                    required: [injectedTotal, injectedAvailable, injectedMissing, observedAvailable]
-                    properties:
-                      injectedTotal: { type: integer }
-                      injectedAvailable: { type: integer }
-                      injectedMissing: { type: array, items: { type: string } }
-                      observedAvailable: { type: array, items: { type: string } }
-                  metrics:
-                    type: object
-                    description: |
-                      Optional runtime diagnostics attached to the same
-                      `settings.read`-gated report (no separate route). Omitted
-                      when the build has no metrics collector. Shape is
-                      diagnostic and additive.
-                    additionalProperties: true
-        '404':
-          description: The probe is not compiled into this build.
   /pairings/exchange:
     post:
       security: []
@@ -156,50 +87,6 @@ paths:
                   device: { $ref: '#/components/schemas/Device' }
         '401': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/RateLimited' }
-  /roots:
-    get:
-      operationId: listRoots
-      responses:
-        '200':
-          description: Roots granted to this device. Absolute host paths are omitted.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: '#/components/schemas/Root' }
-        '403': { $ref: '#/components/responses/Error' }
-  /roots/resolve:
-    get:
-      operationId: resolveAbsolutePath
-      summary: Map a host absolute path to its registered root
-      description: |
-        Chat events carry server-absolute paths while `GET /roots` deliberately
-        omits root absolute paths, so clients cannot perform this mapping
-        themselves. Resolves `path` against the host's registered roots using
-        realpath-normalized longest-prefix matching, then stat-checks the
-        target (rejecting symlinks inside the path) via the same machinery as
-        file content reads. The response never contains an absolute host path.
-        Since 3.0 every paired device can access all registered roots; the
-        404 response body carries `error.code` as `PATH_OUTSIDE_ROOTS` or
-        `PATH_NOT_FOUND`.
-      parameters:
-        - name: path
-          in: query
-          required: true
-          description: Absolute host path. Relative paths are rejected rather than guessed.
-          schema: { type: string, minLength: 1 }
-      responses:
-        '200':
-          description: Root match plus wire-relative metadata for the target.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ResolvedPath' }
-        '400': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
   /roots/{rootId}/entries:
     parameters:
       - $ref: '#/components/parameters/RootId'
@@ -310,33 +197,6 @@ paths:
             ETag: { schema: { type: string } }
         '412': { $ref: '#/components/responses/Error' }
         '428': { $ref: '#/components/responses/Error' }
-  /trash:
-    get:
-      operationId: listTrash
-      responses:
-        '200':
-          description: Trash items belonging to granted roots.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: '#/components/schemas/TrashItem' }
-  /trash/{trashId}/restore:
-    post:
-      operationId: restoreTrash
-      parameters:
-        - name: trashId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-      responses:
-        '200':
-          description: Item restored without overwriting an existing path.
-        '409': { $ref: '#/components/responses/Error' }
   /image-handoff:
     get:
       operationId: readImageHandoff
@@ -436,7 +296,7 @@ components:
     RateLimited:
       description: >-
         Request quota exhausted. `Retry-After` 是整秒（向上取整），
-        `error.details.retryAfterMs` 是精确毫秒。字节读路由（roots/resolve、
+        `error.details.retryAfterMs` 是精确毫秒。字节读路由（
         roots/{id}/content、attachments/{id}、image-handoff）走独立的 600/60s 配额。
       headers:
         Retry-After:
@@ -508,24 +368,6 @@ components:
       type: string
       description: POSIX-style relative path. Absolute paths, backslashes, empty segments, dot segments, drive letters, UNC and null bytes are rejected.
       examples: [src/main.ts]
-    Root:
-      type: object
-      required: [id, label, createdAt]
-      properties:
-        id: { type: string, format: uuid }
-        label: { type: string }
-        createdAt: { type: integer }
-    ResolvedPath:
-      type: object
-      description: Result of mapping an absolute host path into a registered root; the root's absolute path itself is never included.
-      required: [rootId, path, kind, size, modifiedAt, contentType]
-      properties:
-        rootId: { type: string, format: uuid }
-        path: { $ref: '#/components/schemas/WirePath' }
-        kind: { type: string, enum: [file, directory] }
-        size: { type: integer, nullable: true }
-        modifiedAt: { type: integer, nullable: true }
-        contentType: { type: string, nullable: true }
     AttachmentReceipt:
       type: object
       description: Upload receipt referenced later as a file-type content part in a message.

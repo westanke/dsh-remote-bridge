@@ -32,7 +32,7 @@ import { RemoteApiServer } from '../src/host/server.ts'
  *   - `GET  /manage/audit`        读审计
  *   - `POST /manage/roots`        把任意本机目录登记成授权根
  *   - `POST /manage/config/text`  直接签发一枚**任意 scope 的设备令牌**
- *   - `GET  /api/v1/roots`        带 `x-dsh-remote-bridge-admin: 1` 即免 token
+ *   - `GET  /api/v1/image-handoff` 带 `x-dsh-remote-bridge-admin: 1` 即免 token
  *
  * ## 修复后的状态（本文件即回归断言）
  *
@@ -119,7 +119,6 @@ async function startTunnelTopology(
     remote,
     tunnels,
     maxUploadBytes: 1024,
-    hostServiceReport: { pluginVersion: 'test', summary: {}, services: [] } as never,
   })
   if (options.bindAll === true) {
     // 模拟「用户已开启远程访问」：绑定 0.0.0.0 并启用远程。
@@ -339,7 +338,7 @@ describe('【真 bug｜高危｜远程提权】隧道拓扑下的管理面越权
     const harness = await startTunnelTopology()
     try {
       // 这条路连 token 都不用：只加一个头，就是 loopback-admin。
-      const response = await viaTunnel(harness, '/api/v1/roots', {
+      const response = await viaTunnel(harness, '/api/v1/image-handoff', {
         headers: { 'x-dsh-remote-bridge-admin': '1' },
       })
       // 判据不过时**明确 403**（而不是悄悄退回 Bearer 给 401）——
@@ -400,7 +399,7 @@ describe('【真 bug｜高危｜远程提权】隧道拓扑下的管理面越权
       const roots = await asDesktopBrowser(harness, '/manage/roots')
       expect(roots.status).toBe(200)
       // 数据面上的管理身份同样照常可用。
-      const apiRoots = await asDesktopBrowser(harness, '/api/v1/roots')
+      const apiRoots = await asDesktopBrowser(harness, `/api/v1/roots/${harness.rootId}/entries`)
       expect(apiRoots.status).toBe(200)
     } finally {
       await harness.close()
@@ -444,7 +443,7 @@ describe('【真 bug｜高危｜远程提权】隧道拓扑下的管理面越权
         expect(errorCode(response.body), pathname).toBe('ROUTE_NOT_FOUND')
       }
       // 顺带钉住「隧道端口不产生回环管理员身份」：数据面上带 admin 头也拿不到 200。
-      const apiRoots = await viaTunnelPort(harness, '/api/v1/roots', {
+      const apiRoots = await viaTunnelPort(harness, '/api/v1/image-handoff', {
         headers: { 'x-dsh-remote-bridge-admin': '1' },
       })
       expect(apiRoots.status).toBe(401)
@@ -467,14 +466,14 @@ describe('【真 bug｜高危｜远程提权】隧道拓扑下的管理面越权
       const health = await viaTunnelPort(harness, '/api/v1/healthz')
       expect(health.status).toBe(200)
       // 设备令牌保护的端点：没有令牌 ⇒ 401（有凭据 ⇒ 正常放行，见下面）。
-      const roots = await viaTunnelPort(harness, '/api/v1/roots')
+      const roots = await viaTunnelPort(harness, '/api/v1/image-handoff')
       expect(roots.status).toBe(401)
       expect(errorCode(roots.body)).toBe('AUTH_REQUIRED')
 
       // 有凭据就放行：这条证明「放行数据面」不是「把数据面也堵死」。
       const pairing = harness.database.createPairing([harness.rootId], ['files.read'])
       const credentials = harness.database.exchangePairing(pairing.code, 'Phone')
-      const authorized = await viaTunnelPort(harness, '/api/v1/roots', {
+      const authorized = await viaTunnelPort(harness, `/api/v1/roots/${harness.rootId}/entries`, {
         headers: { authorization: `Bearer ${credentials.token}` },
       })
       expect(authorized.status).toBe(200)
@@ -752,7 +751,7 @@ describe('对照组：真实非回环来源已被挡住', () => {
       }
       // 服务此刻已绑 0.0.0.0，从 LAN 地址连自己：remoteAddress 就是 LAN 地址。
       const manage = await requestFrom(lan, harness.boundPort, '/manage/roots')
-      const adminHeader = await requestFrom(lan, harness.boundPort, '/api/v1/roots', { 'x-dsh-remote-bridge-admin': '1' })
+      const adminHeader = await requestFrom(lan, harness.boundPort, '/api/v1/image-handoff', { 'x-dsh-remote-bridge-admin': '1' })
       // 这两条是**本来就正确**的行为，不能被修复改动弄坏。
       expect(manage.status).toBe(403)
       // 判据不过 → 明确 403（不再是「靠没有 Bearer 顺带落到 401」）。

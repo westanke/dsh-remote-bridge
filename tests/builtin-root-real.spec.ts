@@ -31,15 +31,28 @@ const REGISTRY = path.join(process.env.HOME ?? '/root', '.dsh', 'storages', 'wor
 const hasRealRegistry = existsSync(REGISTRY)
 
 interface RegistryFile {
+  version?: number
   global?: { workspaceIds?: string[] }
-  tables?: { workspaces?: Record<string, { path: string; title: string }> }
+  tables?: {
+    workspaces?: Record<string, { path?: string; defaultEnvironmentId?: string; title: string }>
+    environments?: Record<string, { resources?: { kind: string; path: string }[] }>
+  }
 }
 
 function readRealWorkspaces(): { path: string; title: string }[] {
   const file = JSON.parse(readFileSync(REGISTRY, 'utf8')) as RegistryFile
   const ids = file.global?.workspaceIds ?? []
   const table = file.tables?.workspaces ?? {}
-  return ids.flatMap(id => (table[id] === undefined ? [] : [table[id]!]))
+  const environments = file.tables?.environments ?? {}
+  return ids.flatMap(id => {
+    const row = table[id]
+    if (row === undefined) return []
+    const path = row.path
+      ?? (row.defaultEnvironmentId === undefined
+        ? undefined
+        : environments[row.defaultEnvironmentId]?.resources?.find(r => r.kind === 'dir')?.path)
+    return path === undefined ? [] : [{ path, title: row.title }]
+  })
 }
 
 const cleanup = new TestCleanup()

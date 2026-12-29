@@ -3067,21 +3067,29 @@ describe('/ws/mobile 与 REST 对齐的两个参数（session-create / history�
 
 // ─────────────────── 通用内核调用面（issue #26 阶段 5，dshrb-v1）───────────────────
 
-/** 一个只认识白名单条目的内核目录：`session/search` 够用来验通路，其余照旧不可见。 */
+/** 一个只认识白名单条目的内核目录（用仍然存在的 unary `desktopFiles/canOpen` 验通路），其余照旧不可见。 */
 function kernelCatalogForTests(): ReturnType<typeof createKernelEndpointCatalog> {
   const registry: TypertRegistryLike = {
     local: {
       list: () => [{
-        id: 'test#session/search',
+        id: 'test#desktopFiles/canOpen',
         service: 'session',
-        namespace: 'session',
-        method: 'search',
+        namespace: 'desktopFiles',
+        method: 'canOpen',
         invocation: { kind: 'direct' },
         parameters: [{ name: 'request', wire: 'request', source: 'json', codec: { mode: 'strict' } }],
         result: { mode: 'json' },
       } as never],
-      get: () => undefined,
-      hasSeen: () => false,
+      get: endpoint => endpoint === 'desktopFiles/canOpen' ? {
+        id: 'test#desktopFiles/canOpen',
+        service: 'session',
+        namespace: 'desktopFiles',
+        method: 'canOpen',
+        invocation: { kind: 'direct' },
+        parameters: [{ name: 'request', wire: 'request', source: 'json', codec: { mode: 'strict' } }],
+        result: { mode: 'json' },
+      } as never : undefined,
+      hasSeen: endpoint => endpoint === 'desktopFiles/canOpen',
     },
   }
   return createKernelEndpointCatalog(registry)
@@ -3159,14 +3167,14 @@ describe('mobile gateway WebSocket (/ws/mobile) — kernel-call plane', () => {
     // 目录帧必须在 hello **之后** —— 客户端按首帧判协议版本。
     expect(frames.findIndex(frame => frame.kind === 'kernel-endpoints')).toBeGreaterThan(frames.findIndex(frame => frame.kind === 'hello'))
     const endpoints = (frames.find(frame => frame.kind === 'kernel-endpoints')?.data as { endpoints?: Array<{ endpoint: string; scope: string; wires: string[] }> }).endpoints ?? []
-    expect(endpoints.map(entry => entry.endpoint)).toEqual(['session/search'])
+    expect(endpoints.map(entry => entry.endpoint)).toEqual(['desktopFiles/canOpen'])
     expect(endpoints[0]?.scope).toBe('chat.read')
     expect(endpoints[0]?.wires).toEqual(['request'])
 
-    socket.send(JSON.stringify({ type: 'kernel-call', callId: 'k1', endpoint: 'session/search', args: { request: { query: 'x' } } }))
+    socket.send(JSON.stringify({ type: 'kernel-call', callId: 'k1', endpoint: 'desktopFiles/canOpen', args: { request: { query: 'x' } } }))
     await nextKind(frames, 'kernel-call-result')
     expect(frames.find(frame => frame.kind === 'kernel-call-result')?.data).toEqual({ callId: 'k1', ok: true, value: { items: [] } })
-    expect(calls).toEqual([{ namespace: 'session', method: 'search', args: { request: { query: 'x' } } }])
+    expect(calls).toEqual([{ namespace: 'desktopFiles', method: 'canOpen', args: { request: { query: 'x' } } }])
     socket.close()
   })
 
@@ -3206,7 +3214,7 @@ describe('mobile gateway WebSocket (/ws/mobile) — kernel-call plane', () => {
       socket.once('error', reject)
     })
     await nextKind(frames, 'hello')
-    socket.send(JSON.stringify({ type: 'kernel-call', callId: 'k3', endpoint: 'session/search' }))
+    socket.send(JSON.stringify({ type: 'kernel-call', callId: 'k3', endpoint: 'desktopFiles/canOpen' }))
     await nextKind(frames, 'error')
     const error = frames.find(frame => frame.kind === 'error')?.data as { code?: string; requestType?: string }
     expect(error.code).toBe('NOT_IMPLEMENTED')

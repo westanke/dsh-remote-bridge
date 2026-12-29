@@ -85,10 +85,11 @@ From 3.x the REST prefix and state directory both use the new `dsh-remote-bridge
 ### Requirements
 
 - A working DeepSeek Harness WebUI installation
-- DSH kernel **`>=0.3.0-rc.1 <0.4.0`** (0.3.0-rc.1 moved the model catalog from the `session` namespace to `models` and from `SessionController` to `modelController` — a breaking change; **deployments still below `0.3.0-rc.1` should stay on bridge `2.28.0`**;
+- DSH kernel **`>=0.3.0-rc.1`** (0.3.0-rc.1 moved the model catalog from the `session` namespace to `models` and from `SessionController` to `modelController` — a breaking change; **deployments still below `0.3.0-rc.1` should stay on bridge `2.28.0`**;
   schedule create/edit only exists on the kernel remote surface since `0.2.2`, and attachment
   reads rely on the 0.2.2 semantics — see
-  [DSH 0.2.x compatibility notes](./docs/project/DSH-0.2-COMPAT.md)).
+  [DSH 0.2.x compatibility notes](./docs/project/DSH-0.2-COMPAT.md)). Kernel `0.4.0` removals
+  (`Workspace.path`, `session/search`, `session/page`) and `workspace/follow` environments are handled.
   `package.json` declares the same range under `engines.dsh`; the kernel resolves it with semver and
   only **disables** the plugin when unmet (the host process keeps running), with the user able to
   grant an exact-version exemption as the kernel suggests.
@@ -463,10 +464,9 @@ Authorization: Bearer DEVICE_TOKEN
 | `GET /healthz` | Service, API, and plugin version |
 | `POST /pairings/exchange` | Exchange a one-time code for a device token |
 | `POST /devices/auto-pair` | Same-account auto-pairing from rendezvous (before WS handshake) |
-| `GET /roots`, `GET /roots/resolve` | Registered roots and absolute-path mapping (404 body carries `error.code`) |
-| `GET/POST/PATCH/DELETE /roots/{rootId}/entries` | List, create, move, rename, and trash entries |
+| `GET/POST/PATCH/DELETE /roots/{rootId}/entries` | List, create, move, rename, and trash entries (root listing and absolute-path mapping moved to `/ws/mobile` frames `roots-list` / `root-resolve`) |
 | `GET/PUT /roots/{rootId}/content` | Read, Range download, upload, and ETag-safe save |
-| `GET /trash`, `POST /trash/{id}/restore` | List and restore trash items |
+| `/ws/mobile` frames `trash-list`, `trash-restore` | List and restore trash items (REST `/trash` removed) |
 | `GET /attachments/{attachmentId}` | Attachment bytes |
 | `GET /image-handoff`, `/manage/*` | Token-free read-only image handoff and loopback admin surface |
 

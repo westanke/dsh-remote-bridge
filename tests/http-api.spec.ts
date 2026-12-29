@@ -103,7 +103,7 @@ describe('remote HTTP API', () => {
       const nullOriginAdmin = await fetch(`${baseUrl}/manage/status`, { headers: { Origin: 'null' } })
       expect(nullOriginAdmin.status).toBe(403)
 
-      const forwardedAdmin = await fetch(`${baseUrl}/api/v1/roots`, {
+      const forwardedAdmin = await fetch(`${baseUrl}/api/v1/image-handoff`, {
         headers: {
           Origin: 'https://untrusted.example',
           'X-Dsh-Remote-Bridge-Admin': '1',
@@ -158,7 +158,7 @@ describe('remote HTTP API', () => {
       })
       expect(exchange.status).toBe(201)
       const credentials = await exchange.json() as { token: string; device: { id: string } }
-      const roots = await fetch(`${baseUrl}/api/v1/roots`, { headers: { Authorization: `Bearer ${credentials.token}` } })
+      const roots = await fetch(`${baseUrl}/api/v1/roots/${root.id}/entries`, { headers: { Authorization: `Bearer ${credentials.token}` } })
       expect(roots.status).toBe(200)
 
       // 3.0.0 起取消设备 scope（配对即全权限），原先「只有 files.read 的令牌 DELETE 被 403 拒」
@@ -170,7 +170,7 @@ describe('remote HTTP API', () => {
         headers: { Origin: origin },
       })
       expect(revoke.status).toBe(204)
-      const denied = await fetch(`${baseUrl}/api/v1/roots`, { headers: { Authorization: `Bearer ${credentials.token}` } })
+      const denied = await fetch(`${baseUrl}/api/v1/roots/${root.id}/entries`, { headers: { Authorization: `Bearer ${credentials.token}` } })
       expect(denied.status).toBe(401)
     } finally {
       await remote.stop()

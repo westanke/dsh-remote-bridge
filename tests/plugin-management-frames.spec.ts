@@ -25,6 +25,7 @@ function harness(options: { enabled?: boolean; result?: KernelCallResult } = {})
     dispose: () => {},
     pending: () => 0,
     endpoints: () => [],
+    aliases: () => new Map(),
   }
   const handler = new KernelFrameHandler(service, f => sent.push(f), { enabled: options.enabled ?? true })
   return { handler, sent, invoke }
@@ -151,6 +152,7 @@ describe('plugin management completion frames (issue IL00L0)', () => {
       dispose: () => {},
       pending: () => 0,
       endpoints: () => [],
+    aliases: () => new Map(),
     }
     const owner = new KernelFrameHandler(service, f => ownerSent.push(f), { enabled: true })
     const other = new KernelFrameHandler(service, f => otherSent.push(f), { enabled: true })
@@ -178,6 +180,7 @@ describe('plugin management completion frames (issue IL00L0)', () => {
       dispose: () => {},
       pending: () => 0,
       endpoints: () => [],
+    aliases: () => new Map(),
     }
     const handler = new KernelFrameHandler(service, send, { enabled: true })
     void handler.handle(ADMIN, { type: 'plugin-update', requestId: 'r-x', name: 'pkg', version: '2.0.0' })

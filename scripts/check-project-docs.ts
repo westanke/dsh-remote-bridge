@@ -262,12 +262,14 @@ const enReadme = readmeText.get('README.en.md') ?? ''
 // 内核版本范围：形如 `>=0.2.0-rc.2 <0.3.0`。**两侧必须都出现且完全相同**。
 // 为什么不是「都提到 0.2.x」：旧版 README 曾一侧写 `>=0.2.0-rc.2`、另一侧写 `>=0.2.0-rc.2 <0.3.0`，
 // 于是英文站的用户以为 rc.2 之后所有版本都行，中文站的用户却收到范围告警。
+// 0.4.0 起上界移除，范围放宽为 `>=0.3.0-rc.1`，因此 `<Y` 是可选的。
 const dshRanges = new Map<string, string[]>()
 for (const [name, text] of readmeText) {
   // 捕获 `>=X <Y` 这个**成对**形状（单边 `>=0.2.0-rc.2` 不收）：
   // 反引号两侧可有可无（README 里是 `` `>=…` ``，但从文档里 AS-IS 拷贝到别处时会丢）；
   // `[^\s`]+` 里的反引号是为了不让反引号被吃进捕获组。
-  dshRanges.set(name, [...text.matchAll(/>=([^\s`]+)\s+<([^\s`]+)/g)].map(match => match[0] as string))
+  const match = />=([^\s`]+)(?:\s+<([^\s`]+))?/.exec(text)
+  dshRanges.set(name, match === null ? [] : [match[0]])
 }
 for (const name of rootReadmes) {
   const found = dshRanges.get(name) ?? []

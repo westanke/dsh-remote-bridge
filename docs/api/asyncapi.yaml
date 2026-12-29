@@ -826,6 +826,27 @@ components:
         `directory-create` can finish file management without falling back to
         REST.
 
+        **Roots & host diagnostics** (3.0.x REST retirement):
+        - `roots-list` `{ requestId? }` → `roots-list` `{ roots: [{ id,
+          label, createdAt }] }`. Lists the registered roots visible to the
+          connection. Deliberately **never** includes a root's absolute host
+          path (same rule as the retired `GET /api/v1/roots`).
+        - `root-resolve` `{ path, requestId? }` → `root-resolved` `{ rootId,
+          path, kind, size, modifiedAt, contentType }`. Maps a server-absolute
+          path to its registered root using realpath-normalized longest-prefix
+          matching, then stat-checks the target. `path` must be absolute: an
+          empty path answers `BODY_INVALID` (400), a relative path answers
+          `PATH_NOT_ABSOLUTE` (400), a path outside every root answers
+          `PATH_OUTSIDE_ROOTS` (404), a missing target answers
+          `PATH_NOT_FOUND` (404). The reply carries only the rootId and a
+          root-relative path — an absolute host path never appears.
+        - `host-diagnostics` `{ requestId? }` → `host-diagnostics` carrying the
+          host service probe report (`{ pluginVersion, injected, observed,
+          summary }`, plus an optional runtime `metrics` object). Only
+          reachable on an authenticated connection; a build without the probe
+          answers `error` code `NOT_FOUND` (404). Capability bit:
+          `file-browse-v1` covers the roots frames.
+
         - `file-write` `{ path, content, expectedSha256?, createParents?,
           rootId? }` → `file-written` `{ rootId, path, size, sha256 }`.
           `path` is relative to an authorized root (`rootId` picks one; absent ⇒
@@ -864,6 +885,18 @@ components:
         both delegating to the same adapter methods as
         `PATCH/DELETE /chat/workspaces/{workspaceId}`. An id outside the
         device's visible workspace set answers `WORKSPACE_NOT_FOUND`.
+
+        **Workspace environments** (`workspace-environments-v1`, DSH 0.4.0):
+        `environment-view` `{}` → `environment-view` `{ok:true, value:{defaultEnvironmentId,
+        environments}}`, `environment-set` `{environmentId, resources}` →
+        `environment-set` `{ok:true, value:{environment}}`, and `environment-check`
+        `{resources}` → `environment-check` `{ok:true, value:{unavailable}}`, all
+        carrying `{ok:false, error:{code,message}}` on failure. `environment-view`
+        and `environment-check` need `settings.read`; `environment-set` needs
+        `settings.write` and additionally rejects any resource path outside the
+        device's authorized roots with `WORKSPACE_OUTSIDE_ROOT` (403) before the
+        kernel is called. `resources` entries are `{kind:'dir', path}`; the first
+        entry is the main directory.
 
         **Subagent history** (`subagent-history-v1`, 2026-11-28):
         `subagent-history` `{ leadSessionId, subagentId, beforeSeq?,
@@ -971,9 +1004,18 @@ components:
             # 与 REST PATCH/DELETE /chat/workspaces/{id} 同一实现。
             - workspace-update
             - workspace-delete
+            # 工作区多目录环境（0.4.0，能力位 workspace-environments-v1）：
+            # 读/写/校验均走帧，写路径必须落在设备授权根内。
+            - environment-view
+            - environment-set
+            - environment-check
             # 文件浏览 / 目录（ws-files.ts）
             - file-list
             - directory-create
+            # 授权根清单与绝对路径解析（3.0.x REST GET /roots、GET /roots/resolve 退役后的唯一通道，
+            # ws-roots.ts）。只回 rootId、根内相对路径与元数据，绝不回显宿主绝对路径。
+            - roots-list
+            - root-resolve
             # 文件写 / 改名 / 删除 + 回收站（2026-11-28，能力位 file-write-v1 / file-trash-v1）。
             # 路径一律相对授权根；`content` 走 base64，上限与 REST PUT content 同源。
             - file-write
@@ -1049,6 +1091,9 @@ components:
             - approval-response
             # 主机快照（ws-host.ts）
             - host
+            # 宿主服务注入面诊断（3.0.x REST GET /debug/host-services 退役后的唯一通道，
+            # ws-host.ts）。仅鉴权连接可达；未注入报告时回 NOT_FOUND。
+            - host-diagnostics
             # 语音（ws-speech.ts）
             - speech-catalog
             - speech-subscribe
@@ -1226,7 +1271,8 @@ components:
 
         The file-management replies (`file-written`, `file-renamed`,
         `file-deleted`, `trash-list`, `trash-restored`), the workspace-lifecycle
-        replies (`workspace-updated`, `workspace-deleted`) and
+        replies (`workspace-updated`, `workspace-deleted`), the workspace-environment
+        replies (`environment-view`, `environment-set`, `environment-check`) and
         `subagent-history`, `team-mode-set` are all request answers: each echoes the request's
         `requestId`, and paths inside them are always **root-relative** — an
         absolute host path never appears in a frame (the same rule as the REST
@@ -1273,6 +1319,9 @@ components:
             - history-questions
             # 文件
             - file-list
+            # 授权根清单与解析应答（3.0.x 起替代已删的 GET /roots、GET /roots/resolve）
+            - roots-list
+            - root-resolved
             - directory-create
             - file-written
             - file-renamed
@@ -1307,6 +1356,9 @@ components:
             - workspace-create
             - workspace-updated
             - workspace-deleted
+            - environment-view
+            - environment-set
+            - environment-check
             # 模型 / 设置
             - models
             - default-model
@@ -1339,6 +1391,8 @@ components:
             # team-mode-set 的应答同名（team-mode-v1，2026-12-18）。
             - team-mode-set
             - host
+            # 宿主服务注入面诊断应答（3.0.x 起替代已删的 GET /debug/host-services）
+            - host-diagnostics
             # 队列与目标 activation（issue IKX1ZM）。前两种是请求应答，
             # 后两种是**主动推送**（整份快照；进 REQUEST_ID_ECHO_EXCLUDED_KINDS）。
             - session-queues

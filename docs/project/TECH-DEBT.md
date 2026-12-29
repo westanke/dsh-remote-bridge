@@ -31,32 +31,31 @@
 | `src/host/bff-schedule.ts` | 684 | **REST 定时任务对等面的全部实现**：`catalog/create/edit/run/view/deleteInactive` 的内核翻译、经典 cron 形态与 0.2.2 七种 `timing` kind 的双向折算、`target` 派生 `sessionId`、cron/时区两套校验器，全在一个类里（HEAD 已 684，本轮之前就超预算但**未入表**，按「既有文件越线，处置同新增超预算」补登） | 拆 `src/host/bff-schedule-timing.ts`（七种 kind ↔ 经典 cron 的折算与两个校验器）与 `src/host/bff-schedule-target.ts`（target 派生），`bff-schedule.ts` 退回端点翻译 |
 | `src/client/i18n.tsx` | 675 | **中英文案表与切换控件全在一个文件**：`zh` 文案表（约 300 行）、`MessageKey` 派生类型、翻译函数、locale 的读写与订阅、以及 `LanguageToggle` 组件（HEAD 已 675，本轮之前就超预算但**未入表**，按「既有文件越线，处置同新增超预算」补登） | 拆 `src/client/i18n-zh.ts`（文案表）+ `src/client/i18n.tsx`（函数与组件）。文案表是纯数据、零依赖 ⇒ 可直接搬，不改行为 |
 | `src/host/ws-protocol.ts` | 680 | **线路协议的唯一真值来源**：路径与子协议常量、大小与超时预算、`ClientFrameType` / `ServerFrameKind` 两个联合类型、40 余个帧的 TS 形状、以及编解码与 requestId 回显的纯函数，全在一个文件里（阶段 1 从 636 涨到 655：补了 12 个真帧与 `ServerFrame` / `SendFrame` 两处注释；阶段 2 再涨到 680：`pickMobileSubprotocol` 与协商语义注释；本轮之前就超预算但**未入表**，按「既有文件越线，处置同新增超预算」补登） | 拆 `src/host/ws-protocol-frames.ts`（帧形状与联合类型）+ `src/host/ws-protocol-consts.ts`（常量与预算），`ws-protocol.ts` 退回编解码与纯函数。issue #26 阶段 1 **只做内容不做拆分**：先补联合类型、清白名单（DEBT-005 随之关闭），拆 `ws-protocol-frames.ts` / `ws-protocol-consts.ts` 留作独立一步（阶段 9 之后），避免同一提交里既改口径又搬结构 |
-| `src/host/plugin-inventory.ts` | 605 | **插件清单的读取与启停全在一个文件**：profile 名解析、`DSH_HOME` 定位、清单读取（扫 profile 目录）、更新检查、状态判定（loaded/installed/official）、以及 `togglePlugin` 的启停实现与错误类型（HEAD 已 605，本轮之前就超预算但**未入表**，按「既有文件越线，处置同新增超预算」补登） | 拆 `src/host/plugin-inventory-read.ts`（解析 + 读取 + 状态判定）与 `src/host/plugin-inventory-toggle.ts`（启停），`plugin-inventory.ts` 退回 re-export 与编排 |
 | `kotlin-sdk/…/MobileGatewayClient.kt` | 779 | **`/ws/mobile` 的 Kotlin 客户端全在一个文件**：连接与重连、子协议清单拼装、hello/paired/pong/event/error 分派、`requestId` pending 表、以及 issue #26 阶段 6 新增的通用内核调用面（四帧 + `supportsKernelCall` + 目录/调用/取消 + `callId` 配对表）都在这里。Kotlin 侧预算按姊妹仓口径是 **800 行**，本文件 444 → 779（+343）已逼近上限；它不属 TS 的 600 预算，但同属「单文件心智负担」问题，按同样的纪律登记 | 拆 `MobileGatewayKernel.kt`（四帧类型 + 内核调用面 + `callId` 配对表，以 `internal` 扩展函数挂到客户端上），`MobileGatewayClient.kt` 退回连接与分发；纯搬移不改行为 |
 
 > 这几个是**已登记的债，不是许可**。新增超预算文件必须先入本表再写码。
 >
 > **2026-11-19 issue #26 阶段 0.4 台账补登**（`wc -l` 实测，`find src -name '*.ts' -o -name '*.tsx' | xargs wc -l`）：
 > 本轮把**漏登的 6 个超预算文件**补进上表 —— `server.ts` 1 040 / `cloudflared.ts` 707 /
-> `bff-schedule.ts` 684 / `i18n.tsx` 675 / `ws-protocol.ts` 636 / `plugin-inventory.ts` 605。
+> `bff-schedule.ts` 684 / `i18n.tsx` 675 / `ws-protocol.ts` 636。
 > 补登前，上表只覆盖 12 个文件里的 6 个，另 6 个一直**不在账上** ⇒
 > 按 `AGENTS.md` §3.2「新增超预算文件必须先入台账再写码」，纪律对它们是不生效的
 > （看不见的债等于没有债）。
 > 补登后 `src/` 下**全部 >600 行的文件都已入表**（当时 12 个）；
 > `chat-adapter.ts` 2 110 / `server.ts` 1 040 / `ws-handler.ts` 882 / `settings-adapter.ts` 731 /
 > `ws-file-transfer.ts` 719 / `cloudflared.ts` 707 / `bff-schedule.ts` 684 / `bridge/chat.ts` 677 /
-> `i18n.tsx` 675 / `ws-protocol.ts` 636 / `plugin-inventory.ts` 605 / ~~`dsh-0.2-bridge.ts` 629~~；
+> `i18n.tsx` 675 / `ws-protocol.ts` 636 / ~~`dsh-0.2-bridge.ts` 629~~；
 > **issue #26 阶段 4 清掉一个**：`dsh-0.2-bridge.ts` 775 → **304**（≤450 达标），按「债务消失即删条目」
 > 从上表移除。
 > **issue #26 阶段 9 清掉一个**：`chat-adapter.ts` 2 110 → **92**（装配根）+ `chat/` 五族
 > （`access.ts` 555 / `sessions.ts` 515 / `hitl.ts` 374 / `content.ts` 204 / `models-commands.ts` 163）
 > + `chat-contracts.ts` 570，**六个模块全部 ≤600**；纯搬移零行为变化（49 个方法 + 10 个模块级函数
 > 逐块归一化比对一致，987 个既有用例一行未改全绿），按「债务消失即删条目」从上表移除 ——
-> 上表现存 **10 个**文件。同批 `bridge/kernel-services.ts` 592 → 122（契约类型搬进
+> 上表现存 **9 个**文件。同批 `bridge/kernel-services.ts` 592 → 122（契约类型搬进
 > `bridge/kernel-contracts.ts` 474），两者都在预算内。
 > **清账阶段与 issue #26 的阶段一一对应**：`ws-protocol.ts` → 阶段 1，`server.ts` →
 > 阶段 0.2，~~`dsh-0.2-bridge.ts` → 阶段 4~~（**阶段 4 已清账**），~~`chat-adapter.ts` → 阶段 9~~（**阶段 9 已清账**，issue #9 / MOB-013）。
-> 另 4 个（`cloudflared.ts` / `bff-schedule.ts` / `i18n.tsx` / `plugin-inventory.ts`）与
+> 另 3 个（`cloudflared.ts` / `bff-schedule.ts` / `i18n.tsx`）与
 > issue #26 的阶段无直接耦合，清账阶段单列在本表各行。
 > 预算（600 行/文件）**未变** —— 本轮补的是**可见性**，不是放宽。>
 > **2026-10-17 按事实更新行数**（原来是 1 730 / 1 245 / 1 233）：C 批四项改动分别落在
@@ -82,8 +81,6 @@
 > `dsh-0.2-bridge.ts` 1 818 → **2 682**（模型容量补齐 `modelCapacityOf` / `enrichModelGroups`；
 > 同上，原记 1 818 亦为过期值），`router.ts` 1 931 → **1 934**（`reuseBlank` 透传）。
 > **新登记一条**：`src/client/workspace.tsx` 本轮越线，按纪律补登。
-> 新增的 `src/client/plugins.tsx`（201）**刻意独立成文件**就是为了不把 `workspace.tsx` 推得更高 ——
-> 与 `provider-url-policy.ts` / `device-identity.ts` 同一处置。
 > **预算（600 行/文件）未变，清账阶段未变** —— 变的只是「事实数字」。
 > 本文件第 41 行自己写着「旧值会骗人」，这次就是被它抓到：上一轮我引用台账时，
 > 记的还是几个月前的数字。

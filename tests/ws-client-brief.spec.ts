@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { parseClientBrief } from '../src/host/client-brief.ts'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { clientBriefTextForSession, parseClientBrief, resetClientBriefMemo } from '../src/host/client-brief.ts'
 import { localeOf } from '../src/host/i18n.ts'
 import { MobileBasicFrames } from '../src/host/ws-basic.ts'
 import type { DshChatAdapter } from '../src/host/chat-adapter.ts'
@@ -7,12 +7,11 @@ import type { ServerFrame } from '../src/host/ws-protocol.ts'
 import type { Principal } from '../src/shared/contracts.ts'
 
 /**
- * `message` 帧上的客户端环境简报（`X-DSH-Client` → `[client-brief]` 片段）。
+ * `message` 帧上的客户端环境登记（`X-DSH-Client` → `[client-brief]` 片段）。
  *
- * 为什么钉在帧这一层：简报是**桥侧纯变换**，不改任何 wire 字段；
- * 一旦有人把它挪进 chat 适配器或内核参数，这条用例会先红。
- *
- * 钉四件事：首次注入、同画像不重复、换画像重注、帧语言决定简报语言。
+ * 简报已迁到内核 `systemPrompt.context()`（runtime-context），不再拼进用户消息
+ * content。这里钉四件事：用户 content 原样透传、发送时按会话登记画像、
+ * 帧语言决定登记语言、未申报时不登记。
  */
 
 const principal = {
@@ -76,48 +75,58 @@ function textParts(parts: readonly unknown[]): string[] {
 }
 
 describe('message 帧 × 客户端环境简报', () => {
-  it('prepends the brief on the first message and replies sent', async () => {
+  beforeEach(() => {
+    resetClientBriefMemo()
+  })
+
+  it('keeps user content intact and registers the brief for the session', async () => {
     const { basic, sent, calls } = frames({ profile: PROFILE, locale: 'zh-CN' })
     await basic.message({ kind: 'message', sessionId: 's1', content: [{ type: 'text', text: '你好' }] } as never)
-    const texts = textParts(calls[0]?.parts ?? [])
-    expect(texts[0]).toContain('[client-brief]')
-    expect(texts[0]).toContain('dsh-chat 1.0.61')
-    expect(texts[0]).toContain('窄屏请用紧凑排版')
-    expect(texts[1]).toBe('你好')
+    expect(textParts(calls[0]?.parts ?? [])).toEqual(['你好'])
+    const brief = clientBriefTextForSession('s1')
+    expect(brief).toContain('[client-brief]')
+    expect(brief).toContain('dsh-chat 1.0.61')
+    expect(brief).toContain('窄屏请用紧凑排版')
     expect(sent.at(-1)?.kind).toBe('sent')
   })
 
-  it('injects once per unchanged profile', async () => {
+  it('re-registers the current profile per message without touching content', async () => {
     const { basic, calls } = frames({ profile: PROFILE, locale: 'zh-CN' })
     await basic.message({ kind: 'message', sessionId: 's2', content: [{ type: 'text', text: 'a' }] } as never)
     await basic.message({ kind: 'message', sessionId: 's2', content: [{ type: 'text', text: 'b' }] } as never)
-    expect(textParts(calls[0]?.parts ?? [])[0]).toContain('[client-brief]')
+    expect(textParts(calls[0]?.parts ?? [])).toEqual(['a'])
     expect(textParts(calls[1]?.parts ?? [])).toEqual(['b'])
+    expect(clientBriefTextForSession('s2')).toContain('[client-brief]')
   })
 
-  it('injects again after the profile changes', async () => {
-    const { basic, calls } = frames({ profile: PROFILE, locale: 'zh-CN' })
+  it('updates the registered brief after the profile changes', async () => {
+    const { basic } = frames({ profile: PROFILE, locale: 'zh-CN' })
     await basic.message({ kind: 'message', sessionId: 's3', content: [{ type: 'text', text: 'a' }] } as never)
+    const first = clientBriefTextForSession('s3')
     const changed = frames({
       profile: { ...PROFILE, theme: 'light', locale: 'en-US' },
       locale: 'zh-CN',
     })
-    await changed.basic.message({ kind: 'message', sessionId: 's4', content: [{ type: 'text', text: 'b' }] } as never)
-    expect(textParts(changed.calls[0]?.parts ?? [])[0]).toContain('[client-brief]')
-    expect(calls).toHaveLength(1)
+    await changed.basic.message({ kind: 'message', sessionId: 's3', content: [{ type: 'text', text: 'b' }] } as never)
+    const second = clientBriefTextForSession('s3')
+    expect(second).not.toBe(first)
+    expect(second).toContain('dsh-chat 1.0.61')
+    expect(second).toContain('浅色')
+    expect(second).toContain('英文')
   })
 
   it('uses the frame locale for the brief language (WS has no headers)', async () => {
     const { basic, calls } = frames({ profile: PROFILE, locale: 'zh-CN' })
     await basic.message({ kind: 'message', sessionId: 's5', content: [{ type: 'text', text: 'hi' }], locale: 'en' } as never)
-    expect(textParts(calls[0]?.parts ?? [])[0]).toContain('Client dsh-chat')
+    expect(clientBriefTextForSession('s5')).toContain('Client dsh-chat')
     expect(calls[0]?.locale).toBe('en')
   })
 
-  it('leaves sessions without a declared profile untouched', async () => {
+  it('leaves sessions without a declared profile untouched and unregistered', async () => {
     const { basic, calls } = frames({})
     await basic.message({ kind: 'message', sessionId: 's6', content: [{ type: 'text', text: 'x' }] } as never)
     expect(textParts(calls[0]?.parts ?? [])).toEqual(['x'])
+    expect(clientBriefTextForSession('s6')).toBe('')
     expect(calls[0]?.locale).toBe('zh')
   })
 })

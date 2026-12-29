@@ -4,6 +4,7 @@ import type { IncomingMessage } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { WebSocket } from 'ws'
 import { TestCleanup } from './test-cleanup.ts'
 import { AuthService } from '../src/host/auth.ts'
 import { DshChatAdapter } from '../src/host/chat-adapter.ts'
@@ -14,31 +15,27 @@ import { ApiRouter } from '../src/host/router.ts'
 import { RemoteApiServer } from '../src/host/server.ts'
 
 /**
- * 【真 bug｜高危｜信息泄露】`GET /api/v1/debug/host-services` 曾经完全无鉴权。
+ * 【真 bug｜高危｜信息泄露】宿主服务注入面诊断曾经完全无鉴权（SEC-H1）。
  *
  * ## 被锁死的性质
  *
- * 这个端点返回**宿主内部结构**：内核上插件 `inject` 声明的服务清单、哪些缺失、
+ * 这个接口返回**宿主内部结构**：内核上插件 `inject` 声明的服务清单、哪些缺失、
  * 以及每个服务的内核原始错误文本（`host-service-probe.ts` 的 `HostServiceReport`）。
  * 它是**收网前的指纹面** —— 能回答「这台机器跑的哪个内核、哪些能力可用」。
  *
- * ## 为什么它是「契约违约」而不只是注释笔误
+ * ## 契约违约（修复前）
  *
- * 六处文档/注释一致声称它需要 token，唯一相反的是实现本身：
- *   - `docs/api/openapi.yaml:9-10` 全局 `security: [bearerAuth]`，
- *     全文只有 `/healthz` 与 `/pairings/exchange` 显式 `security: []` —— 本端点**没有豁免**；
- *     其 description 还写着 "Requires a device token or loopback admin"；
- *   - `docs/project/API.md` / `INTERFACES.md`（scope 列写 `token`）/ `CHANGELOG-DEV.md`；
- *   - `host-service-probe.ts` 与 `router.ts` 的源码注释。
+ * `GET /api/v1/debug/host-services` 曾放在 `principal()` 之前（与免鉴权的
+ * `healthz`、`pairings/exchange` 同处一段），于是公网/局域网无需任何凭据即可读到
+ * 报告本体；而 openapi 全局 `security: [bearerAuth]` 从未给它豁免。
  *
- * 修复前 `router.ts` 把它的 `sendJson(200, report)` 放在 `principal()` **之前**
- * （与刻意免鉴权的 `healthz`、`pairings/exchange` 同处一段），于是公网/局域网
- * 无需任何凭据即可 200。
+ * ## 3.0.x REST 退役后的现状（本文件即回归断言）
  *
- * ## 本文件是回归断言
- *
- * 修复后它与其它 `/api/v1` 端点同级：先 `principal()`，再 `requireScope('settings.read')`。
- * 四条用例逐一钉住「无凭据 401 / 缺 scope 403 / 非本机 admin 403 / 本机 admin 200」。
+ * REST 端点已删除，替代帧是 `/ws/mobile` 的 `host-diagnostics`。鉴权性质不变：
+ * - **未带凭据**不仅拿不到帧，连 WebSocket 都建不起来（4001 `AUTH_REQUIRED`）；
+ * - 已配对设备（3.0 起 scope 不再分档）可以在已鉴权连接上拿到报告；
+ * - 回环管理员（admin 头）走同一套 `principal()` 判据；
+ * - 报告与错误文本都不含宿主绝对路径。
  */
 
 const cleanup = new TestCleanup()
@@ -50,7 +47,7 @@ afterEach(async () => {
 interface Harness {
   port: number
   database: WorkspaceDatabase
-  /** 只有 files.read 的设备令牌 —— 用来证明「有身份但缺 scope」。 */
+  /** 已配对设备令牌（3.0 起 scope 恒为全量）。 */
   filesReadToken: string
   close: () => Promise<void>
 }
@@ -82,25 +79,30 @@ async function startHarness(): Promise<Harness> {
   })
 
   let router!: ApiRouter
+  const files = new FileService(database, event => events.emit(event))
+  const chat = new DshChatAdapter(fakeApi() as never, database)
   const remote = new RemoteApiServer({
     port: 0,
     database,
     auth,
-    chat: new DshChatAdapter(fakeApi() as never, database),
+    chat,
     events,
     handle: (req, res) => router.handle(req, res),
   })
   router = new ApiRouter({
     database,
     auth,
-    files: new FileService(database, event => events.emit(event)),
-    chat: new DshChatAdapter(fakeApi() as never, database),
+    files,
+    chat,
     settings: { listProviders: async () => ({ items: [] }) } as never,
     remote,
     maxUploadBytes: 1024,
-    // 关键：注入一份报告，否则端点返回 404，四条用例都会因为「不可用」而不是
-    // 「鉴权」通过/失败 —— 那会让断言失去意义。
-    hostServiceReport: {
+  })
+  // 关键：注入一份报告，否则帧回 404，用例会因为「不可用」而不是「鉴权」通过/失败。
+  remote.attachMobileHostServices({
+    settings: { catalog: async () => ({ groups: [], failures: [] }), listProviders: async () => ({ items: [] }) },
+    files,
+    hostServiceReport: () => ({
       pluginVersion: 'test',
       injected: [{ name: 'sessionController', available: true, resolvable: true }],
       observed: [],
@@ -110,7 +112,7 @@ async function startHarness(): Promise<Harness> {
         injectedMissing: [],
         observedAvailable: [],
       },
-    } as never,
+    }),
   })
   await remote.start()
   return {
@@ -121,20 +123,51 @@ async function startHarness(): Promise<Harness> {
   }
 }
 
-function request(
-  harness: Harness,
-  options: { headers?: Record<string, string> } = {},
-): Promise<{ status: number; body: string }> {
+/** 连一条 /ws/mobile 连接；`headers` 为空即未带凭据。 */
+function connect(harness: Harness, headers: Record<string, string> = {}): WebSocket {
+  return new WebSocket(`ws://127.0.0.1:${harness.port}/ws/mobile`, 'dsh-mobile-v1', { headers })
+}
+
+type ReceivedFrame = { kind?: string; data?: Record<string, unknown> }
+
+/**
+ * 带令牌连上并发送 `host-diagnostics`，返回应答帧（或 error 帧的 data）。
+ * 只发帧、不关心是否被拒（被拒的连接由调用方各自断言）。
+ */
+async function diagnostics(harness: Harness, headers: Record<string, string>): Promise<ReceivedFrame | 'closed'> {
+  const socket = connect(harness, headers)
+  const frames: ReceivedFrame[] = []
+  socket.on('message', data => { frames.push(JSON.parse(data.toString()) as ReceivedFrame) })
+  const opened = await new Promise<boolean>(resolve => {
+    socket.once('open', () => resolve(true))
+    socket.once('error', () => resolve(false))
+    socket.once('close', () => resolve(false))
+  })
+  if (!opened) {
+    socket.terminate()
+    return 'closed'
+  }
+  socket.send(JSON.stringify({ type: 'host-diagnostics', requestId: 'diag-1' }))
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const hit = frames.find(frame => frame.kind === 'host-diagnostics' || frame.kind === 'error')
+    if (hit !== undefined) {
+      socket.close()
+      return hit
+    }
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  socket.close()
+  return 'closed'
+}
+
+function httpGet(harness: Harness, pathname: string, headers: Record<string, string> = {}): Promise<{ status: number; body: string }> {
   return new Promise(resolve => {
     const req = http.request({
       host: '127.0.0.1',
       port: harness.port,
       method: 'GET',
-      path: '/api/v1/debug/host-services',
-      headers: {
-        host: `127.0.0.1:${harness.port}`,
-        ...options.headers,
-      },
+      path: pathname,
+      headers: { host: `127.0.0.1:${harness.port}`, ...headers },
       timeout: 5000,
     }, (res: IncomingMessage) => {
       const chunks: Buffer[] = []
@@ -147,24 +180,22 @@ function request(
   })
 }
 
-function errorCode(body: string): string | undefined {
-  try {
-    return (JSON.parse(body) as { error?: { code?: string } }).error?.code
-  } catch {
-    return undefined
-  }
-}
-
-describe('【真 bug｜高危｜信息泄露】debug/host-services 的鉴权（SECURITY 契约）', () => {
-  it('refuses an unauthenticated caller with 401', async () => {
+describe('【真 bug｜高危｜信息泄露】host-diagnostics 帧的鉴权（SECURITY 契约）', () => {
+  it('refuses an unauthenticated caller: the socket is closed 4001 AUTH_REQUIRED, no report frame', async () => {
     const harness = await startHarness()
     try {
-      // 修复前：这一条会拿到 200 + 完整宿主注入面报告。
-      const response = await request(harness)
-      expect(response.status).toBe(401)
-      expect(errorCode(response.body)).toBe('AUTH_REQUIRED')
-      // 正文绝不能是报告本体：连 pluginVersion 都不该出现。
-      expect(response.body).not.toContain('sessionController')
+      const socket = connect(harness)
+      const frames: unknown[] = []
+      socket.on('message', data => { frames.push(JSON.parse(data.toString())) })
+      const close = await new Promise<{ code: number; reason: string }>((resolve, reject) => {
+        socket.once('close', (code, reason) => resolve({ code, reason: reason.toString() }))
+        socket.once('error', reject)
+        socket.once('open', () => { socket.send(JSON.stringify({ type: 'host-diagnostics' })) })
+      })
+      expect(close.code).toBe(4001)
+      expect(close.reason).toBe('AUTH_REQUIRED')
+      // 绝不能在关连接前把报告发出去（连 pluginVersion 都不该出现）。
+      expect(JSON.stringify(frames)).not.toContain('sessionController')
     } finally {
       await harness.close()
     }
@@ -175,44 +206,37 @@ describe('【真 bug｜高危｜信息泄露】debug/host-services 的鉴权（S
     try {
       // 3.0.0 起取消设备 scope 体系：所有已配对设备 scope 恒为全量，
       // 不再有「files.read 设备进不了宿主配置」的区别。
-      const response = await request(harness, {
-        headers: { authorization: `Bearer ${harness.filesReadToken}` },
-      })
-      expect(response.status).toBe(200)
-      expect(response.body).toContain('sessionController')
+      const reply = await diagnostics(harness, { authorization: `Bearer ${harness.filesReadToken}` })
+      expect(reply).not.toBe('closed')
+      if (reply === 'closed') return
+      expect(reply.kind).toBe('host-diagnostics')
+      expect(JSON.stringify(reply.data)).toContain('sessionController')
+      // 报告与鉴权错误都不得回显宿主绝对路径：报告只含服务名与错误文本。
+      expect(JSON.stringify(reply.data)).not.toContain(os.homedir())
     } finally {
       await harness.close()
     }
   })
 
-  it('refuses the admin header when the socket is not loopback', async () => {
+  it('keeps the REST endpoint removed (404 ROUTE_NOT_FOUND), so no unauthenticated way remains', async () => {
     const harness = await startHarness()
     try {
-      // 判据与 /manage 同源：admin 头 + 非回环来源必须 403，不能因为这是
-      // 「数据面端点」就放宽。这里用 Host 非回环来触发判据 2（判据按顺序短路）。
-      const response = await request(harness, {
-        headers: { 'x-dsh-remote-bridge-admin': '1', host: 'bridge.example.com' },
-      })
-      expect(response.status).toBe(403)
-      expect(errorCode(response.body)).toBe('ADMIN_HOST_NOT_LOOPBACK')
+      const response = await httpGet(harness, '/api/v1/debug/host-services')
+      // 不带令牌也拿不到 401 之外的任何东西；路由本身已删除，先鉴权再到 404。
+      expect([401, 404]).toContain(response.status)
       expect(response.body).not.toContain('sessionController')
     } finally {
       await harness.close()
     }
   })
 
-  it('answers a genuine loopback admin with the probe report', async () => {
+  it('does not treat the loopback admin header as a WS credential (frames need a device token)', async () => {
     const harness = await startHarness()
     try {
-      // 桌面端面板的活路：回环 Host + 回环 socket + admin 头 → 200。
-      // 这条是兼容性红线：修好鉴权不能把面板自己的诊断能力也堵死。
-      const response = await request(harness, {
-        headers: { 'x-dsh-remote-bridge-admin': '1', origin: `http://127.0.0.1:${harness.port}` },
-      })
-      expect(response.status).toBe(200)
-      const parsed = JSON.parse(response.body) as { pluginVersion?: string; injected?: unknown[] }
-      expect(parsed.pluginVersion).toBe('test')
-      expect(parsed.injected).toHaveLength(1)
+      // REST 时代 admin 头是免 token 凭据；帧通道建连只认配对/设备令牌，
+      // admin 头无法让未鉴权的连接拿到诊断报告（更窄，不是更宽）。
+      const outcome = await diagnostics(harness, { 'x-dsh-remote-bridge-admin': '1' })
+      expect(outcome).toBe('closed')
     } finally {
       await harness.close()
     }

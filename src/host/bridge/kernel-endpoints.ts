@@ -38,6 +38,9 @@ import { isKernelEndpointAllowed } from './kernel-allowlist.ts'
  */
 const TRANSLATION_ENDPOINTS: readonly string[] = ['cotTranslation/limits', 'cotTranslation/translate']
 
+/** 0.4.0 工作区多目录环境要的两个端点（workspace-environments-v1）。 */
+const ENVIRONMENT_ENDPOINTS: readonly string[] = ['workspace/updateEnvironment', 'workspace/checkResources']
+
 /** 登记表里单个参数的最小结构（内核 `InvocationParameterDescriptor` 的子集）。 */
 export interface KernelParameterDescriptorLike {
   readonly name: string
@@ -223,14 +226,15 @@ export function createKernelEndpointCatalog(registry: TypertRegistryLike | undef
  * 「能调」的位、却每次都被 `METHOD_NOT_ALLOWED` 拒 —— 声明与能力不符比不给位更糟。
  * 放在这个函数里而不是散在 `index.ts`，是为了让这条规则可被测试钉住。
  */
-export function kernelCapabilityFlags(catalog: KernelEndpointCatalog): { kernelCatalog: boolean; kernelCall: boolean; translation: boolean } {
+export function kernelCapabilityFlags(catalog: KernelEndpointCatalog): { kernelCatalog: boolean; kernelCall: boolean; translation: boolean; workspaceEnvironments: boolean } {
   const catalogReady = catalog.endpoints.length > 0
   const callable = catalog.endpoints.some(entry => isKernelEndpointAllowed(entry.endpoint))
   // 翻译要的是**两个**端点都在，而不只是「目录里有某个白名单端点」：
   // 翻译 bundle 是内核可选插件，没装它时 `kernelCall` 依然为真，客户端据此出入口
   // 就会必然撞上 `kernel-endpoint-unknown`。所以这里逐条判（issue #33）。
   const translation = TRANSLATION_ENDPOINTS.every(endpoint => catalog.byName.has(endpoint))
-  return { kernelCatalog: catalogReady, kernelCall: catalogReady && callable, translation: catalogReady && translation }
+  const workspaceEnvironments = catalogReady && ENVIRONMENT_ENDPOINTS.every(endpoint => catalog.byName.has(endpoint))
+  return { kernelCatalog: catalogReady, kernelCall: catalogReady && callable, translation: catalogReady && translation, workspaceEnvironments }
 }
 
 /** 从 reflect 上取 `typert` 服务（可选，不进 inject）。 */

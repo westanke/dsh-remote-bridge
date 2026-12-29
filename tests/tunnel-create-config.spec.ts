@@ -143,7 +143,6 @@ async function startHarness(
       : { tunnels: tunnels as unknown as NonNullable<ConstructorParameters<typeof ApiRouter>[0]['tunnels']> }),
     cloudflaredBinDir: binDir,
     maxUploadBytes: 1024 * 1024,
-    hostServiceReport: { pluginVersion: 'test', summary: {}, services: [] } as never,
   })
   await remote.start()
   const port = remote.status().port as number

@@ -67,6 +67,8 @@ import { FileTransferHandler } from './ws-file-transfer.ts'
 import { ImageTransferHandler } from './ws-image-transfer.ts'
 import { SettingsHandler } from './ws-settings.ts'
 import { HostHandler } from './ws-host.ts'
+import { RootsHandler } from './ws-roots.ts'
+import type { HostServiceReport } from './host-service-probe.ts'
 import { PluginSettingsHandler } from './ws-plugin-settings.ts'
 import { MessageChunkHandler } from './ws-message-chunks.ts'
 import { TeamHandler } from './ws-team.ts'
@@ -188,6 +190,8 @@ interface MobileSocketState {
     files?: FilesHandler
     settings?: SettingsHandler
     host: HostHandler
+    /** 授权根清单与绝对路径解析帧（roots-list / root-resolve）。 */
+    roots: RootsHandler
     schedule: ScheduleHandler
     /** 工作区变更拉取帧（issue IKZX7G）；始终存在，缺内核服务时回 workspace-changes-unavailable。 */
     workspaceChanges: WorkspaceChangesHandler
@@ -283,6 +287,11 @@ export class MobileGatewayWsHandler {
    */
   private fileWriteMaxBytes: number | undefined
   /**
+   * 宿主服务注入面报告快照（apply 期采集，见 `host-service-probe.ts`）。
+   * 由 `attachHostServices({hostServiceReport})` 注入；缺席时 `host-diagnostics` 帧回 404。
+   */
+  private hostServiceReport: (() => HostServiceReport | undefined) | undefined
+  /**
    * 可选内核远程服务（typertGateway + owner peer）。存在时才启用定时任务与官方语音代理；
    * 缺失（老内核）时对应帧回结构化 unavailable，引导 REST 兜底。
    */
@@ -363,6 +372,11 @@ export class MobileGatewayWsHandler {
   attachHostServices(services: {
     settings: MobileGatewayWsHandler['settingsService']
     files: FilesDomainService
+    /**
+     * 宿主服务注入面报告快照（apply 期采集）。生产路径由 index.ts 传入；
+     * 缺席时 `host-diagnostics` 帧回结构化 404 `NOT_FOUND`（与旧 REST 同语义）。
+     */
+    hostServiceReport?: () => HostServiceReport | undefined
     /** 文件内容写上限（字节）；缺省沿用 `DEFAULT_FILE_WRITE_MAX_BYTES`。 */
     maxUploadBytes?: number
     /** 后台任务 adapter；缺席时 job-* 帧回结构化 404（与 REST 未挂载一致）。 */
@@ -397,6 +411,7 @@ export class MobileGatewayWsHandler {
     this.settingsService = services.settings
     this.filesService = services.files
     this.fileWriteMaxBytes = services.maxUploadBytes
+    this.hostServiceReport = services.hostServiceReport
     this.workspaceChanges = services.workspaceChanges
     this.deviceTools = services.deviceTools
     this.pluginSettings = services.pluginSettings
@@ -818,7 +833,11 @@ export class MobileGatewayWsHandler {
     const kernelFrames = new KernelFrameHandler(
       kernelService,
       frame => this.sendFrame(webSocket, frame),
-      { enabled: kernelCallEnabled },
+      {
+        enabled: kernelCallEnabled,
+        database: this.database,
+        catalog: this.kernelCatalogProvider,
+      },
     )
     // 推送句柄在 state 之前建：`subscribed()` 现查 sockets 表（state 一登记就能读到）。
     const pushTarget: PushTarget = {
@@ -967,7 +986,10 @@ export class MobileGatewayWsHandler {
           this.chat,
           (frame) => this.sendFrame(webSocket, frame),
           this.settingsService === undefined ? undefined : () => this.settingsService!.catalog(),
+          this.hostServiceReport,
         ),
+        // 授权根清单与绝对路径解析帧（3.0.x REST GET /roots、GET /roots/resolve 退役后的唯一通道）。
+        roots: new RootsHandler(this.database, (frame) => this.sendFrame(webSocket, frame)),
         kernelCall,
         kernelFrames,
       },
@@ -1272,6 +1294,7 @@ export class MobileGatewayWsHandler {
     if (await handlers.queues.handle(state.principal, clientFrame)) return
     if (await handlers.team.handle(state.principal, clientFrame)) return
     if (await handlers.host.handle(state.principal, clientFrame)) return
+    if (await handlers.roots.handle(state.principal, clientFrame)) return
     if (await handlers.schedule.handle(state.principal, clientFrame)) return
     if (await handlers.workspaceChanges.handle(state.principal, clientFrame)) return
     if (await handlers.git.handle(state.principal, clientFrame)) return

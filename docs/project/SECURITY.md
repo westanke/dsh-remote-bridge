@@ -99,7 +99,8 @@
   认下来的代价：两端各一张卡，手机端先赢时电脑端那张卡没有外部撤销通道，要用户点一下才消失。
   回归钉子：`tests/approval-timeout.spec.ts`（超时回落 `'unavailable'` / 下游兜底值不算答复 /
   电脑端先赢后迟到响应 `not-pending`）。
-- 诊断端点 `GET /api/v1/debug/host-services` 与其它 `/api/v1` 路由同级鉴权：先过 `principal()`（3.0 起无 `settings.read` scope 分档，配对设备/管理员均可读）；本构建未注入报告时回 404。2.5.2 修复（SEC-H1）：它此前位于 `principal()` 之前、无需任何凭据即可读到宿主注入面与内核原始错误文本，而 openapi 全局 `bearerAuth` 从未给它豁免——属于契约违约。新增的运行期 metrics 字段挂在这份报告上而**不另开路由**（另开一条就再造一个要单独守的鉴权面）。回归断言见 `tests/security-h1.spec.ts`；免设备令牌的端点集合由 `scripts/docs-contract.ts` 在 `docs:check` 中与 openapi 的 `security: []` 集合双向核对，目前恰好只有 `GET /healthz` 与 `POST /pairings/exchange`。
+- 诊断面 `host-diagnostics` 帧（3.0.x 起替代已删除的 `GET /api/v1/debug/host-services`）只在已鉴权的 `/ws/mobile` 连接上可达：建连前先过 `principal()`，未带凭据的连接被 `4001 AUTH_REQUIRED` 关闭、一帧报告都发不出（3.0 起无 `settings.read` scope 分档，配对设备即可读；本构建未注入报告时回 `NOT_FOUND` 404）。2.5.2 修复（SEC-H1）：原 REST 端点此前位于 `principal()` 之前、无需任何凭据即可读到宿主注入面与内核原始错误文本，而 openapi 全局 `bearerAuth` 从未给它豁免——属于契约违约。新增的运行期 metrics 字段挂在这份报告上而**不另开路由**（另开一条就再造一个要单独守的鉴权面）。**可证伪断言**：未带凭据的 WS 连接发 `host-diagnostics` 收不到任何报告帧、连接以 4001 `AUTH_REQUIRED` 关闭；鉴权后的配对设备能拿到报告且报告不含宿主绝对路径。回归断言见 `tests/security-h1.spec.ts` 与 `tests/ws-roots-frames.spec.ts`；免设备令牌的端点集合由 `scripts/docs-contract.ts` 在 `docs:check` 中与 openapi 的 `security: []` 集合双向核对，目前恰好只有 `GET /healthz`、`POST /pairings/exchange` 与 `POST /devices/auto-pair`。
+- `roots-list` / `root-resolve` → `root-resolved` 帧（3.0.x 起替代已删除的 `GET /api/v1/roots`、`GET /api/v1/roots/resolve`）**绝不回显宿主绝对路径**：`roots-list` 只回 `{id,label,createdAt}`；`root-resolve` 只接受宿主绝对路径（相对路径 `PATH_NOT_ABSOLUTE` 400、越界 `PATH_OUTSIDE_ROOTS` 404），返回只有 `rootId` 与根内相对路径 + 元数据，且复用 `inspectResolvedPath` 的逐段符号链接校验。**可证伪断言**：三帧的应答与错误文本里都不含授权根的绝对路径。回归断言见 `tests/ws-roots-frames.spec.ts`。
 - 图片交接的**只读**路由（`GET /plugin/dsh-remote-bridge/raw`）不要求设备令牌 —— 浏览器不会给 `<img>` 加 `Authorization`，这条口子也无法进 REST 前缀（那条前缀上的每个请求都需要令牌或回环管理身份）。它的守门条件是：`Host` 必须回环（DNS 重绑定防护）、**浏览器带 `Sec-Fetch-Site` 时跨站一律 403**（仅 `same-origin` 与 `none` 放行）、同源 `/plugin/` 前缀页面的 `Referer` 放行、文件名必须匹配 `^[0-9a-f]{64}\.(png|jpe?g|webp|gif|heic|heif|bmp|avif)$`、**目录永远由宿主按会话推出**（客户端只递会话与裸文件名，递不进目录或绝对路径）、扩展名声明必须与魔术字节一致、体积上限 32 MiB。取不到一律 404 且不区分「会话不存在」与「文件不存在」。**刻意的口子（SEC-H8，与代码对齐）**：无 `Sec-Fetch-Site` 且无 `Origin` 的调用方不是浏览器页面（`curl`、脚本、测试），此时回环可达性本身就是访问模型（与本地 GUI 其余部分一致），直接放行——浏览器一定发这两个头之一，所以这条口子对网页攻击不成立。判定真值在 `image-handoff.ts` 的 `sameOrigin()`。把 GUI 绑到非回环网卡时必须同步放宽 `image-handoff.ts` 的 `loopbackHost`。
 - 识图路径（交接目录名）只接受**单段**目录名：空值、超长、`/`、`\`、NUL、`.`、`..` 一律拒绝（`400 IMAGE_SUBDIR_INVALID`）。因此它无法把图片落点带出会话工作目录。
 
@@ -463,10 +464,10 @@ cloudflared 只转到它，主监听端口（默认 `3090`）不再被隧道触�
    → `tests/admin-loopback-escalation.spec.ts`
    "has no management route at all on the tunnel port (端口分离，issue #26 阶段 0.2)"
 2. **隧道端口不产生回环管理员身份**：经隧道端口带 `X-Dsh-Workspace-Admin: 1` 访问
-   `/api/v1/roots` ⇒ `401 AUTH_REQUIRED`（头在进入路由分派前就被剥掉）。
+   `/api/v1/image-handoff` ⇒ `401 AUTH_REQUIRED`（头在进入路由分派前就被剥掉）。
    → 同文件同用例的后半段。
-3. **数据面照旧可用**：隧道端口上 `/api/v1/healthz` ⇒ `200`；`/api/v1/roots` 无令牌 ⇒ `401`；
-   带有效设备令牌 ⇒ `200`；`/ws/mobile` 能用设备令牌完成握手并收到 `hello`
+3. **数据面照旧可用**：隧道端口上 `/api/v1/healthz` ⇒ `200`；`/api/v1/image-handoff` 无令牌 ⇒ `401`；
+   带有效设备令牌访问 `roots/{rootId}/entries` ⇒ `200`；`/ws/mobile` 能用设备令牌完成握手并收到 `hello`
    （复用主端口同一个 handler 实例，鉴权口径完全一致）。
    → 同文件 "keeps the data plane working on the tunnel port (issue #26 阶段 0.2)"
 4. **隧道端口不放行别的 upgrade**：除 `/ws/mobile` 以外的 upgrade 直接销毁连接

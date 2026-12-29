@@ -1,11 +1,17 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  CLIENT_BRIEF_CONTEXT_NAME,
   CLIENT_BRIEF_HEADER,
+  attachClientBriefContext,
   clientBriefFingerprint,
   clientBriefLine,
+  clientBriefTextForSession,
   parseClientBrief,
   resetClientBriefMemo,
+  setSessionClientBrief,
   withClientBrief,
+  type ClientBriefContextDefinition,
+  type ClientBriefHost,
 } from '../src/host/client-brief.ts'
 import type { PromptContentPart } from '../src/host/chat-contracts.ts'
 
@@ -117,39 +123,158 @@ describe('clientBriefLine', () => {
   })
 })
 
-describe('withClientBrief', () => {
+describe('setSessionClientBrief / clientBriefTextForSession', () => {
+  const profile = parseClientBrief(JSON.stringify(IPHONE))
+
+  beforeEach(() => {
+    resetClientBriefMemo()
+  })
+
+  it('returns the brief text for a session that declared a profile', () => {
+    setSessionClientBrief('s1', profile, 'zh')
+    expect(clientBriefTextForSession('s1')).toContain('[client-brief]')
+    expect(clientBriefTextForSession('s1')).toContain('dsh-chat 1.0.61')
+  })
+
+  it('returns an empty string for a session with no declared profile', () => {
+    expect(clientBriefTextForSession('unknown')).toBe('')
+    expect(clientBriefTextForSession('')).toBe('')
+    expect(clientBriefTextForSession(undefined)).toBe('')
+  })
+
+  it('is per session, not global', () => {
+    setSessionClientBrief('a', profile, 'zh')
+    expect(clientBriefTextForSession('b')).toBe('')
+  })
+
+  it('follows profile and locale changes on the same session', () => {
+    setSessionClientBrief('s2', profile, 'zh')
+    const zh = clientBriefTextForSession('s2')
+    const enProfile = parseClientBrief(JSON.stringify({ ...IPHONE, theme: 'light', locale: 'en-US' }))
+    setSessionClientBrief('s2', enProfile, 'en')
+    const en = clientBriefTextForSession('s2')
+    expect(en).not.toBe(zh)
+    expect(en).toContain('light theme')
+    expect(en).toContain('Client dsh-chat')
+  })
+
+  it('ignores an undefined profile without clearing an existing entry', () => {
+    setSessionClientBrief('s3', profile, 'zh')
+    setSessionClientBrief('s3', undefined, 'zh')
+    expect(clientBriefTextForSession('s3')).toContain('[client-brief]')
+  })
+})
+
+describe('attachClientBriefContext', () => {
+  interface FakeScope {
+    systemPrompt: {
+      context(definition: ClientBriefContextDefinition): () => void
+      getContextOrder(name: string): number | undefined
+    }
+  }
+
+  function attach(options: { order?: number | undefined; withInject?: boolean } = {}): {
+    definitions: ClientBriefContextDefinition[]
+    scope: FakeScope
+    disposed: () => boolean
+  } {
+    let disposed = false
+    const definitions: ClientBriefContextDefinition[] = []
+    const scope: FakeScope = {
+      systemPrompt: {
+        context(definition) {
+          definitions.push(definition)
+          return () => { disposed = true }
+        },
+        getContextOrder(name) {
+          if (options.order === undefined) return undefined
+          expect(name).toBe('PLUGIN_CLIS')
+          return options.order
+        },
+      },
+    }
+    const host: ClientBriefHost = options.withInject === false
+      ? {}
+      : {
+          inject(dependencies, register) {
+            expect(dependencies).toEqual(['systemPrompt'])
+            return register(scope as never)
+          },
+        }
+    attachClientBriefContext(host)
+    return { definitions, scope, disposed: () => disposed }
+  }
+
+  beforeEach(() => {
+    resetClientBriefMemo()
+  })
+
+  it('registers one runtime context with fixed name / order / interpolate:false', () => {
+    const { definitions } = attach({ order: 220 })
+    expect(definitions).toHaveLength(1)
+    expect(definitions[0]?.name).toBe(CLIENT_BRIEF_CONTEXT_NAME)
+    expect(definitions[0]?.order).toBe(220)
+    expect(definitions[0]?.interpolate).toBe(false)
+  })
+
+  it('falls back to 230 when getContextOrder is missing or returns undefined', () => {
+    expect(attach().definitions[0]?.order).toBe(230)
+    expect(attach({ order: 220 }).definitions[0]?.order).toBe(220)
+  })
+
+  it('returns empty text for a session without a declared profile', () => {
+    const { definitions } = attach({ order: 220 })
+    expect(definitions[0]?.text({ session: { id: 's-none' } } as never)).toBe('')
+    expect(definitions[0]?.text({} as never)).toBe('')
+  })
+
+  it('resolves the profile by agent id or session id and follows profile changes', () => {
+    const { definitions } = attach({ order: 220 })
+    const definition = definitions[0] as ClientBriefContextDefinition
+    const profile = parseClientBrief(JSON.stringify(IPHONE))
+    setSessionClientBrief('s1', profile, 'zh')
+    expect(definition.text({ agent: { id: 's1' } } as never)).toContain('dsh-chat 1.0.61')
+    expect(definition.text({ session: { id: 's1' } } as never)).toContain('dsh-chat 1.0.61')
+    setSessionClientBrief('s1', parseClientBrief(JSON.stringify({ ...IPHONE, theme: 'light' })), 'en')
+    const changed = definition.text({ agent: { id: 's1' } } as never)
+    expect(changed).toContain('light theme')
+    expect(changed).toContain('Client dsh-chat')
+  })
+
+  it('silently skips when the host has no cordis inject', () => {
+    expect(() => attach({ withInject: false })).not.toThrow()
+  })
+
+  it('returns the disposer from the inject callback', () => {
+    let accepted: unknown
+    const host: ClientBriefHost = {
+      inject(_deps, register) {
+        accepted = register({
+          systemPrompt: {
+            context: () => () => {},
+            getContextOrder: () => 220,
+          },
+        })
+        return accepted
+      },
+    }
+    attachClientBriefContext(host)
+    expect(typeof accepted).toBe('function')
+  })
+})
+
+describe('withClientBrief (legacy no-op)', () => {
   const parts: PromptContentPart[] = [{ type: 'text', text: '你好' }]
 
   beforeEach(() => {
     resetClientBriefMemo()
   })
 
-  it('prepends the brief once per session and keeps the original text intact', () => {
+  it('no longer prepends the brief to user content (migrated to systemPrompt.context)', () => {
     const profile = parseClientBrief(JSON.stringify(IPHONE))
-    const first = withClientBrief('s1', parts, profile, 'zh')
-    expect(first).toHaveLength(2)
-    expect(textOf(first)).toContain('[client-brief]')
-    expect(textOf([first[1] as PromptContentPart])).toBe('你好')
-    // 同一画像、同一会话：不再注。
-    const second = withClientBrief('s1', parts, profile, 'zh')
-    expect(second).toHaveLength(1)
-  })
-
-  it('injects again when the profile changes (theme / language / screen)', () => {
-    const zh = parseClientBrief(JSON.stringify(IPHONE))
-    const en = parseClientBrief(JSON.stringify({ ...IPHONE, theme: 'light', locale: 'en-US' }))
-    withClientBrief('s2', parts, zh, 'zh')
-    expect(withClientBrief('s2', parts, en, 'en')).toHaveLength(2)
-  })
-
-  it('does not touch sessions with no declared profile', () => {
-    expect(withClientBrief('s3', parts, undefined, 'zh')).toEqual(parts)
-  })
-
-  it('is per session, not global', () => {
-    const profile = parseClientBrief(JSON.stringify(IPHONE))
-    withClientBrief('a', parts, profile, 'zh')
-    expect(withClientBrief('b', parts, profile, 'zh')).toHaveLength(2)
+    const out = withClientBrief('s1', parts, profile, 'zh')
+    expect(out).toEqual(parts)
+    expect(textOf(out)).toBe('你好')
   })
 
   it('returns a copy so callers can still use the original array', () => {

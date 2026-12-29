@@ -8,6 +8,7 @@ import { CloudflaredTunnelManager, ensureCloudflared } from './host/cloudflared.
 import { DEFAULT_CONFIG_SCOPES } from './host/routes/shared.ts'
 import { DshChatAdapter } from './host/chat-adapter.ts'
 import { attachDshGoPanel, type DshGoHost } from './host/dsh-go-panel.ts'
+import { attachClientBriefContext, type ClientBriefHost } from './host/client-brief.ts'
 import { WorkspaceDatabase } from './host/database.ts'
 import { createDsh02ApiProxy, readHandoffImageFile, resolveHandoffImageFile, type Dsh02HostServices } from './host/dsh-0.2-bridge.ts'
 import { WorkspaceEventBus } from './host/event-bus.ts'
@@ -55,6 +56,7 @@ import { DsBotProbe } from './host/ws-ds-bot.ts'
 import { AgentTeamsProbe, agentTeamsRemoteAvailable } from './host/ws-team.ts'
 import { DsBotSessionIndex } from './host/ds-bot-sessions.ts'
 import { PLUGIN_VERSION } from './shared/version.ts'
+import { workspaceMainDirectory } from './host/bridge/kernel-views.ts'
 
 /**
  * 插件身份。
@@ -173,7 +175,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   const maxPayloadBytes = config.maxPayloadBytes ?? 1024 * 1024
   if (!Number.isSafeInteger(maxPayloadBytes) || maxPayloadBytes < 1) throw new Error('dsh-remote-bridge: maxPayloadBytes must be positive')
 
-  // 内核版本引导（issue #36）：本版本起 `engines.dsh` 是 `>=0.3.0-rc.1 <0.4.0`，
+  // 内核版本引导（issue #36 / LOCAL-08）：`engines.dsh` 是 `>=0.3.0-rc.1`，
   // 低于下界的内核会被内核自己 disabled —— 用户只看到「插件没生效」，看不到原因。
   // 这里只在**日志**里说清「为什么」与「该退到哪个版本」，不改变任何功能判定：
   // 功能能不能用由能力位与可选服务决定，版本不是第二套开关。
@@ -497,6 +499,7 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
   remote.attachMobileHostServices({
     settings,
     files,
+    ...(hostServiceReport === undefined ? {} : { hostServiceReport: () => hostServiceReport }),
     maxUploadBytes,
     ...(jobs === undefined ? {} : { jobs }),
     ...(workspaceChanges === undefined ? {} : { workspaceChanges }),
@@ -687,7 +690,6 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
     maxUploadBytes,
     imageFallbackDir: imageHandoffDir,
     ...(hostRemote.services === undefined ? {} : { hostRemote: hostRemote.services }),
-    ...(hostServiceReport === undefined ? {} : { hostServiceReport }),
     ...(jobs === undefined ? {} : { jobs }),
   })
 
@@ -785,6 +787,10 @@ export async function apply(ctx: HostContext, config: Config = {}): Promise<void
       ctx.logger.warn(new Error(`dsh-remote-bridge: ${REMOTE_TOOL_NAME} registration failed (ignored): ${String(error)}`))
     }
   }
+  // 客户端环境简报（`X-DSH-Client`）：注册为内核 runtime-context，由 systemPrompt.context 注入。
+  // 动态 inject（不进静态 inject，理由见 client-brief.ts 的 attachClientBriefContext 注释）。
+  // 注册失败只 warn，不影响主功能；没有 cordis 注入器时静默跳过。
+  attachClientBriefContext(ctx as unknown as ClientBriefHost, ctx.logger)
   // dsh-Go 的原生界面（只读「接入」面板 + 状态条）。三层静默失败：宿主没有注入器、
   // 没装 dsh-go 桥接、桥接拒绝注册 —— 都不该影响本插件的主功能，细节见 dsh-go-panel.ts。
   // 面板读的是已有实例（server.status / tunnels.publicState / database），不新增任何状态。
@@ -838,7 +844,7 @@ function workspaceRootCandidates(ctx: HostContext): WorkspaceRootCandidate[] {
     const seen = new Set<string>()
     const candidates: WorkspaceRootCandidate[] = []
     for (const workspace of ctx.workspaceRegistry.list()) {
-      const path = workspace.path?.trim()
+      const path = workspaceMainDirectory(ctx.workspaceRegistry, workspace)?.trim()
       if (path === undefined || path === '' || seen.has(path)) continue
       seen.add(path)
       candidates.push({ path, title: workspace.title?.trim() || 'DSH 工作区' })
@@ -877,7 +883,7 @@ async function registerBuiltinWorkspaceRoot(
     if (candidates === undefined) {
       const workspace = ctx.workspaceRegistry.list()[0]
       if (workspace === undefined) return
-      const target = workspace.path?.trim()
+      const target = workspaceMainDirectory(ctx.workspaceRegistry, workspace)?.trim()
       if (target === undefined || target === '') return
       targets = [{ path: target, title: workspace.title?.trim() || 'DSH 工作区' }]
     } else {

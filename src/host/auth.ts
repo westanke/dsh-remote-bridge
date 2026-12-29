@@ -243,20 +243,16 @@ export function classifyPeer(req: IncomingMessage): PeerClass {
 /**
  * 字节流只读路由的**穷举**白名单（走 `readsByPeer`，600/60s）。
  *
- * 判据不是「只读」（只读的还有 roots 列表、messages、entries…，那些一条都不放），
- * 而是「**渲染一屏图片必然发出的那条请求链**」。客户端一张图发两次请求，两次都在这里：
- * `roots/resolve`（拿 rootId + size + etag）与 `roots/{id}/content`（取字节）；
- * 用户发图与手机照片则走 `attachments/{id}`、`image-handoff`。四条之外一律主桶。
- *
- * 只放 `resolve` 不放 `content` 是不够的 —— 一屏 40 张图仍有 40 次 `resolve`
- * 落在 120/60s 里（33%），滚三屏照样 429。
+ * 判据不是「只读」（只读的还有 entries、messages…，那些一条都不放），
+ * 而是「**渲染一屏图片必然发出的那条请求链**」：`roots/{id}/content`（取字节）、
+ * `attachments/{id}`、`image-handoff` 三条。3.0.x 起 `roots/resolve` REST 已退役
+ * （改走 WS 帧 root-resolve，不消耗 REST 配额），所以它不在白名单里。三条之外一律主桶。
  *
  * 方向性（这是选白名单而不是黑名单的原因）：**没命中就走主桶**。所以写错一个
  * 名字的后果是「这条路由用回 120/60s」（更严），绝不会是「某条写操作被放宽成
  * 600/60s」。同理 `method` 不是 `GET` 时一律不认。
  */
 const BYTE_STREAM_GET_PATTERNS: readonly RegExp[] = [
-  /^\/api\/v1\/roots\/resolve$/,
   /^\/api\/v1\/roots\/[^/]+\/content$/,
   /^\/api\/v1\/attachments\/[^/]+$/,
 ]

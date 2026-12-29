@@ -1,8 +1,7 @@
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { WorkspaceApi } from './api.ts'
 import { HandoffTurnTail, handoffDefinition } from './handoff.tsx'
 import { getWorkspaceLocale, translate, useWorkspaceI18n } from './i18n.tsx'
-import { PLUGINS_TAB_ID, PluginsTabTitle, makePluginsTabBody, pluginsTabDefinition } from './plugins.tsx'
 import { installWorkspaceStyles } from './styles.ts'
 import { DEFAULT_PANEL_SECTION, PhoneSettingsBody, type PanelSection } from './workspace.tsx'
 
@@ -17,31 +16,6 @@ interface ClientContext {
     events: {
       register(definition: unknown): void
     }
-  }
-  /**
-   * 非严格读一个客户端服务（cordis `Context.get(name, false)`）。
-   *
-   * 插件导航只在 rc.3 才有 `openList`，而且 `pluginNavigation` 本身是别的插件提供的 ——
-   * 把它写进 `inject` 会变成硬依赖，宿主没装插件管理器时整个桥起不来。用非严格读，
-   * 拿不到就当没有这个能力。
-   */
-  get?(name: string, strict?: boolean): unknown
-  /**
-   * 动态（可选）依赖：只有列出的服务都就绪时才跑回调，回调拿到的是「已经带上这些服务」的子上下文。
-   *
-   * 这是右侧栏 tab 类型正确的接入方式。`sidebarRightTabs` / `sidebarRight` 都由
-   * `@deepseek-ai/dsh-client-ui-sidebar-right` 提供，而桥支持的内核版本范围里它不一定被装
-   * （组合式安装，用户可以只要会话不要右侧栏）。写进静态 `inject` 的话，那种宿主上整个桥
-   * 都不会启动 —— 为了一个可选面板赔上配对与交接，不值。
-   */
-  inject?(inject: string[], callback: (scope: ClientScope) => void): unknown
-}
-
-/** `ctx.inject` 回调里拿到的子上下文：比外层多了就绪的服务，其余能力原样可用。 */
-interface ClientScope extends ClientContext {
-  /** 右侧栏 tab 类型注册表；`register(definition)` 返回注销函数。 */
-  sidebarRightTabs: {
-    register(definition: Record<string, unknown>): () => void
   }
 }
 
@@ -65,73 +39,23 @@ export function apply(ctx: ClientContext): void {
     }, HandoffTurnTail))
   }, 'dsh remote bridge handoff gallery')
 
-  // The panel's ONLY entry, and it lives inside DSH's own settings page.
+  // 入口位置（2026-12-29 按用户指定调整到插件页「发现」位置）。
   //
-  // It used to be a `sidebar.footer.action` gear button. Two entries had accumulated over time — that
-  // button plus this one — and the user's call was to keep the settings-page one: it sits next to
-  // 「📱 手机访问」 (pocket-relay, `settings.section` order 1), so remote access, pairing and the app
-  // download all live in the same place instead of being split between a sidebar icon and a page.
+  // `plugins.tab` 的排序按 `priority` 再按 `order`；官方「发现」(id=discover) 不设 order (=0)。
+  // 本桥设 `order: -1`，使「手机设置」排在「发现」之前、与「我的 / 插件市场 / 发现 / 联邦网络」
+  // 同处插件页 tab 栏（用户截图红圈指向「发现」这一行）。
   //
-  // `order: 2` places it immediately below 手机访问. `conversation.view` (the in-chat file tab)
-  // stays unregistered; this bundle has no standalone page — the whole panel renders inline here
-  // (PhoneSettingsBody), and its language toggle lives in the panel's own top bar.
-  //
-  // **只注册一次，不随语言重注册。** 旧实现（v2.1.0 起）为了「让宿主重读 label」，
-  // 在语言切换时先注销再注册一遍。真机 2026-12-04 的症状是**整节出现两次**（设备卡
-  // 与根目录卡各出现两套）：宿主那边的旧条目没有跟着 dispose 一起消失，新条目又登记
-  // 了一次，于是槽位里躺着两条 id 相同、内容相同的记录。注销成不成功由宿主管，我们
-  // 没法验证也没法补偿 —— 那就别走这条路。
-  //
-  // 现在 `label` 直接交一个函数：宿主渲染时现取当前语言（这也是 label 允许是函数的原因），
-  // 语言切换只需要组件重渲染，不需要重新注册。代价：宿主若把 label 缓存成字符串，切换
-  // 语言后这一节的**标题**要等下次重渲染才更新 —— 面板内部文字仍即时切换。标题滞后
-  // 远好过整节重复。
-  ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section',
+  // 与旧 `settings.section` 一样只注册一次、label 用 thunk 现取语言，避免重注册造成重复。
+  ctx.effect(() => ctx.slots.inject('plugins.tab', () => ctx.slots.register({
+    name: 'plugins.tab',
     id: 'dsh-remote-bridge',
-    order: 2,
+    order: -1,
     label: () => translate(getWorkspaceLocale(), 'phoneSettings'),
-  }, makeSettingsSection(ctx))), 'dsh remote bridge settings section')
-
-  registerPluginsTab(ctx)
+  }, makePluginsSettingsTab(ctx))), 'dsh remote bridge plugins tab')
 }
 
 /**
- * 把插件清单注册成右侧栏的一个 tab 类型，并在 guide 页列出可 pin 的卡片。
- *
- * 三件事必须同时成立，少一件这张卡就「有入口、点开空白」或「根本不出现在 guide 页」：
- *
- * 1. `sidebarRightTabs.register(definition)` —— 声明类型身份与 guide 条目；
- * 2. `sidebar.right.pane.tab` 按 `key = definition.id` 挂 body；
- * 3. `sidebar.right.pane.tab.title` 同样按 `key` 挂标题。
- *
- * 两个 keyed seat 用的是 `definition?.id ?? tab.kind` 做 dispatch key，所以 `key` 必须等于
- * definition 的 `id`（不是 `kind`）—— 写错的表现是点开 tab 显示「不可用」占位。
- *
- * 依赖走 `ctx.inject` 而不是静态 `inject`：`sidebarRightTabs` 来自可选安装的
- * `@deepseek-ai/dsh-client-ui-sidebar-right`，宿主没装时这里整段静默不执行，
- * 设置页那张卡与交接图集照常工作。
- */
-function registerPluginsTab(ctx: ClientContext): void {
-  ctx.inject?.(['sidebarRightTabs'], (scope) => {
-    // 1) 类型身份 + guide 卡片。
-    scope.effect(() => scope.sidebarRightTabs.register(pluginsTabDefinition()), 'dsh remote bridge plugins tab type')
-
-    // 2) body。`locale` 交给宿主注入 `t` 不合适（桥自己的字典不在宿主的 locale 服务里），
-    //    所以组件内部用 `useWorkspaceI18n()` 自己取。
-    scope.effect(() => scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({
-      name: 'sidebar.right.pane.tab', key: PLUGINS_TAB_ID,
-    }, makePluginsTabBody(api))), 'dsh remote bridge plugins tab body')
-
-    // 3) 标题。
-    scope.effect(() => scope.slots.inject('sidebar.right.pane.tab.title', () => scope.slots.register({
-      name: 'sidebar.right.pane.tab.title', key: PLUGINS_TAB_ID,
-    }, PluginsTabTitle)), 'dsh remote bridge plugins tab title')
-  })
-}
-
-/**
- * DSH 设置页里的「手机设置」一节。
+ * 插件页「发现」位置的「手机设置」tab。
  *
  * **内联渲染整个面板**（导航栏 + 内容区），而不是放一个按钮去开模态框。
  *
@@ -142,14 +66,13 @@ function registerPluginsTab(ctx: ClientContext): void {
  * 用户的另一条要求也靠内联才落地：客户端下载不再藏在按钮后面，
  * 直接并进「设备与安装」一栏。
  */
-function makeSettingsSection(ctx: ClientContext): (props: any) => JSX.Element | null {
-  return function SettingsSection(): JSX.Element {
+function makePluginsSettingsTab(ctx: ClientContext): (props: any) => JSX.Element | null {
+  return function PluginsSettingsTab(): JSX.Element {
     const { t } = useWorkspaceI18n()
     const [section, setSection] = useState<PanelSection>(DEFAULT_SECTION)
-    return <div className="daw-settings-section">
+    return <div className="daw-plugins-tab">
       <p className="daw-list-meta">{t('phoneSettingsHint')}</p>
       <PhoneSettingsBody api={api} section={section} onSection={setSection} />
     </div>
   }
 }
-

@@ -330,6 +330,9 @@
 
 ## 3.0.0 · 适配 DSH 0.3.0-rc.1（**破坏性**：内核基线抬到 0.3.0-rc.1）
 
+> **2026-12-29 更新（LOCAL-08）**：`engines.dsh` 已去掉 `<0.4.0` 上界，放宽为 `>=0.3.0-rc.1`，
+> 与中英 README 同步；0.4.0 的下线端点与工作区环境适配见本节末尾与 `COMPATIBILITY.md`。
+
 **DSH 最低版本：`0.3.0-rc.1`（`engines.dsh` = `>=0.3.0-rc.1 <0.4.0`）。
 内核 0.2.x 请继续用桥 `2.28.0`，不要升到本版。** 对应 issue
 [#36](https://github.com/westanke/dsh-remote-bridge/issues/36) / [IL2ESG](https://gitee.com/westanke/dsh-remote-bridge/issues/IL2ESG)。

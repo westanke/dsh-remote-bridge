@@ -45,6 +45,9 @@
 | `GET /chat/speech/catalog`、`POST …/transcriptions`、`PUT …/config` | `speech-catalog` / `speech-transcribe` / `speech-configure` |
 | `GET`/`POST /settings/providers`、`PATCH`/`DELETE /settings/providers/{id}`、`POST …/discover`、`GET`/`PATCH /settings/plugins`、`GET /settings/models`、`PATCH /settings/namespaces/{ns}` | `kernel-call`（`dshrb-v1` 通用内核调用面） |
 | `GET /devices/self` | `hello`（已携带设备档案） |
+| `GET /roots` | `roots-list`（帧；只回 `{id,label,createdAt}`，绝不回显宿主绝对路径） |
+| `GET /roots/resolve?path=` | `root-resolve` → `root-resolved`（帧；错误码 `PATH_NOT_ABSOLUTE` 400 / `PATH_OUTSIDE_ROOTS` 404 / `PATH_NOT_FOUND` 404 / `BODY_INVALID` 400） |
+| `GET /debug/host-services` | `host-diagnostics`（帧；需已鉴权连接，未注入报告回 `NOT_FOUND` 404） |
 
 ### 2. 暂缓删除：无
 
@@ -57,10 +60,9 @@
 | REST | 为什么留 |
 | --- | --- |
 | `/manage/*`、`GET /image-handoff`、`GET /plugin/dsh-remote-bridge/raw` | 浏览器直连/免令牌只读，HTTP 语义本身就是需求 |
-| `GET /healthz`、`GET /debug/host-services` | 运维与排障探针 |
+| `GET /healthz` | 运维探针 |
 | `POST /pairings/exchange`、`POST /devices/auto-pair` | 配对发生在 WS 握手之前 |
-| `GET /roots`、`GET /roots/resolve`、`GET /roots/{rootId}/entries`、`POST`/`PATCH`/`DELETE …/entries`、`GET`/`PUT /roots/{rootId}/content` | 授权根清单、绝对路径解析、目录浏览与原始字节读写（`ETag` 条件请求与 `<img>` 直连要 HTTP 语义） |
-| `GET /trash`、`POST /trash/{trashId}/restore` | 回收站读面与恢复（永久例外，`trash-list` / `trash-restore` 帧并存） |
+| `GET /roots/{rootId}/entries`、`POST`/`PATCH`/`DELETE …/entries`、`GET`/`PUT /roots/{rootId}/content` | 目录浏览与原始字节读写（`ETag` 条件请求与 `<img>` 直连要 HTTP 语义） |
 | `GET /attachments/{attachmentId}` | 附件字节；消息里以 `file` 部件引用 |
 
 ### 4. 给我的迁移指引
@@ -370,29 +372,31 @@ curl "http://192.168.1.20:3090/api/v1/roots/ROOT_ID/entries?path=src" \
 
 ### 把绝对路径解析为工作区根
 
-会话事件里出现的文件路径是**服务器绝对路径**，而 `/roots` 刻意不返回根的绝对路径。客户端因此无法自己完成映射，需要本端点做一次转换：
-
-```sh
-curl "http://192.168.1.20:3090/api/v1/roots/resolve?path=%2Fmedia%2Fdata%2Fproject%2FREADME.md" \
-  -H "Authorization: Bearer TOKEN"
-```
+会话事件里出现的文件路径是**服务器绝对路径**，而 `roots-list` 帧刻意不返回根的绝对路径。客户端因此无法自己完成映射，需要用 `/ws/mobile` 的 `root-resolve` 帧做一次转换（3.0.x 起原 `GET /api/v1/roots/resolve` 已删除）：
 
 ```json
-{ "rootId": "b3cc74d4-...", "path": "project/README.md", "kind": "file",
-  "size": 1234, "modifiedAt": 1791498310753, "contentType": "text/markdown" }
+{ "type": "root-resolve", "path": "/media/data/project/README.md", "requestId": "r1" }
 ```
 
-3.0 起配对设备可见全部已登记根，不再按 scopes/rootIds 过滤。404 的原因通过响应体
-`error.code` 区分（`PATH_OUTSIDE_ROOTS` / `PATH_NOT_FOUND`），客户端应读 code 而非只看状态码。行为约定：
+应答帧 `root-resolved`：
+
+```json
+{ "kind": "root-resolved", "data": { "rootId": "b3cc74d4-...", "path": "project/README.md",
+  "kind": "file", "size": 1234, "modifiedAt": 1791498310753, "contentType": "text/markdown" } }
+```
+
+3.0 起配对设备可见全部已登记根，不再按 scopes/rootIds 过滤。失败原因通过 `error` 帧的
+`data.code` 区分（`PATH_OUTSIDE_ROOTS` / `PATH_NOT_FOUND`），客户端应读 code 而非只看状态码。行为约定：
 
 | 情况 | 结果 |
 | --- | --- |
-| 命中已登记根 | `200`，返回 `rootId` 与根内相对路径，**不含根的绝对路径** |
+| 命中已登记根 | `root-resolved`，返回 `rootId` 与根内相对路径，**不含根的绝对路径** |
 | 落在多个嵌套根内 | 取**最长**匹配的那个根 |
-| 不在任何已登记根内 | `404 PATH_OUTSIDE_ROOTS` |
-| 传入相对路径 | `400 PATH_NOT_ABSOLUTE`（相对路径会按服务端 cwd 解析，语义不确定，拒绝比猜安全） |
-| 路径是目录 | `200` 且 `kind: "directory"`、`size: null`（会话里提到的可能是目录，不该报错） |
-| 路径不存在 | `404 PATH_NOT_FOUND` |
+| 不在任何已登记根内 | `error` `PATH_OUTSIDE_ROOTS`（statusCode 404） |
+| 传入相对路径 | `error` `PATH_NOT_ABSOLUTE`（statusCode 400；相对路径会按服务端 cwd 解析，语义不确定，拒绝比猜安全） |
+| 路径是目录 | `root-resolved` 且 `kind: "directory"`、`size: null`（会话里提到的可能是目录，不该报错） |
+| 路径不存在 | `error` `PATH_NOT_FOUND`（statusCode 404） |
+| 缺 `path` / 空串 | `error` `BODY_INVALID`（statusCode 400） |
 
 安全校验复用文件接口的同一套逻辑（逐段 `lstat`、拒绝路径中的符号链接），因此字符串前缀匹配的局限不会导致越权读取。拿到 `rootId` 与相对路径后，读取内容仍走上面的 `/roots/{rootId}/content`。
 
@@ -662,8 +666,8 @@ GET /api/v1/attachments/{attachmentId}?sessionId=<sessionId>
 扩展名表：视频 mp4/m4v/mov/webm/mkv/avi、音频 mp3/m4a/aac/wav/flac/ogg/opus、`svg`。
 
 **不读盘**：块只说明「这里有个路径」，不保证文件存在、不 sniff 内容、不设体积上限。
-取字节仍走两步：`POST /roots/resolve` 把 `path` 换 `rootId + relativePath`（未授权路径由
-服务端按设备授权位拒绝），再 `GET /roots/{rootId}/content`（支持 `Range` 边下边播）。
+取字节仍走两步：`root-resolve` 帧把 `path` 换 `rootId + relativePath`（未授权路径由
+服务端拒绝），再 `GET /roots/{rootId}/content`（支持 `Range` 边下边播）。
 
 只投影**助手**消息；用户自己贴的路径保持原样（不猜意图）。图片不走这条（仍按 ADR-0011
 走附件 `attachmentId`），两条路线不抢同一段文本。客户端可据此能力位跳过「正文路径兜底」
@@ -834,16 +838,17 @@ WebSocket 使用 `chat.approval.requested` 与 `chat.approval.resolved` 提醒�
 
 ## 宿主服务注入面探针
 
-`GET /debug/host-services` 回答一个此前只能靠猜的问题：**当前这个 DSH 内核上，插件 `inject` 声明的服务到底有几个真的注进来了。**
+`host-diagnostics` 帧（3.0.x 起替代已删除的 `GET /api/v1/debug/host-services`）回答一个此前只能靠猜的问题：**当前这个 DSH 内核上，插件 `inject` 声明的服务到底有几个真的注进来了。**
 
 本插件刻意不 import 任何 `@deepseek-ai/*` 包，全部宿主服务按结构类型 + Host 注入消费。好处是跨内核版本零漂移，代价是 cordis 的注入属性是惰性访问器 —— 读一个没人提供的服务会抛 `cannot get property "x" without inject`，而这个错误只在真的去读的那一刻出现。历史上反复出现同一类事故：某功能静默不工作，两侧日志都不说一句话（`attachments` 在 2.0.0、`fileUploads` 在 2.0.2 都是这么炸的）。
 
-该端点与其它 REST 端点同一套鉴权（设备 token 或 loopback admin），并且**额外要求 `settings.read` scope**（loopback admin 自动继承）—— 它暴露宿主内部结构，不该对局域网裸奔。2.5.2 修复（SEC-H1）：此前它在令牌校验之前返回，属于无凭据可读。本构建未注入报告时返回 `404 NOT_FOUND`；报告可能附带运行期 `metrics` 字段（同一鉴权，不另开路由）。采集发生在插件 `apply` 期间，因为注入属性只在那一刻可读。
+该帧只在已鉴权的 `/ws/mobile` 连接上可达（建连前已过配对/设备令牌鉴权；未带凭据的连接被 `4001 AUTH_REQUIRED` 关闭）—— 它暴露宿主内部结构，不该对未鉴权来源裸奔。2.5.2 修复（SEC-H1）：原 REST 端点此前在令牌校验之前返回，属于无凭据可读；帧化后鉴权性质不变。本构建未注入报告时回 `error` 帧 `NOT_FOUND`（404）；报告可能附带运行期 `metrics` 字段。采集发生在插件 `apply` 期间，因为注入属性只在那一刻可读。
 
-```sh
-curl http://127.0.0.1:3090/api/v1/debug/host-services \
-  -H "Authorization: Bearer <device-token>"
+```json
+{ "type": "host-diagnostics", "requestId": "diag-1" }
 ```
+
+应答帧 `host-diagnostics` 的 `data`：
 
 ```json
 {
@@ -1329,6 +1334,7 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | `file-upload-open/chunk/finish/cancel` | 分片上传文件 | open **必带** `requestId`,另带 `sessionId`,`name`（叶子名）,`size`,`sha256`；chunk 带 `uploadId`,`offset`,`data`（顺序 base64，块 256 KiB）；finish 校验 SHA-256 后经内核附件通道换 `receiptId`；需 `files.write` scope |
 | `file-upload-status` | 上传结果幂等查询（2026-11-24，issue #IKXGYW） | 只带 `uploadId`（`requestId` 可选）。应答 `file-upload-status`：`state` = `uploading`（仅本连接可见，带 `offset`/`size`）/ `completed`（带 `receiptId`/`file`/`sha256`）/ `cancelled`。已结束结果保留 2 分钟（`UPLOAD_RESULT_TTL_MS`）且按**设备**归属 —— 断线重连后仍可查「那次 finish 到底成没成功」，不必整文件重传；未知/过期回 `error code:'file-upload-not-found'` |
 | `file-resolve` | 文件预览元数据（不取字节） | **必带** `requestId`,另带 `sessionId`,`path`（相对会话根，禁 `..`）；回 `file-resolved` 带 `{path,name,mediaType,size,modifiedAt}`；非普通文件 `file-not-regular`，超下载上限 `file-too-large`；需 `files.read` |
+| `host-diagnostics` | 宿主服务注入面诊断（3.0.x 起替代已删的 `GET /api/v1/debug/host-services`） | `requestId?`；回 `host-diagnostics`，`data` 为报告本体 `{pluginVersion,injected,observed,summary}`（有 metrics 收集器时附带 `metrics`）；仅在已鉴权连接可达，未注入报告回 `error` `NOT_FOUND`（404） |
 | `host` | 查主机信息 | — | 回 `{version,dshVersion,cwd,attachedSessions,canOpenPath,defaultProvider?,defaultModel?}`；`version` 恒 `remote-bridge`，`dshVersion` 是**真实内核版本**（从 dsh 进程入口解析 `@deepseek-ai/dsh-app-boot`，2026-12-11 起；解析不到回空串，绝不回落桥版本）；`cwd` 仅 `os.homedir()`，不回显授权根绝对路径；无 `canOpenWorkspacePath` 通道时 `canOpenPath:false` |
 | `default-model` / `save-default-model` | 读/保存默认模型 | `provider`, `model`, `reasoningEffort?` |
 | `models` / `providers` | 模型目录与供应商 | — |
@@ -1373,6 +1379,8 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | `session-cancel` / `session-archive` / `session-rename` / `fork` | 会话生命周期 | `sessionId` |
 | `session-pin` / `session-unpin` | 置顶/取消置顶会话（能力位 `session-pin-v1`） | `sessionId`；应答 `session-pinned` / `session-unpinned` 带 `{sessionId, pinnedSessionIds}`（完整集合，最近置顶在前）。越权 id 回 `SESSION_NOT_FOUND`；重复操作幂等 |
 | `session-wait` | 长轮询会话状态（DSH 0.2.2 `session/wait`，P2-C） | `sessionId`, `timeoutMs?`（1–120000，缺省 30000）, `afterSeq?`, `maxMessages?`（1–200）；应答 `session-waited` 带 `{sessionId, wait:{reason:'idle'\|'input-required'\|'timeout', state, output}}` 原样透传内核结果 |
+| `roots-list` | 授权根清单（3.0.x 起替代已删的 `GET /api/v1/roots`） | 无必填参数（`requestId?`）；回 `roots-list {roots:[{id,label,createdAt}]}`，**刻意不含根的绝对路径** |
+| `root-resolve` | 宿主绝对路径解析（3.0.x 起替代已删的 `GET /api/v1/roots/resolve`） | `path`（必填宿主绝对路径）→ `root-resolved {rootId,path,kind,size,modifiedAt,contentType}`；空/缺 `path` → `BODY_INVALID` 400，相对路径 → `PATH_NOT_ABSOLUTE` 400，越界 → `PATH_OUTSIDE_ROOTS` 404，不存在 → `PATH_NOT_FOUND` 404；响应不含根的绝对路径 |
 | `file-list` | 已登记根内目录列举（`GET /roots/{rootId}/entries` 的帧等价物） | `rootId?` + `path?`（**根内相对路径**，缺省 `''` = 根目录）、`limit?`、`cursor?`。**2026-11-28 修正**：给了 `rootId` 时相对 `path` 就按该根解析（此前非空 `path` 一律当宿主绝对路径）；不带 `rootId` 的相对路径落首个已登记根；**绝对宿主路径仍兼容**，但必须命中已登记根，否则 `PATH_OUTSIDE_ROOTS`；`..` 等非法段回 `PATH_INVALID`，不存在的 `rootId` 回 `ROOT_NOT_FOUND`；3.0 起配对设备全权限（旧 `files.read` 门槛已取消） |
 | `directory-create` / `workspace-create` / `workspace-update` / `workspace-delete` | 目录与工作区操作（后两帧需 `workspace-manage-v1`，2026-11-28） | `directory-create`/`workspace-create`：`rootId?`,`path`（`directory-create` 还可带 `name`），均限已登记根内；根内浏览用 `file-list`。`workspace-update`：`workspaceId`+`name` → `workspace-updated {workspace}`；`workspace-delete`：`workspaceId` → `workspace-deleted {workspaceId}`；3.0 起配对设备全权限（旧 `chat.write` 门槛已取消），不可见 id 回 `WORKSPACE_NOT_FOUND` |
 | `file-write` / `file-rename` / `file-delete` | 文件写/改名/删除（能力位 `file-write-v1`，2026-11-28） | `rootId?` + 根内相对 `path`（`file-rename` 用 `from`/`to`）；`file-write` 另带 `content`（**标准 base64**，上限与 REST `PUT …/content` 同源、默认 20 MiB）、`expectedSha256?`（64 hex；不符回 `SHA256_MISMATCH`）、`createParents?`；写覆盖由桥补 ETag 前置条件。回 `file-written {rootId,path,size,sha256}` / `file-renamed {rootId,from,to}` / `file-deleted {rootId,path,trashId}`。3.0 起配对设备全权限（旧 `files.write` / `files.delete` 门槛已取消）。路径以根内相对路径为主；`file-rename` 的 `from`/`to` 与 `file-delete` 的 `path` 也兼容已登记根内的宿主绝对路径（realpath 归一后必须落在同一根，否则 `PATH_OUTSIDE_ROOTS`），应答仍回相对路径 |
@@ -1465,7 +1473,8 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | `sent` | 消息已发（应答帧，回显 `requestId`） |
 | `workspaces` / `sessions` / `history` | 查询响应（会话搜索没有 WS 通道；`search` 帧已在阶段 8 从词表删除，发送即 `UNKNOWN_TYPE`）。`workspaces` 的 `data` 为 `{workspaces, pinnedSessionIds}`，后者恒为数组 |
 | `commands` / `command-options` / `command-executed` / `command-selected` | 命令响应；`commands` 另带 `builtinTokens`（0.2.2 一方命令 en/zh 六条）与每条目的 `definitionId`/`builtin`（P2-B） |
-| `attachment` / `file-list` / `directory-create` / `file-download-opened/chunk/cancelled` | 附件、目录浏览/建目录（需 `files.write`）与文件下载（chunk 末块带 `sha256`） |
+| `attachment` / `file-list` / `directory-create` / `file-download-opened/chunk/cancelled` | 附件、目录浏览/建目录与文件下载（chunk 末块带 `sha256`） |
+| `roots-list` / `root-resolved` / `host-diagnostics` | 授权根清单、绝对路径解析与宿主诊断应答（3.0.x 起；`roots-list` 只含 `{id,label,createdAt}`，`root-resolved` 是 `{rootId,path,kind,size,modifiedAt,contentType}`，`host-diagnostics` 为报告本体；三者均不包含宿主绝对路径，全部带 `requestId` 回显） |
 | `file-written` / `file-renamed` / `file-deleted` / `trash-list` / `trash-restored` | 文件写/改名/删除与回收站应答（2026-11-28）。`file-written` 带 `{rootId,path,size,sha256}`（sha256 是**实际写入**字节的摘要，不是请求里的 `expectedSha256`）；`trash-list` 带 `{entries[]}`；路径恒为根内相对路径，不回显宿主绝对路径 |
 | `file-upload-opened/chunk-accepted/completed/cancelled` | 分片上传（completed 带 `receiptId` 与 `sha256`） |
 | `file-upload-status` | 上传结果查询应答（`state` 三档，见上表） |

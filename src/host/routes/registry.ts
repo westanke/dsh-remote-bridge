@@ -10,7 +10,6 @@ import { manageDevbridge } from './devbridge.ts'
 import { manageStatus, manageDevicesAndAccess } from './devices.ts'
 import { rootsApi, attachmentsAndImage, manageRoots, manageFiles } from './files.ts'
 import { manageRendezvous } from './rendezvous.ts'
-import { hostServiceProbe } from './settings.ts'
 
 export interface ApiRouteBlock {
   name: string
@@ -25,8 +24,7 @@ export interface ManageRouteBlock {
 }
 
 export const API_ROUTE_BLOCKS: readonly ApiRouteBlock[] = [
-  { name: 'hostServiceProbe', routes: ['/api/v1/debug/host-services'], handler: hostServiceProbe },
-  { name: 'rootsApi', routes: ['/api/v1/roots', '/api/v1/roots/resolve', '/api/v1/trash'], handler: rootsApi },
+  { name: 'rootsApi', routes: ['/api/v1/roots/{rootId}/entries', '/api/v1/roots/{rootId}/content'], handler: rootsApi },
   { name: 'attachmentsAndImage', routes: ['/api/v1/image-handoff'], handler: attachmentsAndImage },
 ]
 

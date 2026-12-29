@@ -163,9 +163,9 @@ export function historyAddress(payload: {
 }
 
 /**
- * delta 7：`beforeSeq` → `session/page` 的分页切换。
+ * delta 7：`beforeSeq` → `session/events`（旧内核 `session/page`）的分页切换。
  *
- * `session/follow` 的 snapshot 只给「最新一窗口」；要更早的历史必须改调 `session/page`，
+ * `session/follow` 的 snapshot 只给「最新一窗口」；要更早的历史必须改调 `session/events`，
  * 且窗口是 `(beforeSeq, throughSeq]`。`throughSeq` 锚到 snapshot 的 cursor（而不是省略），
  * 这样窗口紧贴调用方拿到的最旧一条记录 —— 否则 follow 打开期间来了新事件，
  * 分页边界就会与客户端已经看到的那段错位。

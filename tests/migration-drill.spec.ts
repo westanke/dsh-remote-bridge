@@ -122,23 +122,35 @@ describe.skipIf(!hasRealDatabase)('the table rebuild on a copy of the real produ
     const drill = drillDir
     const registry = JSON.parse(
       readFileSync(path.join(process.env.HOME ?? '/root', '.dsh', 'storages', 'workspace.json'), 'utf8'),
-    ) as { global: { workspaceIds: string[] }; tables: { workspaces: Record<string, { path: string; title: string }> } }
+    ) as {
+      global: { workspaceIds: string[] }
+      tables: {
+        workspaces: Record<string, { path?: string; defaultEnvironmentId?: string; title: string }>
+        environments?: Record<string, { resources?: { kind: string; path: string }[] }>
+      }
+    }
     const workspace = registry.tables.workspaces[registry.global.workspaceIds[0]!]!
+    // DSH 0.4.0 的 workspace.json 是 v3：目录搬到 environments.resources，工作区行只留 defaultEnvironmentId。
+    const realPath = workspace.path
+      ?? (workspace.defaultEnvironmentId === undefined
+        ? undefined
+        : registry.tables.environments?.[workspace.defaultEnvironmentId]?.resources?.find(r => r.kind === 'dir')?.path)
+    if (realPath === undefined) throw new Error('本机 workspace.json 里找不到主目录，无法做迁移演练')
 
     // 回到迁移前，再模拟「用户早就手动加过同一条目录」这个现实（本机是 10-08 加的）。
     rewindRootsSchema(drill)
     const seeded = new WorkspaceDatabase(drill)
-    await seeded.addRoot(workspace.path, workspace.title)
+    await seeded.addRoot(realPath, workspace.title)
     seeded.close()
 
     const database = new WorkspaceDatabase(drill)
     try {
       const countBefore = database.listRoots().length
-      const builtin = await database.ensureBuiltinRoot(workspace.path, workspace.title)
+      const builtin = await database.ensureBuiltinRoot(realPath, workspace.title)
       expect(builtin?.builtin).toBe(true)
       // 已有一条同路径的普通根，它必须**原封不动地留着**。
       expect(database.listRoots()).toHaveLength(countBefore + 1)
-      const samePath = database.listRoots().filter(root => root.realPath === workspace.path)
+      const samePath = database.listRoots().filter(root => root.realPath === realPath)
       expect(samePath).toHaveLength(2)
       expect(samePath.filter(root => root.builtin === true)).toHaveLength(1)
       // 用户那条仍然可删 —— 这是用户明确要的。

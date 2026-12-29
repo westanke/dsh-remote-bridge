@@ -19,7 +19,7 @@ dsh-remote-bridge/
 │   ├── host/                宿主侧：HTTP 服务、路由、各类 adapter、持久层
 │   ├── client/              DSH WebUI 浏览器半边（React 面板 + 图片交接渲染）
 │   └── shared/              双端共享的契约类型与版本号
-├── tests/                   vitest 单元与合约测试（101 个 spec，见 §3.4）
+├── tests/                   vitest 单元与合约测试（138 个 spec，见 §3.4）
 ├── e2e/                     playwright 样式契约（4 用例，无需服务器）
 ├── scripts/                 发版 / 推送 / 文档门禁 / 探针脚本（不是运行时代码）
 ├── kotlin-sdk/              给 Android 客户端的 Kotlin SDK（随包分发）
@@ -56,9 +56,9 @@ dsh-remote-bridge/
                      ┌──────────────────────────────────────────┐
                      │ src/host/router.ts + routes/*.ts (ApiRouter)│  唯一路由分派点（能力块按 capability 拆 routes/）
                      └───┬───────┬───────┬───────┬───────┬──────┘
-                         ↓       ↓       ↓       ↓       ↓
-              file-service  chat-adapter  settings-adapter  plugin-inventory  job-adapter
-                         ↓       ↓       ↓       ↓       ↓
+                         ↓       ↓       ↓       ↓
+              file-service  chat-adapter  settings-adapter  job-adapter
+                         ↓       ↓       ↓       ↓
                      ┌──────────────────────────────────────────┐
                      │ src/host/dsh-0.2-bridge.ts（组装根）        │  重建 0.1.x apiProxy 面容
                      │ （适配层不是业务层；链路实现在 bridge/      │
@@ -123,7 +123,6 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `settings-namespace.ts` | 通用设置命名空间的纯逻辑：写允许策略、密钥脱敏、ops 校验、对外视图投影（不碰内核 RPC） | `settings-adapter.ts` |
 | `provider-url-policy.ts` | 供应商 `baseURL` 的地址策略（SEC-H11）：协议白名单、私网/回环默认拒绝、`allowPrivateProviderHosts` 显式放行 | `settings-adapter.ts` |
 | `device-identity.ts` | 设备身份的探测与展示：解析 `X-Dsh-Device` 头、从 `User-Agent` 兜底判平台、拼「平台 · 型号」显示名（纯函数，不做授权判断） | `auth.ts`、`router.ts` |
-| `plugin-inventory.ts` | 插件清单读取、状态裁决（`resolveState`）、启停（`togglePlugin`）、更新检查 | `router.ts` |
 | `job-adapter.ts` | `JobAdapter`：后台任务 roster / 输出 / kill / `watch`（依赖可选服务 `jobController`；`watch` 消费同一 list 流的后续帧，供 WS 推送） | `router.ts`、`ws-jobs.ts` |
 
 **适配层**
@@ -156,14 +155,13 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `host-service-probe.ts` | 注入面探针：记录哪些 host service 真的注入了（**只在 apply 期间采样**） |
 | `dsh-go-panel.ts` | dsh-Go 原生界面（v2.15.0）：只读「接入」面板 + 状态条，读 `server.status` / `CloudflaredTunnelManager.publicState` / `database.listDevices`；挂载点只有 `index.ts`，与设备协议面无交叉 |
 
-### 3.2 `src/client/` —— DSH WebUI 浏览器半边（8 个文件 + `cards/` 下的 9 个文件）
+### 3.2 `src/client/` —— DSH WebUI 浏览器半边（7 个文件 + `cards/` 下的 9 个文件）
 
 | 文件 | 职责 |
 | --- | --- |
-| `index.tsx` | 客户端插件入口：向 `settings.section` 等 slot 注册组件 |
+| `index.tsx` | 客户端插件入口：向 `plugins.tab`（「发现」位置，order -1）注册「手机设置」面板，以及图片交接节点 |
 | `workspace.tsx` | 「📱 手机设置」面板**外壳**：分区常量（`ADMIN_TABS` 3 张 / `ADVANCED_TABS` 1 张）、共享状态（refresh / 隧道 / 通知）、`CardsProvider` 接线。每张卡的内容在 `cards/*.tsx` |
 | `cards/*.tsx` | 每张设置卡一个文件（10 个）。`context.ts` 是共享层，`shell.tsx` 是卡片外壳，`shared.tsx` 是跨卡小部件；其余 7 个各是一张卡或分区（devices / devbridge / iroh / remote / rendezvous / roots / tunnel） |
-| `plugins.tsx` | 插件清单的右侧栏形态：`SidebarRightTabDefinition` + guide 卡片（rc.3 起可 pin），body 复用 `/settings/plugins` |
 | `handoff.tsx` | 图片交接消息 → 真图片（只认用户消息里的行首标记，挂在 `conversation.chat.turnTail` 座位） |
 | `i18n.tsx` | 双语文案与语言 store（`zh-CN` / `en`），跨 slot 同步 |
 | `styles.ts` | 面板全部 CSS（含 `.daw-root` 与 `.daw-settings-section` 双覆盖的不变量） |
@@ -177,20 +175,20 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `contracts.ts` | 共享契约类型：`DeviceScope` / `RootView` / `DeviceView` / `FileEntryView` / `WorkspaceEvent` / `Principal` |
 | `version.ts` | `PLUGIN_VERSION`（随版本号同步的唯一出处） |
 
-### 3.4 `tests/` —— 单元与合约测试（101 个 spec）
+### 3.4 `tests/` —— 单元与合约测试（138 个 spec）
 
 按主题分组，**新增测试按这张表找位置**：
 
 | 主题 | spec |
 | --- | --- |
-| 路由与 HTTP 合约 | `http-api`、`attachment-api`、`job-api`、`plugin-inventory-api`、`device-identity-http`、`security`（3.0 已删 approval-api / command-api / bff-rest / subagent-history-api 等 REST 合约测试） |
+| 路由与 HTTP 合约 | `http-api`、`attachment-api`、`job-api`、`roots-resolve-api`、`device-identity-http`、`security`（3.0 已删 approval-api / command-api / bff-rest / subagent-history-api 等 REST 合约测试） |
 | 鉴权与设备 | `database-auth`、`device-revocation`、`pairing-continuity`、`websocket-security`、`remote-command`（面板「发码」命令：经 `candidateUrlsFor` 算地址；网卡用假数据，见 `PITFALLS.md` §测试依赖真实网卡地址；3.0 已删 scope-picker） |
 | 内核适配 | `dsh-0.2-bridge`、`chat-adapter`、`settings-adapter`、`history-projections`、`capabilities`、`patch-discipline` |
 | 文件与路径 | `file-service`、`path-policy`、`root-resolver`、`builtin-root`、`builtin-root-real`、`builtin-coexist` |
 | 图片交接 | `image-handoff`、`client-handoff` |
 | 事件与预算 | `history-budget`、`interaction-replay`、`session-snapshot`、`deliverables`、`wire-json` |
 | 帧形状与契约对拍 | `frame-fixtures`（三端对拍 golden fixtures：词表机检 + 活体集比对；路径与行尾两处平台口径见 `PITFALLS.md` §CI 矩阵上的跨平台路径规范化假失败） |
-| 运维脚本与配置 | `config-text`、`listener-config`、`plugin-inventory`、`cloudflared`、`host-service-probe`、`app-qr`、`i18n`、`styles` |
+| 运维脚本与配置 | `config-text`、`listener-config`、`cloudflared`、`host-service-probe`、`app-qr`、`i18n`、`styles` |
 | 发版与推送链路 | `release-tag-push`（跑真的 `scripts/push-all.sh`，远端用本地 bare 仓库冒充；钉住「tag 推送是发版脚本的义务」这条，issue #25） |
 | 数据迁移演练 | `migration-drill`（3.0 已删 purge-drill） |
 
@@ -234,7 +232,6 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/chat-adapter.ts` | ≈92 行（装配根） | 会话/历史/审批/提问/命令/附件全部 REST 行为 —— issue #26 阶段 9 拆成装配根 + `chat/` 五族（access 581 / sessions 599 / hitl 374 / content 204 / models-commands 163）+ `chat-contracts.ts`（597），六个模块都在 600 行预算内 |
 | `src/host/router.ts` | ≈345 行 | 分发组合根（healthz / 配对兑换 / `/manage` 门 + routes 循环）；改路由去 `src/host/routes/` 并同步 `routes/registry.ts`，鉴权与契约要求不变 |
 | `src/host/database.ts` | ≈410 行 | 持久层组合根：全部公开方法与跨表族事务都在这（2026-10-31 拆表族后）；改表结构去 `db/migrations.ts` 并跑 `migration-drill` |
-| `src/host/plugin-inventory.ts` | ≈640 行 | 插件清单与启停；profile 解析相关 |
 | `src/host/server.ts` | ≈450 行 | 监听器、`/dsh-workspace-api` 前缀（**不可动契约**）、WS 扇出与授权过滤 |
 | `src/host/settings-adapter.ts` | ≈430 行 | 提供商/模型设置页 |
 | `src/host/settings-namespace.ts` | ≈200 行 | 通用设置命名空间的策略/脱敏/校验（纯函数） |
@@ -355,7 +352,6 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/device-identity.ts` | file | 设备身份探测（结构化头优先，UA 兜底判平台） |
 | `src/host/provider-url-policy.ts` | file | 供应商 baseURL 地址策略（私网默认拒绝） |
 | `src/host/retention.ts` | file | audit/idempotency 表的保留期清理调度（策略层，SQL 在 db/audit.ts 与 db/idempotency.ts） |
-| `src/host/plugin-inventory.ts` | file | 插件清单与启停 |
 | `src/host/rate-limit.ts` | file | 固定窗口限流 |
 | `src/host/root-resolver.ts` | file | 绝对路径到授权根的解析：文件路径侧 `matchAuthorizedRoot`/`matchAuthorizedRootResolved`/`inspectResolvedPath` + **会话侧** `matchRoot`（取最长匹配）/`matchRootResolved`（realpath 归一 + 解析最深已存在祖先） |
 | `src/host/all-paths.ts` | file | 3.0 起逐设备「授权全部路径」位已取消（`allowAllPathsFor` 恒真）；保留**合成盘符根**：`isAllPathsRootId`/`allPathsRoots`（Windows 每盘一条、POSIX 一条，30s 缓存）/`syntheticRootFor`（`all-paths:D` 不落 roots 表）/`rootById`/`rootsForResolution` 与 `rootsForPrincipal`（3.0 起等价，均返回全部已登记根） |
@@ -367,8 +363,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/client/cards/iroh.tsx` | file | iroh 隧道分区（开关 / relay 选择 / 启动停止 / ticket），挂在「公网服务」卡内 |
 | `src/client/cards/devbridge.tsx` | file | DevBridge 隧道分区（开关 / 有效期 / 启动停止；隧道名一律用纯 ASCII 自动名），挂在「公网服务」卡内；不收 API Key |
 | `src/host/routes/devices.ts` | file | 设备域路由块：devices/self 与 /manage 设备、配对、访问面管理 |
-| `src/host/routes/files.ts` | file | 文件域：roots/trash/uploads/image 路由块 + requireRoot/authorizedRoots/dispatchEntries/dispatchContent |
-| `src/host/routes/plugins.ts` | file | 插件域路由块：settings/plugins 清单与启停 |
+| `src/host/routes/files.ts` | file | 文件域：roots 字节读写（entries/content）+ image-handoff/attachments 路由块 + requireRoot/authorizedRoots/dispatchEntries/dispatchContent（`GET /roots`、`GET /roots/resolve` 已删，改走 ws-roots 帧） |
 | `src/host/routes/rendezvous.ts` | file | 会合服务管理面：/manage/rendezvous/status·login·logout·enable·publish |
 | `src/host/rendezvous/` | dir | 会合服务：把当前可达地址加密上报到公开 Gitee 文件（2026-12-06） |
 | `src/host/rendezvous/crypto.ts` | file | 房间密钥、HKDF+AES-256-GCM 信封、二维码载荷（buildQr/parseQr） |
@@ -379,7 +374,6 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/rendezvous/service.ts` | file | RendezvousService：令牌与房间配置持久化、立即发布、定时上报、状态 |
 | `src/host/rendezvous/addresses.ts` | file | 会合上报地址口径：只含用户勾选开启的通道（Cloudflare / DevBridge 的 https URL；iroh ticket 另走载荷字段） |
 | `src/host/routes/registry.ts` | file | 路由注册表：path → handler 一屏总览（有序 first-match-wins，routes 为文档性字面量） |
-| `src/host/routes/settings.ts` | file | 设置域路由块：host-services/providers/models/namespaces/provider 项级读写 |
 | `src/host/routes/shared.ts` | file | 路由上下文 RouteCtx/ApiRouteCtx + 跨块 helper（sendJson/readJson/audit 幂等回放/管道工具） |
 | `src/host/server.ts` | file | 监听器与嵌入路由 |
 | `src/host/settings-adapter.ts` | file | 提供商/模型设置 adapter |
@@ -398,7 +392,8 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/ws-goals.ts` | file | 移动端网关 WS 任务/目标/统计域（tasks/goal/session-stats/context-usage 读会话投影；goal-* 写代理内核 goals Remote，缺失回 unsupported） |
 | `src/host/ws-handler.ts` | file | 移动端网关 WebSocket 总装（/ws/mobile）：子协议 dsh-pair/dsh-auth、鉴权三入口、hello 帧、消息分发、发送/背压路径；5 个基础帧见 ws-basic.ts，连接上限与心跳见 ws-connection-policy.ts |
 | `src/host/ws-hitl.ts` | file | 移动端网关 WS 人机交互域（approval-response/question-answer，/ws/mobile） |
-| `src/host/ws-host.ts` | file | 移动端网关 WS 主机快照域（host：版本/主目录/附着会话数/默认模型精简版，/ws/mobile） |
+| `src/host/ws-host.ts` | file | 移动端网关 WS 主机快照域（host：版本/主目录/附着会话数/默认模型精简版；host-diagnostics：宿主服务注入面报告，/ws/mobile） |
+| `src/host/ws-roots.ts` | file | 移动端网关 WS 授权根域（roots-list：仅 id/label/createdAt；root-resolve → root-resolved：绝对路径映射到授权根，不回显绝对路径，/ws/mobile） |
 | `src/host/runtime-version.ts` | file | 内核运行时版本探测（从 dsh 进程入口解析 `@deepseek-ai/dsh-app-boot` 版本，供 host 帧 dshVersion）+ 内核基线常量（`MIN_KERNEL_VERSION` = `0.3.0-rc.1`、`LAST_KERNEL_0_2_BRIDGE_VERSION` = `2.28.0`）与无依赖的 `compareKernelVersion`；`apply()` 用它在内核过旧时打引导日志（issue #36） |
 | `src/host/ws-host-services.ts` | file | 可选内核远程服务封装（typertGateway+owner peer，定时任务/语音代理用，缺失即降级） |
 | `src/host/ws-jobs.ts` | file | 移动端网关 WS 后台任务域（2026-11-27）：job-list/job-output/job-kill 三帧（字段与 REST 三条 jobs 等价，会话授权 + scope），JobWatchers 按订阅会话引用计数消费内核 list 流，变化发 event 帧 chat.job.updated / chat.job.finished（只推授权订阅者，无回放） |
@@ -440,7 +435,6 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/client/handoff.tsx` | file | 图片交接消息渲染 |
 | `src/client/i18n.tsx` | file | 双语文案与语言 store |
 | `src/client/index.tsx` | file | 客户端插件入口与 slot 注册（设置页那一节只登记一次，label 交 thunk） |
-| `src/client/plugins.tsx` | file | 插件清单的右侧栏 tab 形态 |
 | `src/client/styles.ts` | file | 面板 CSS |
 | `src/client/workspace.tsx` | file | 手机设置面板外壳：分区常量、共享状态持有（refresh/隧道/通知）、CardsProvider 接线 |
 | `src/client/cards/` | dir | 每张设置卡一个文件（2026-10-31 从 workspace.tsx 拆出） |

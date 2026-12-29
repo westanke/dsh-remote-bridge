@@ -88,7 +88,7 @@
 ### 环境要求
 
 - 已安装并能正常启动的 DeepSeek Harness WebUI
-- DSH 内核 **`>=0.3.0-rc.1 <0.4.0`**（`0.3.0-rc.1` 把模型目录从 `session` 命名空间搬到 `models`、从 `SessionController` 搬到 `modelController`，属破坏性变更；**内核仍低于 `0.3.0-rc.1` 的部署建议使用上一版本（桥 `2.28.0`）**，不要升级。历史适配记录见 [DSH 0.2.x 兼容性适配说明](./docs/project/DSH-0.2-COMPAT.md)）。
+- DSH 内核 **`>=0.3.0-rc.1`**（`0.3.0-rc.1` 把模型目录从 `session` 命名空间搬到 `models`、从 `SessionController` 搬到 `modelController`，属破坏性变更；**内核仍低于 `0.3.0-rc.1` 的部署建议使用上一版本（桥 `2.28.0`）**，不要升级。0.4.0 起的工作区环境、会话内容搜索与历史分页变更已按内核能力适配。历史适配记录见 [DSH 0.2.x 兼容性适配说明](./docs/project/DSH-0.2-COMPAT.md)）。
   `package.json` 的 `engines.dsh` 已声明同一范围 —— 内核按 semver 裁决，不满足时该插件被**禁用**（宿主进程不退出），用户可按内核提示授予精确版本豁免。
 - Node.js `^22.19.0` 或 `>=24.0.0`
 - 默认端口 `3090` 可用，或准备一个其他端口
@@ -471,10 +471,9 @@ Authorization: Bearer DEVICE_TOKEN
 | `GET /healthz` | 查看服务状态、API 版本和插件版本 |
 | `POST /pairings/exchange` | 使用一次性配对码换取设备令牌 |
 | `POST /devices/auto-pair` | 会合点同账号自动配对（发生在 WS 握手前） |
-| `GET /roots`、`GET /roots/resolve` | 已登记根清单与绝对路径映射（`resolve` 404 响应体带 `error.code`） |
-| `GET/POST/PATCH/DELETE /roots/{rootId}/entries` | 列目录、新建、移动、重命名和移入回收站 |
+| `GET/POST/PATCH/DELETE /roots/{rootId}/entries` | 列目录、新建、移动、重命名和移入回收站（根清单与绝对路径解析改走 `/ws/mobile` 帧 `roots-list` / `root-resolve`） |
 | `GET/PUT /roots/{rootId}/content` | 读取、Range 下载、上传和带 ETag 保存 |
-| `GET /trash`、`POST /trash/{id}/restore` | 查看与恢复回收项 |
+| `/ws/mobile` 帧 `trash-list`、`trash-restore` | 查看与恢复回收项（REST `/trash` 已删除） |
 | `GET /attachments/{attachmentId}` | 附件字节 |
 | `GET /image-handoff`、`/manage/*` | 免令牌只读图片交接与回环管理面 |
 
@@ -539,7 +538,7 @@ dsh plugin --profile web remove dsh-remote-bridge
 `permissionPresets`、文件上传 `fileUploads`、附件存储 `attachments`）改为运行时经
 `ctx.reflect.get(name, false)` 读取：**0.2.1-rc.2 上这些功能全部可用，0.2.0-rc.2 上
 自动降级**（如后台任务端点返回 404、权限档位走内置目录），插件本体两种内核都能跑。
-用 `GET /api/v1/debug/host-services` 可以查这台机器上哪些可选能力可用。
+用 `/ws/mobile` 的 `host-diagnostics` 帧可以查这台机器上哪些可选能力可用。
 
 ### 某些 DSH 构建缺少附件存储服务
 

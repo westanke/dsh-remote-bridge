@@ -254,7 +254,21 @@ export interface WorkspaceControllerLike {
 }
 
 export interface WorkspaceRegistryLike {
-  list(): readonly { id: string; path: string; title: string; createdAt: string; updatedAt: string; sessionIds?: readonly string[] }[]
+  list(): readonly {
+    id: string
+    /** 0.3.x 直接给 path；0.4.0 起移除，改由 environments 提供。 */
+    path?: string
+    /** 0.4.0 起的工作区默认环境 id。 */
+    defaultEnvironmentId?: string
+    title: string
+    createdAt: string
+    updatedAt: string
+    sessionIds?: readonly string[]
+  }[]
+  /** 0.4.0 起注册表持有环境表（`mainDirectory(defaultEnvironmentId)` 给主目录）。 */
+  readonly environments?: {
+    mainDirectory(environmentId: string): string | undefined
+  }
   /**
    * 注册表级（registry-global）归档集合：被归档、应从**所有**分组界面隐藏的会话 id。
    *

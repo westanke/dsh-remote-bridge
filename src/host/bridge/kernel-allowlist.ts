@@ -51,6 +51,11 @@ export interface KernelAllowlistEntry {
   /** 一句话说明，仅用于能力发现，不参与鉴权。 */
   readonly summary: string
   /**
+   * 0.4.0 流式端点替代旧一元端点时，收流的应答要适配成旧客户端认识的形状。
+   * 缺省不转换；目前只有 `session/searchStream` 需要。
+   */
+  readonly adaptsFrom?: string
+  /**
    * 权限的**第二维**：这个端点会碰到哪些会话。
    *
    * 只有 scope 是不够的：设备 `chat.read` 只说明「能读聊天」，能读**哪些**会话由
@@ -103,8 +108,8 @@ export const KERNEL_DENIED_NAMESPACES: readonly string[] = [
 ]
 
 /**
- * 通用内核调用面的白名单（24 条，全部 unary —— 白名单条目本身没有流式形态；
- * 一个端点是否流式由内核描述符声明，见 `kernel-invoke.ts` 的 `KernelEndpointShape.stream`）。
+ * 通用内核调用面的白名单（38 条；一个端点是否流式由内核描述符声明，见
+ * `kernel-invoke.ts` 的 `KernelEndpointShape.stream`，`kernel-call` 会把流式帧收成有界列表）。
  *
  * 挑选标准：①对手机是**新**能力（不在已封装的 35 条里）②不会因为一次误调就把
  * 本机弄坏 ③scope 能落到既有的七个设备权限上。写操作分两类：影响面小、可撤销的
@@ -115,7 +120,8 @@ export const KERNEL_DENIED_NAMESPACES: readonly string[] = [
  */
 export const KERNEL_ALLOWLIST: readonly KernelAllowlistEntry[] = [
   // —— 会话只读 ——
-  { endpoint: 'session/search', scope: 'chat.read', summary: 'Search Session content within the roots this device may read.', filtersSessions: true },
+  // DSH 0.4.0-alpha.2 移除了 `session/search`，只保留流式 `session/searchStream`。
+  { endpoint: 'session/searchStream', scope: 'chat.read', summary: 'Search Session content within the roots this device may read.', filtersSessions: true, adaptsFrom: 'session/search' },
   { endpoint: 'session/state', scope: 'chat.read', summary: 'Read one Session state snapshot without resuming it.', sessions: requestSession },
   // 0.3.0-rc.1 把这条从 `session` 挪到 `desktopFiles`（issue #36），语义与返回不变。
   { endpoint: 'desktopFiles/canOpen', scope: 'chat.read', summary: 'Check whether a workspace path may be opened.' },
@@ -128,6 +134,10 @@ export const KERNEL_ALLOWLIST: readonly KernelAllowlistEntry[] = [
   // —— 会话收藏（可逆）——
   { endpoint: 'workspace/pinSession', scope: 'chat.write', summary: 'Pin a Session in the workspace list.', sessions: requestSession },
   { endpoint: 'workspace/unpinSession', scope: 'chat.write', summary: 'Unpin a Session in the workspace list.', sessions: requestSession },
+  // 0.4.0-alpha.1 起工作区拥有多目录环境：只开放只读资源检查，写环境仍走桥自有帧。
+  { endpoint: 'workspace/checkResources', scope: 'settings.read', summary: 'Report which workspace environment resources are unavailable on the host.' },
+  // 0.4.0 多目录环境写：只经 environment-set 帧开放，桥侧先逐个校验授权根。
+  { endpoint: 'workspace/updateEnvironment', scope: 'settings.write', summary: 'Replace the directory resources of one saved workspace environment.' },
   // 同上：模型目录一族整体迁到 `models` 命名空间。
   { endpoint: 'models/initializeDefaultModel', scope: 'chat.write', summary: 'Persist the first available model for a Session.' },
   // —— 插件市场与产品分析（只读）——
@@ -316,6 +326,25 @@ export const KERNEL_FRAME_CALLS: readonly KernelFrameCall[] = [
     requiredBooleanPayload: ['enabled'],
     args: payload => pick(payload, ['packageVersion', 'runtimeVersion', 'enabled', 'acceptRisk']),
   },
+  // —— 0.4.0 工作区多目录环境（能力位 workspace-environments-v1）——
+  // 三个帧都经 KERNEL_ALLOWLIST 同一套 scope 判据；environment-set 的额外授权根
+  // 校验在 KernelFrameHandler 里做（见 assertEnvironmentResourcesInRoots）。
+  {
+    frame: 'environment-set',
+    endpoint: 'workspace/updateEnvironment',
+    requiredPayload: ['environmentId'],
+    args: payload => ({
+      request: {
+        environmentId: payload.environmentId,
+        resources: payload.resources,
+      },
+    }),
+  },
+  {
+    frame: 'environment-check',
+    endpoint: 'workspace/checkResources',
+    args: payload => ({ request: { resources: payload.resources } }),
+  },
 ]
 
 const FRAME_CALL_INDEX: ReadonlyMap<string, KernelFrameCall> = new Map(
@@ -402,7 +431,7 @@ export const BRIDGE_OWNED_ENDPOINTS: readonly string[] = [
   'session/fork',
   'session/list',
   'models/catalog',
-  'session/page',
+  'session/events',
   'session/projections',
   'session/prompt',
   'session/rename',

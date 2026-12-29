@@ -4,6 +4,7 @@ import type { IncomingMessage } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { WebSocket } from 'ws'
 import { TestCleanup } from './test-cleanup.ts'
 import { AuthService } from '../src/host/auth.ts'
 import { DshChatAdapter } from '../src/host/chat-adapter.ts'
@@ -89,12 +90,16 @@ async function startHarness(): Promise<Harness> {
     settings: { listProviders: async () => ({ items: [] }) } as never,
     remote,
     maxUploadBytes: 1024,
-    hostServiceReport: {
+  })
+  remote.attachMobileHostServices({
+    settings: { catalog: async () => ({ groups: [], failures: [] }), listProviders: async () => ({ items: [] }) },
+    files: new FileService(database, event => events.emit(event)),
+    hostServiceReport: () => ({
       pluginVersion: 'test',
       injected: [],
       observed: [],
       summary: { injectedTotal: 0, injectedAvailable: 0, injectedMissing: [], observedAvailable: [] },
-    } as never,
+    }),
   })
   await remote.start()
   return {
@@ -163,7 +168,7 @@ describe('Cache-Control：三条可缓存端点精确覆盖，其余保持 no-st
     try {
       // 反面澄清：`/roots` 这类 JSON 仍必须 no-store —— 覆盖只针对三条端点，
       // 若有人把它做成全局，凭据类响应就可能进缓存。
-      const response = await get(harness, '/api/v1/roots')
+      const response = await get(harness, `/api/v1/roots/${harness.rootId}/entries`)
       expect(response.status).toBe(200)
       expect(String(response.headers['cache-control'] ?? '')).toContain('no-store')
     } finally {
@@ -263,14 +268,39 @@ describe('If-None-Match → 304（带 ETag、无 body）', () => {
   })
 })
 
-describe('host-services 附带运行期指标（特性探测）', () => {
-  it('includes metrics when the module is available and still requires settings.read', async () => {
+describe('host-diagnostics 帧附带运行期指标（特性探测）', () => {
+  async function hostDiagnostics(harness: Harness): Promise<{ code: string; data: Record<string, unknown> }> {
+    const socket = new WebSocket(`ws://127.0.0.1:${harness.port}/ws/mobile`, 'dsh-mobile-v1', {
+      headers: { Authorization: `Bearer ${harness.token}` },
+    })
+    const frames: Array<{ kind?: string; data?: unknown }> = []
+    socket.on('message', data => { frames.push(JSON.parse(data.toString()) as { kind?: string; data?: unknown }) })
+    await new Promise<void>((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject) })
+    for (let attempt = 0; attempt < 200 && !frames.some(frame => frame.kind === 'hello'); attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    const before = frames.length
+    socket.send(JSON.stringify({ type: 'host-diagnostics', requestId: 'diag-1' }))
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const hit = frames.slice(before).find(frame => frame.kind === 'host-diagnostics' || frame.kind === 'error')
+      if (hit !== undefined) {
+        socket.close()
+        return { code: String(hit.kind), data: (hit.data ?? {}) as Record<string, unknown> }
+      }
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    socket.close()
+    throw new Error(`host-diagnostics timed out; frames=${JSON.stringify(frames.map(frame => frame.kind))}`)
+  }
+
+  it('includes metrics when the module is available and still requires an authenticated connection', async () => {
     const harness = await startHarness()
     try {
-      // 有 settings.read 的设备可以读到。
-      const response = await get(harness, '/api/v1/debug/host-services')
-      expect(response.status).toBe(200)
-      const parsed = JSON.parse(response.body) as { metrics?: Record<string, unknown> }
+      // 已配对设备（已鉴权）可以读到。
+      const reply = await hostDiagnostics(harness)
+      expect(reply.code).toBe('host-diagnostics')
+      const parsed = reply.data as { metrics?: Record<string, unknown>; pluginVersion?: string }
+      expect(parsed.pluginVersion).toBe('test')
       // `metrics.ts` 存在（并行改造已落地）→ 必须带 metrics；
       // 若该模块缺席，这条会红 —— 那时把断言换成「字段可缺失」而不是放宽端点。
       expect(parsed.metrics).toBeDefined()
@@ -280,28 +310,19 @@ describe('host-services 附带运行期指标（特性探测）', () => {
     }
   })
 
-  it('stays 401 without a token even though it now carries metrics', async () => {
+  it('refuses an unauthenticated socket even though the frame now carries metrics', async () => {
     const harness = await startHarness()
     try {
-      // H1 的修复不能被「加指标」这一步回退：这条是防回退的钉子。
-      const response = await new Promise<{ status: number; body: string }>(resolve => {
-        const req = http.request({
-          host: '127.0.0.1',
-          port: harness.port,
-          method: 'GET',
-          path: '/api/v1/debug/host-services',
-          headers: { host: `127.0.0.1:${harness.port}` },
-          timeout: 5000,
-        }, (res: IncomingMessage) => {
-          const chunks: Buffer[] = []
-          res.on('data', (chunk: Buffer) => chunks.push(chunk))
-          res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }))
-        })
-        req.on('error', (error: Error) => resolve({ status: -1, body: error.message }))
-        req.end()
+      // H1 的修复不能被「帧化 + 加指标」这一步回退：这条是防回退的钉子。
+      const outcome = await new Promise<{ closed?: number; reason?: string }>((resolve) => {
+        const socket = new WebSocket(`ws://127.0.0.1:${harness.port}/ws/mobile`, 'dsh-mobile-v1')
+        socket.on('close', (code, reason) => resolve({ closed: code, reason: reason.toString() }))
+        socket.on('error', () => resolve({}))
+        socket.on('open', () => { socket.send(JSON.stringify({ type: 'host-diagnostics' })) })
+        setTimeout(() => { socket.terminate(); resolve({ closed: 0, reason: 'TIMEOUT' }) }, 3000)
       })
-      expect(response.status).toBe(401)
-      expect(response.body).not.toContain('"metrics"')
+      expect(outcome.closed).toBe(4001)
+      expect(outcome.reason).toBe('AUTH_REQUIRED')
     } finally {
       await harness.close()
     }

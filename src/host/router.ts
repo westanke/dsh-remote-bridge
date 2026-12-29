@@ -12,7 +12,6 @@ import { DEFAULT_CANDIDATE_SCOPE, type CandidateScope } from './config-text.ts'
 import { type WorkspaceDatabase } from './database.ts'
 import { ApiError, asApiError } from './errors.ts'
 import { type FileService } from './file-service.ts'
-import { type HostServiceReport } from './host-service-probe.ts'
 import { JobAdapter } from './job-adapter.ts'
 import { closeRemoteForCommand, openRemoteForCommand, type RemoteCommandResult } from './remote-command.ts'
 import { openTunnelForCommand } from './routes/cloudflare.ts'
@@ -109,14 +108,6 @@ export interface RouterOptions {
    * 生产路径由 `index.ts` 注入 —— 它持有 broker 的引用。
    */
   onDeviceToolPermissionsChanged?: (deviceId: string) => void
-  /**
-   * 宿主服务注入面探针报告（见 `host-service-probe.ts`）。
-   *
-   * 可选：不注入则该端点返回 404，测试因此不必每条都补一个字段。
-   * 生产路径由 `index.ts` 在 apply 期间采集后传入 —— 必须是**快照**，
-   * 因为 cordis 的注入属性只在 apply 执行期间可读（见探针文件头注释）。
-   */
-  hostServiceReport?: HostServiceReport
   /**
    * 后台任务（`/chat/sessions/{sessionId}/jobs`）。
    *

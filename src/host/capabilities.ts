@@ -53,19 +53,19 @@ import { PLUGIN_VERSION } from '../shared/version.ts'
  */
 export const BRIDGE_CAPABILITIES: readonly string[] = [
   // —— 设备与授权 ——
-  'device-pairing-v1', // POST /pairings/exchange、GET /devices/self
+  'device-pairing-v1', // POST /pairings/exchange + hello 帧
   // —— 文件 ——
-  'file-browse-v1', // GET /roots、GET /roots/{rootId}/entries、GET /roots/{rootId}/content
+  'file-browse-v1', // 帧 file-list / roots-list / root-resolve → root-resolved + GET /roots/{rootId}/entries、GET /roots/{rootId}/content
   // 2026-11-28 起帧面补齐：写/改名/删除走 file-write、file-rename、file-delete，
   // 回收站走 trash-list、trash-restore（与列出的 REST 路径同一实现）。
   'file-write-v1', // 帧 file-write/file-rename/file-delete + POST/PATCH/DELETE /roots/{rootId}/entries、PUT /roots/{rootId}/content
-  'file-trash-v1', // 帧 trash-list/trash-restore + GET /trash、POST /trash/{trashId}/restore
+  'file-trash-v1', // 帧 trash-list/trash-restore
   // —— 会话 ——
-  'session-list-v1', // GET /chat/sessions、POST /chat/sessions
-  'session-rename-v1', // PATCH /chat/sessions/{sessionId}
-  'session-fork-v1', // POST /chat/sessions/{sessionId}/fork
-  'session-archive-v1', // POST /chat/sessions/{sessionId}/archive
-  'session-archive-list-v1', // GET /chat/sessions?archived=true（列出已归档；恢复不在本桥能力内）
+  'session-list-v1', // 帧 sessions
+  'session-rename-v1', // 帧 session-rename
+  'session-fork-v1', // 帧 fork
+  'session-archive-v1', // 帧 session-archive
+  'session-archive-list-v1', // 帧 sessions（列出已归档；恢复不在本桥能力内）
   // 会话置顶（2026-11-28）：只有帧，没有 REST —— 新能力只进 `/ws/mobile`。依据是
   // AsyncAPI 的四个帧名（session-pin / session-unpin 及其同名应答 session-pinned /
   // session-unpinned）；`workspaces` 帧同时开始带 `pinnedSessionIds`。
@@ -74,7 +74,7 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // 子会话（团队成员）历史的**只读**窄口（2026-10-30）。为什么必须是独立一位：
   // 子会话被 `sessions.list` 刻意滤掉，`history-v1` 那条路径对子会话 id 永远 404 ——
   // 客户端拿 history-v1 探测不到「这个桥能不能读团队成员的历史」。依据是新路径本身。
-  'subagent-history-v1', // 帧 subagent-history + GET /chat/sessions/{leadSessionId}/subagents/{subagentId}/messages
+  'subagent-history-v1', // 帧 subagent-history
   // 团队动作会话级开关（2026-12-18）：读沿用 `agent-team` 帧（其 agentTeam 投影本就带
   // enabled），写是新帧 `team-mode-set`，经 owner peer 调内核 `agentTeams/setEnabled`。
   // 依据 = AsyncAPI 帧 team-mode-set；随 agentTeams Remote 在场而声明（见
@@ -82,17 +82,18 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // 客户端会把「老桥没有这个帧」误判成「本机没有团队配置」，开关入口直接消失而不是
   // 点了才收到 UNKNOWN_TYPE —— 能力位是客户端区分这两种状态的唯一判据。
   'team-mode-v1', // WS: agent-team（enabled 字段）+ team-mode-set → team-mode-set
-  'turn-cancel-v1', // POST /chat/runs/{id}/cancel
-  'session-config-v1', // GET /chat/sessions/{id}/models、PUT …/model、PUT …/agent-preset
-  'commands-v1', // GET/POST /chat/sessions/{sessionId}/commands
-  'agent-presets-v1', // GET /chat/agent-presets
+  'turn-cancel-v1', // 帧 session-cancel
+  'session-config-v1', // 帧 models / select-model / select-agent-preset
+  'commands-v1', // 帧 commands / command-execute
+  'agent-presets-v1', // 帧 agent-presets
   // —— 工作区与设置 ——
-  'workspace-list-v1', // GET/POST /chat/workspaces
-  'workspace-manage-v1', // 帧 workspace-update/workspace-delete + PATCH/DELETE /chat/workspaces/{workspaceId}
-  'provider-settings-v1', // GET/POST /settings/providers（含 PATCH/DELETE 与 discover）
-  'model-catalog-v1', // GET /settings/models
-  'plugin-inventory-v1', // GET /settings/plugins
-  'plugin-toggle-v1', // PATCH /settings/plugins
+  'workspace-list-v1', // 帧 workspaces
+  'workspace-manage-v1', // 帧 workspace-update/workspace-delete
+  // 0.4.0 工作区多目录环境：帧 environment-view/environment-set/environment-check，
+  // 内核端点目录同时含 workspace/updateEnvironment 与 workspace/checkResources 才发位。
+  'workspace-environments-v1',
+  'provider-settings-v1', // kernel-call（dshrb-v1 通用内核调用面）
+  'model-catalog-v1', // kernel-call（dshrb-v1 通用内核调用面）
   // 通用设置命名空间面（2.6.0 起；3.0.0 迁帧）：不再为每个插件写专用接口，
   // 客户端按返回的 `schema` 自建表单。3.0.0 起读走 `settings-namespaces` 帧、
   // 写走 `plugin-settings-mutate` 帧，REST 路径已删；能力位沿用不重命名。
@@ -100,8 +101,8 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   // 大消息分块上传（3.0.0）：相册原图 base64 2.5–9 MB 走三帧，绕过单帧 1 MiB 上限。
   'large-message-v1', // message-open / message-chunk / message-finish 帧
   // —— 交互与事件 ——
-  'approvals-v1', // GET …/approvals + POST …/decision + chat.approval.*
-  'questions-v1', // GET …/questions + POST …/answer
+  'approvals-v1', // 帧 approval-requested / approval-resolved / approval-response
+  'questions-v1', // 帧 question-requested / question-resolved / questions / question-answer
   'turn-failure-v1', // chat.turn.failed
   // —— 本仓在 2026-10-17 加的传输层保证 ——
   'history-byte-budget-v1', // 见 history-budget.ts：超预算时从最旧端丢并置 hasMore
@@ -132,15 +133,15 @@ export const BRIDGE_CAPABILITIES: readonly string[] = [
   //   只有内核 goals/get 能给（GoalProjection 故意不含 activation），所以是运行时探测面
   // —— 后台任务（ctx.jobController，2026-10-20 加）——
   // 远程场景下「任务跑飞了停不掉」是真焦虑：人不在电脑前，卡住的 bash 任务只能干等。
-  'job-list-v1', // GET /chat/sessions/{sessionId}/jobs
-  'job-output-v1', // GET /chat/sessions/{sessionId}/jobs/{jobId}/output
-  'job-kill-v1', // POST /chat/sessions/{sessionId}/jobs/{jobId}/kill
+  'job-list-v1', // 帧 job-list
+  'job-output-v1', // 帧 job-output
+  'job-kill-v1', // 帧 job-kill
   // —— App 侧的 REST 对等面（2026-10-28，契约 docs/project/BFF-REST-CONTRACT.md）——
   // 三条都是**只增不改**的端点；老 App 不认这些位也不会坏，新 App 靠它们决定
   // 「这个入口该不该出现」。依据一律是路径本身（`tests/capabilities.spec.ts` 逐条核对）。
-  'attachment-chunked-upload-v1', // POST /chat/sessions/{sessionId}/attachments/uploads
-  'chat-schedules-v1', // GET /chat/schedules、POST /chat/schedules
-  'speech-transcription-v1', // POST /chat/speech/transcriptions
+  'attachment-chunked-upload-v1', // 帧 file-upload-open / file-upload-status / file-upload-chunk / file-upload-finish
+  'chat-schedules-v1', // 帧 schedule-list / schedule-create / schedule-edit / schedule-delete
+  'speech-transcription-v1', // 帧 speech-catalog / speech-transcribe
   // —— 内核端点目录与通用调用面（issue #26 阶段 2 起）——
   // 这两个位**没有**契约字面量可指：它们描述的是「这台进程能不能读到内核的
   // Typert 登记表、能不能被允许按端点名调用」，属于**运行时探测面**，
@@ -320,6 +321,8 @@ export interface CapabilityFlags {
    * 「这两个端点本机在不在」。
    */
   translation?: boolean
+  /** 0.4.0 工作区多目录环境的两个内核端点都在目录里（workspace-environments-v1）。 */
+  workspaceEnvironments?: boolean
   /** 内核可选服务 workspaceChanges（dsh-remote-bridge-changes）在场时 workspace-changes-v1 才有效。 */
   workspaceChanges?: boolean
   /**
@@ -375,6 +378,7 @@ const CAPABILITY_REQUIREMENTS: Readonly<Partial<Record<string, keyof CapabilityF
   // 翻译：比 `kernel-call-v1` 更严 —— 要的是**这两个端点本身**都在目录里，
   // 而不只是「目录里有某个白名单端点」。理由见 `CapabilityFlags.translation`。
   'translation-v1': 'translation',
+  'workspace-environments-v1': 'workspaceEnvironments',
   // 工作区变更：内核可选服务 workspaceChanges 缺席时，帧只回 workspace-changes-unavailable。
   'workspace-changes-v1': 'workspaceChanges',
   // 设备工具：内核 tools registry 缺席时 phone_* 工具无法注册，位随之剔除。

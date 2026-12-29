@@ -65,9 +65,9 @@ function adminPrincipal(): KernelPrincipal {
   return { kind: 'admin', id: 'loopback-admin' }
 }
 
-/** 最小描述符：默认是 unary、单个必填 `request` 参数（与 `session/search` 同形）。 */
+/** 最小描述符：默认是 unary、单个必填 `request` 参数。 */
 function descriptor(overrides: Partial<KernelDescriptorLike> = {}): KernelDescriptorLike {
-  return { namespace: 'session', method: 'search', parameters: [parameter()], ...overrides }
+  return { namespace: 'desktopFiles', method: 'canOpen', parameters: [parameter()], ...overrides }
 }
 
 function parameter(overrides: Partial<KernelParameterDescriptorLike> = {}): KernelParameterDescriptorLike {
@@ -178,7 +178,13 @@ class MemoryIdempotency implements KernelIdempotencyStore {
   }
 }
 
-const SEARCH = { callId: 'call-1', endpoint: 'session/search', args: { request: { query: 'hello' } } } as const
+const SEARCH = { callId: 'call-1', endpoint: 'desktopFiles/canOpen', args: { request: { query: 'hello' } } } as const
+const SEARCH_STREAM = {
+  callId: 'call-stream',
+  endpoint: 'session/searchStream',
+  args: { request: { query: 'hello' } },
+} as const
+const SEARCH_STREAM_CATALOG = catalogOf([descriptor({ namespace: 'session', method: 'searchStream', mode: 'stream' })])
 const SEARCH_CATALOG = catalogOf([descriptor()])
 
 describe('authorization comes first', () => {
@@ -225,11 +231,11 @@ describe('argument validation', () => {
 
     // 多一个键：必须在本地就拒（一个字节都不发给内核），否则内核的 assertExactArguments
     // 会抛一个我们无法解释的远端错误。
-    return service.invoke(devicePrincipal(), { callId: 'call-extra', endpoint: 'session/search', args: { request: { query: 'x' }, extra: 1 } })
+    return service.invoke(devicePrincipal(), { callId: 'call-extra', endpoint: 'desktopFiles/canOpen', args: { request: { query: 'x' }, extra: 1 } })
       .then(extra => {
         expect(errorOf(extra)).toEqual({ code: 'gateway/arguments-invalid', message: 'args fields do not match the descriptor: unexpected "extra"' })
         // 反向也守一下：漏键同样是本地错误，而不是交给内核去补默认值。
-        return service.invoke(devicePrincipal(), { callId: 'call-missing', endpoint: 'session/search', args: {} })
+        return service.invoke(devicePrincipal(), { callId: 'call-missing', endpoint: 'desktopFiles/canOpen', args: {} })
       })
       .then(missing => {
         expect(errorOf(missing).code).toBe('gateway/arguments-invalid')
@@ -255,13 +261,13 @@ describe('unary call', () => {
     expect(result).toEqual({
       callId: 'call-1',
       ok: true,
-      value: { namespace: 'session', method: 'search', args: { request: { query: 'hello' } }, answer: 42 },
+      value: { namespace: 'desktopFiles', method: 'canOpen', args: { request: { query: 'hello' } }, answer: 42 },
     })
     const call = onlyCall(kernel.calls)
     expect(call.mode).toBe('invoke')
     // 拆分后的 namespace/method 必须与白名单端点一致，参数对象原样透传。
-    expect(call.namespace).toBe('session')
-    expect(call.method).toBe('search')
+    expect(call.namespace).toBe('desktopFiles')
+    expect(call.method).toBe('canOpen')
     expect(call.args).toEqual({ request: { query: 'hello' } })
     // 描述符没声明 cancellation ⇒ 不下传取消信号（下传了内核会多收一个参数）。
     expect(call.signal).toBeUndefined()
@@ -300,7 +306,7 @@ describe('interaction boundary', () => {
     })
 
     // 摘要面不许把交互端点播出去（`kernel-endpoints` 帧只报白名单 ∩ 目录）。
-    expect(service.endpoints().map(entry => entry.endpoint)).toEqual(['session/search'])
+    expect(service.endpoints().map(entry => entry.endpoint)).toEqual(['desktopFiles/canOpen'])
 
     // 真发一笔也必须是默认拒绝，且内核一次都不会被调（不会挂起等审批）。
     const denied = await service.invoke(devicePrincipal(), { callId: 'call-interaction', endpoint: 'session/prompt', args: { request: { sessionId: 'session-1' } } })
@@ -327,7 +333,7 @@ describe('cancellation', () => {
   it('settles a cancelled call as call/cancelled and rejects unknown callIds', async () => {
     const { authorizer } = authorizerOf()
     const kernel = recordingCaller({ invoke: hangingInvoke })
-    const catalog = catalogOf([descriptor({ namespace: 'session', method: 'search', cancellation: { parameter: 'request' } })])
+    const catalog = catalogOf([descriptor({ cancellation: { parameter: 'request' } })])
     const service = createKernelCallService({ guard: ALLOW_ALL_SESSIONS, caller: kernel.caller, catalog, authorizer })
 
     const pendingCall = service.invoke(devicePrincipal(), SEARCH)
@@ -399,7 +405,7 @@ describe('idempotency', () => {
     expect(idempotency.saves[0]?.status).toBe(200)
     expect(idempotency.saves[0]?.body).toEqual(first)
     // 键里带主体 id：不同设备/管理员用同一个 callId 不能回放彼此的答案。
-    expect(idempotency.saves[0]?.key).toBe('kernel-call:device-1:session/search:call-1')
+    expect(idempotency.saves[0]?.key).toBe('kernel-call:device-1:desktopFiles/canOpen:call-1')
   })
 
   it('scopes the replay key to the principal', async () => {
@@ -482,7 +488,7 @@ describe('endpoints summary', () => {
       caller: kernel.caller,
       catalog: catalogOf([
         descriptor({ namespace: 'session', method: 'list' }),
-        descriptor({ namespace: 'session', method: 'search' }),
+        descriptor({ namespace: 'session', method: 'searchStream', mode: 'stream' }),
         // 故意用不同的 wire 键：摘要里的 `wires` 必须来自描述符，而不是写死 'request'。
         descriptor({ namespace: 'messageFeedback', method: 'put', mode: 'stream', parameters: [parameter({ name: 'frame', wire: 'frame' })] }),
         descriptor({ namespace: 'settings', method: 'describe' }),
@@ -494,7 +500,7 @@ describe('endpoints summary', () => {
     // 这里只应剩「白名单 ∩ 目录」，且每条都带 scope / stream / wires / summary。
     expect(service.endpoints()).toEqual([
       { endpoint: 'messageFeedback/put', scope: 'chat.write', stream: true, wires: ['frame'], summary: expect.any(String) },
-      { endpoint: 'session/search', scope: 'chat.read', stream: false, wires: ['request'], summary: expect.any(String) },
+      { endpoint: 'session/searchStream', scope: 'chat.read', stream: true, wires: ['request'], summary: expect.any(String) },
     ])
     // `session/list` 是桥自有的（不通用），`settings/describe` 在高危命名空间里 —— 都不许列。
     const listed = service.endpoints().map(entry => entry.endpoint)
@@ -539,7 +545,7 @@ describe('dispose', () => {
  */
 describe('session-level authorization', () => {
   const STATE = { callId: 'call-state', endpoint: 'session/state', args: { request: { sessionId: 'session-2' } } } as const
-  const STATE_CATALOG = catalogOf([descriptor({ method: 'state' })])
+  const STATE_CATALOG = catalogOf([descriptor({ namespace: 'session', method: 'state' })])
 
   it('refuses a session outside the authorized roots without calling the kernel', async () => {
     const { authorizer } = authorizerOf()
@@ -571,18 +577,18 @@ describe('session-level authorization', () => {
   it('filters search hits down to the sessions this device may read', async () => {
     const { authorizer } = authorizerOf()
     const kernel = recordingCaller({
-      invoke: async () => ({
-        items: [{ sessionId: 'session-1', snippet: 'mine' }, { sessionId: 'session-2', snippet: 'theirs' }],
-        hasMore: true,
-      }),
+      stream: async () => framesOf([
+        { type: 'matches', items: [{ sessionId: 'session-1', snippet: 'mine' }, { sessionId: 'session-2', snippet: 'theirs' }] },
+        { type: 'done', hasMore: true },
+      ]),
     })
     const service = createKernelCallService({
       caller: kernel.caller,
-      catalog: SEARCH_CATALOG,
+      catalog: SEARCH_STREAM_CATALOG,
       authorizer,
       guard: { sessionVisible: async (_principal, sessionId) => sessionId === 'session-1' },
     })
-    const value = valueOf(await service.invoke(devicePrincipal(), SEARCH)) as {
+    const value = valueOf(await service.invoke(devicePrincipal(), SEARCH_STREAM)) as {
       items: readonly { sessionId: string }[]
       hasMore: boolean
     }
@@ -623,7 +629,7 @@ describe('deadline', () => {
     })
     const service = createKernelCallService({
       caller: kernel.caller,
-      catalog: catalogOf([descriptor({ method: 'state' })]),
+      catalog: catalogOf([descriptor({ namespace: 'session', method: 'state' })]),
       authorizer,
       guard: ALLOW_ALL_SESSIONS,
       timeoutMs: 20,
@@ -637,12 +643,15 @@ describe('deadline', () => {
 })
 
 describe('idempotency hardening', () => {
-  const STATE_CATALOG = catalogOf([descriptor({ method: 'state' }), descriptor({ method: 'search' })])
+  const STATE_CATALOG = catalogOf([
+    descriptor({ namespace: 'session', method: 'state' }),
+    descriptor(),
+  ])
 
   it('does not replay one endpoint’s result for a different endpoint with the same callId', async () => {
     const { authorizer } = authorizerOf()
     const kernel = recordingCaller({
-      invoke: async (_namespace, method) => (method === 'state' ? 'state-value' : 'search-value'),
+      invoke: async (_namespace, method) => (method === 'state' ? 'state-value' : 'canOpen-value'),
     })
     const idempotency = new MemoryIdempotency()
     const service = createKernelCallService({
@@ -658,7 +667,7 @@ describe('idempotency hardening', () => {
     const second = await service.invoke(devicePrincipal(), SEARCH)
     expect(valueOf(first)).toBe('state-value')
     // 证明第二笔真的执行了：拿到的不是第一笔的回放。
-    expect(valueOf(second)).toBe('search-value')
+    expect(valueOf(second)).toBe('canOpen-value')
     expect(kernel.calls).toHaveLength(2)
   })
 
@@ -704,5 +713,61 @@ describe('idempotency hardening', () => {
       callId: 'old', endpoint: 'session/state', args: { request: { sessionId: 'session-1' } },
     }))
     expect(value).toBe('fresh')
+  })
+})
+
+/**
+ * DSH 0.4.0 移除 unary `session/search`，只保留流式 `session/searchStream`。
+ * 桥必须把流帧攒成客户端认识的 `{items, hasMore}` 结果，且白名单摘要标 `stream: true`。
+ */
+describe('0.4.0 searchStream adaptation', () => {
+  it('declares stream=true and adapts collected frames into items/hasMore', async () => {
+    const { authorizer } = authorizerOf()
+    const kernel = recordingCaller({
+      stream: async () => framesOf([
+        { type: 'matches', items: [{ sessionId: 's1', snippet: 'hello' }, { sessionId: 's2', snippet: 'world' }] },
+        { type: 'done', hasMore: false },
+      ]),
+    })
+    const service = createKernelCallService({
+      guard: ALLOW_ALL_SESSIONS,
+      caller: kernel.caller,
+      catalog: SEARCH_STREAM_CATALOG,
+      authorizer,
+    })
+    expect(service.endpoints()).toEqual([
+      { endpoint: 'session/searchStream', scope: 'chat.read', stream: true, wires: ['request'], summary: expect.any(String) },
+    ])
+    const result = await service.invoke(devicePrincipal(), SEARCH_STREAM)
+    expect(result.ok).toBe(true)
+    expect(valueOf(result)).toEqual({ items: [
+      { sessionId: 's1', snippet: 'hello' },
+      { sessionId: 's2', snippet: 'world' },
+    ], hasMore: false })
+  })
+
+  it('accepts the retired session/search name and maps it to session/searchStream', async () => {
+    const { authorizer } = authorizerOf()
+    const kernel = recordingCaller({
+      stream: async () => framesOf([
+        { type: 'matches', items: [{ sessionId: 's1', snippet: 'hello' }] },
+        { type: 'done', hasMore: false },
+      ]),
+    })
+    const service = createKernelCallService({
+      guard: ALLOW_ALL_SESSIONS,
+      caller: kernel.caller,
+      catalog: SEARCH_STREAM_CATALOG,
+      authorizer,
+    })
+    expect(service.aliases().get('session/search')).toBe('session/searchStream')
+    const result = await service.invoke(devicePrincipal(), {
+      callId: 'legacy-search',
+      endpoint: 'session/search',
+      args: { request: { query: 'hello' } },
+    })
+    expect(valueOf(result)).toEqual({ items: [{ sessionId: 's1', snippet: 'hello' }], hasMore: false })
+    expect(onlyCall(kernel.calls).mode).toBe('stream')
+    expect(onlyCall(kernel.calls).method).toBe('searchStream')
   })
 })
