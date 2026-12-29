@@ -21,6 +21,10 @@ function fixture(): { root: string; service: GitService; repo: string } {
   const repo = path.join(base, 'repo')
   mkdirSync(repo)
   git(repo, 'init')
+  // 提交身份钉在仓库本地：CI runner（如 GitHub Actions）没有全局 user.name/email，
+  // git-commit 走 runGit 的 BASE_ENV 不带 GIT_AUTHOR_*，不设本地配置会 GIT_IDENTITY_MISSING。
+  git(repo, 'config', 'user.name', 'Test')
+  git(repo, 'config', 'user.email', 't@example.com')
   writeFileSync(path.join(repo, 'a.txt'), 'hello\n')
   git(repo, 'add', 'a.txt')
   git(repo, 'commit', '-m', 'init')
