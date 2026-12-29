@@ -1,4 +1,4 @@
-# dsh-remote-bridge 产物校验（v4.5.1）
+# dsh-remote-bridge 产物校验（v4.5.2）
 # 两个文件名指向同一份字节；npm 包名安装与 Release 直链都能对上。
-a61a301b7419e5064a39956af9707bf78df774abe3457ff59813215b2313033a  dsh-remote-bridge-4.5.1.tgz
-a61a301b7419e5064a39956af9707bf78df774abe3457ff59813215b2313033a  dsh-remote-bridge-v4.5.1.tgz
+5093accb3f04c02aa97f8ea366acefe826547a98b5878753c70991389fa22240  dsh-remote-bridge-4.5.2.tgz
+5093accb3f04c02aa97f8ea366acefe826547a98b5878753c70991389fa22240  dsh-remote-bridge-v4.5.2.tgz
