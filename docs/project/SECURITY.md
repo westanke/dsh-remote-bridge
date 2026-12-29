@@ -80,7 +80,7 @@
   `PATH_INVALID`，未授权或不存在的 `rootId` 回 `ROOT_NOT_FOUND`，根外绝对路径回
   `PATH_OUTSIDE_ROOTS`，符号链接逃逸回 `LINK_TRAVERSAL_FORBIDDEN`；
   ② `trash-list` 与 `trash-restore` 仍按已登记根校验（3.0 起所有配对设备可见全部已登记根）
-  （与 REST `POST /trash/{id}/restore` 同一判据）；
+  （REST `POST /trash/{id}/restore` 已在 4.5.x 删除，帧路径沿用同一判据）；
   ③ 以上错误帧的 `message` 都不含宿主绝对路径。回归钉子：`tests/ws-file-frames.spec.ts` 的路径校验与符号链接用例。
 - WebSocket 使用 Upgrade Authorization 或 `bearer.<token>` 子协议，不接受会进入代理日志的 query token。每条事件重新读取设备状态（3.0 起不再按 root grant / scope 过滤，配对即全权限；设备撤销仍即时生效）。连接级闸口（真值在 `src/host/server.ts`）：默认最多 32 条连接（可配置），**鉴权先于计数**——超额连接在通过鉴权后才于 Upgrade 阶段收到 HTTP 429（`Retry-After: 5`），未鉴权请求不消耗名额；单帧上限 1 MiB，超限 close(1009)；30 秒 ping 心跳，连续 2 个周期缺 pong 即 terminate；每连接发送队列 512 帧，背压溢出时优先丢可重建的 `chat.message.delta` 并补发 `connection.resyncRequired` 通知客户端改走 REST 补历史，状态帧也塞不进时 close(1013,'Backpressure')。
 - Provider 列表只返回凭据的 `configured/source/writable` 元数据，绝不读取或回传 API 密钥。3.0 起配对设备对供应商读写全权限（旧版 `settings.read`/`settings.write` 门槛已取消）；密钥只通过 DSH credential service 写入或清除。
@@ -99,8 +99,8 @@
   认下来的代价：两端各一张卡，手机端先赢时电脑端那张卡没有外部撤销通道，要用户点一下才消失。
   回归钉子：`tests/approval-timeout.spec.ts`（超时回落 `'unavailable'` / 下游兜底值不算答复 /
   电脑端先赢后迟到响应 `not-pending`）。
-- 诊断面 `host-diagnostics` 帧（3.0.x 起替代已删除的 `GET /api/v1/debug/host-services`）只在已鉴权的 `/ws/mobile` 连接上可达：建连前先过 `principal()`，未带凭据的连接被 `4001 AUTH_REQUIRED` 关闭、一帧报告都发不出（3.0 起无 `settings.read` scope 分档，配对设备即可读；本构建未注入报告时回 `NOT_FOUND` 404）。2.5.2 修复（SEC-H1）：原 REST 端点此前位于 `principal()` 之前、无需任何凭据即可读到宿主注入面与内核原始错误文本，而 openapi 全局 `bearerAuth` 从未给它豁免——属于契约违约。新增的运行期 metrics 字段挂在这份报告上而**不另开路由**（另开一条就再造一个要单独守的鉴权面）。**可证伪断言**：未带凭据的 WS 连接发 `host-diagnostics` 收不到任何报告帧、连接以 4001 `AUTH_REQUIRED` 关闭；鉴权后的配对设备能拿到报告且报告不含宿主绝对路径。回归断言见 `tests/security-h1.spec.ts` 与 `tests/ws-roots-frames.spec.ts`；免设备令牌的端点集合由 `scripts/docs-contract.ts` 在 `docs:check` 中与 openapi 的 `security: []` 集合双向核对，目前恰好只有 `GET /healthz`、`POST /pairings/exchange` 与 `POST /devices/auto-pair`。
-- `roots-list` / `root-resolve` → `root-resolved` 帧（3.0.x 起替代已删除的 `GET /api/v1/roots`、`GET /api/v1/roots/resolve`）**绝不回显宿主绝对路径**：`roots-list` 只回 `{id,label,createdAt}`；`root-resolve` 只接受宿主绝对路径（相对路径 `PATH_NOT_ABSOLUTE` 400、越界 `PATH_OUTSIDE_ROOTS` 404），返回只有 `rootId` 与根内相对路径 + 元数据，且复用 `inspectResolvedPath` 的逐段符号链接校验。**可证伪断言**：三帧的应答与错误文本里都不含授权根的绝对路径。回归断言见 `tests/ws-roots-frames.spec.ts`。
+- 诊断面 `host-diagnostics` 帧（4.5.x 起替代已删除的 `GET /api/v1/debug/host-services`）只在已鉴权的 `/ws/mobile` 连接上可达：建连前先过 `principal()`，未带凭据的连接被 `4001 AUTH_REQUIRED` 关闭、一帧报告都发不出（3.0 起无 `settings.read` scope 分档，配对设备即可读；本构建未注入报告时回 `NOT_FOUND` 404）。2.5.2 修复（SEC-H1）：原 REST 端点此前位于 `principal()` 之前、无需任何凭据即可读到宿主注入面与内核原始错误文本，而 openapi 全局 `bearerAuth` 从未给它豁免——属于契约违约。新增的运行期 metrics 字段挂在这份报告上而**不另开路由**（另开一条就再造一个要单独守的鉴权面）。**可证伪断言**：未带凭据的 WS 连接发 `host-diagnostics` 收不到任何报告帧、连接以 4001 `AUTH_REQUIRED` 关闭；鉴权后的配对设备能拿到报告且报告不含宿主绝对路径。回归断言见 `tests/security-h1.spec.ts` 与 `tests/ws-roots-frames.spec.ts`；免设备令牌的端点集合由 `scripts/docs-contract.ts` 在 `docs:check` 中与 openapi 的 `security: []` 集合双向核对，目前恰好只有 `GET /healthz`、`POST /pairings/exchange` 与 `POST /devices/auto-pair`。
+- `roots-list` / `root-resolve` → `root-resolved` 帧（4.5.x 起替代已删除的 `GET /api/v1/roots`、`GET /api/v1/roots/resolve`）**绝不回显宿主绝对路径**：`roots-list` 只回 `{id,label,createdAt}`；`root-resolve` 只接受宿主绝对路径（相对路径 `PATH_NOT_ABSOLUTE` 400、越界 `PATH_OUTSIDE_ROOTS` 404），返回只有 `rootId` 与根内相对路径 + 元数据，且复用 `inspectResolvedPath` 的逐段符号链接校验。**可证伪断言**：三帧的应答与错误文本里都不含授权根的绝对路径。回归断言见 `tests/ws-roots-frames.spec.ts`。
 - 图片交接的**只读**路由（`GET /plugin/dsh-remote-bridge/raw`）不要求设备令牌 —— 浏览器不会给 `<img>` 加 `Authorization`，这条口子也无法进 REST 前缀（那条前缀上的每个请求都需要令牌或回环管理身份）。它的守门条件是：`Host` 必须回环（DNS 重绑定防护）、**浏览器带 `Sec-Fetch-Site` 时跨站一律 403**（仅 `same-origin` 与 `none` 放行）、同源 `/plugin/` 前缀页面的 `Referer` 放行、文件名必须匹配 `^[0-9a-f]{64}\.(png|jpe?g|webp|gif|heic|heif|bmp|avif)$`、**目录永远由宿主按会话推出**（客户端只递会话与裸文件名，递不进目录或绝对路径）、扩展名声明必须与魔术字节一致、体积上限 32 MiB。取不到一律 404 且不区分「会话不存在」与「文件不存在」。**刻意的口子（SEC-H8，与代码对齐）**：无 `Sec-Fetch-Site` 且无 `Origin` 的调用方不是浏览器页面（`curl`、脚本、测试），此时回环可达性本身就是访问模型（与本地 GUI 其余部分一致），直接放行——浏览器一定发这两个头之一，所以这条口子对网页攻击不成立。判定真值在 `image-handoff.ts` 的 `sameOrigin()`。把 GUI 绑到非回环网卡时必须同步放宽 `image-handoff.ts` 的 `loopbackHost`。
 - 识图路径（交接目录名）只接受**单段**目录名：空值、超长、`/`、`\`、NUL、`.`、`..` 一律拒绝（`400 IMAGE_SUBDIR_INVALID`）。因此它无法把图片落点带出会话工作目录。
 
@@ -613,8 +613,7 @@ issue #26 把桥手抄的 31 条内核语义入口换成了「内核端点 + 描
 `plugin-install` / `plugin-install-status` / `plugin-remove` / `plugin-update` /
 `plugin-versions` / `plugin-registries` / `plugin-settings`）最终调用的是内核
 `pluginManager/*`，其中 `installBundle` / `updateBundle` 会让宿主**执行新代码**。
-这条攻击面不是新开的（`REST /api/v1/settings/plugins` 一直允许有 `settings.write`
-的设备这么做），但阶段 7 把它挪到了通用面上，因此约束必须写清楚：
+这条攻击面不是新开的（`REST /api/v1/settings/plugins` 在 4.5.x 前一直允许有 `settings.write` 的设备这么做，现已删除），但阶段 7 把它挪到了通用面上，因此约束必须写清楚：
 
 - **权限**：3.0 起已无 scope 概念，配对设备对全部十条帧全权限；旧版 `settings.read`/`settings.write` 门槛与 `DEFAULT_DEVICE_SCOPES` 已取消。
 - **单一路径**：帧 → 端点只有 `kernel-allowlist.ts` 的 `KERNEL_FRAME_CALLS` 一张表，

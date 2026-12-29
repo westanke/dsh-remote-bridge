@@ -1,6 +1,35 @@
 > **历史说明：`dsh-companion` 已停止更新（2026-11-28）。** 本文件里提到它、以它为验证对象或
 > 兼容对象的条目都是历史记录，不再要求与它同步；当前唯一在更新的客户端是 `dsh-Chat`。
 
+## 4.5.2 · 适配 DSH 0.4.0-rc.1 + REST 继续退役 + client-brief 迁 systemPrompt.context（2026-12-29 发布）
+
+- **DSH 0.4.0-rc.1 兼容（LOCAL-08）**：`engines.dsh` 去掉 `<0.4.0` 上界放宽为 `>=0.3.0-rc.1`；
+  `src/index.ts` 用 `defaultEnvironmentId` + `environments` 的主目录取工作区路径（`Workspace.path` 已移除）；
+  `kernel-allowlist.ts` / `kernel-call.ts` 把下线的 `session/search` 映射到流式 `session/searchStream`
+  并归一为 `{items, hasMore}`，`kernel-endpoints` 帧带 `aliases` 让旧客户端透明续用；
+  `kernel-contracts.ts` / `kernel-views.ts` 适配 0.4.0 工作区投影与历史分页端点。
+  设置入口由 `settings.section` 迁到插件页 `plugins.tab`（id `dsh-remote-bridge`，order -1）。
+- **0.4.0 多目录环境帧（LOCAL-09，能力位 `workspace-environments-v1`）**：新增
+  `environment-view` / `environment-set` / `environment-check` 三帧（统一 `{ok, value|error}` 信封）；
+  `environment-set` 对每条 `resources[].path` 先做 realpath + 授权根校验，越界回
+  `WORKSPACE_OUTSIDE_ROOT`（403）且内核收不到请求。
+- **REST 继续退役（4.5.x）**：删除 `GET /roots`、`GET /roots/resolve`、`GET /debug/host-services`
+  （改走 `roots-list` / `root-resolve` → `root-resolved` / `host-diagnostics` 帧），删除
+  `/trash` 与 `/trash/{id}/restore`（改走既有 `trash-list` / `trash-restore` 帧），删除
+  插件清单 REST（`GET/PATCH /settings/plugins`）与 `plugin-inventory-v1` / `plugin-toggle-v1`
+  能力位及 `routes/plugins.ts`、`plugin-inventory.ts`、`client/plugins.tsx`。`/roots/{rootId}/entries|content`
+  仍为永久例外。`openapi.yaml` 只剩 7 条路径。
+- **client-brief 迁 `systemPrompt.context`**：`X-DSH-Client` 画像不再拼进用户消息首行，改为按会话
+  经可选 `ctx.inject(['systemPrompt'])` 动态注册 runtime-context（name `dsh-remote-bridge:client-brief`，
+  order `getContextOrder('PLUGIN_CLIS')` 缺省 230，`interpolate:false`）；内核 `RuntimeContextProjection`
+  按快照 diff 只在画像变化时重注，电脑端 UI 默认折叠显示「上下文」行；`message` / `message-finish`
+  帧在 prompt 前上报画像，用户 content 原样透传，不进静态 `inject`。
+- **文档与契约**：`ws-protocol.ts` / `asyncapi.yaml` / `openapi.yaml` / `API.md` / `INTERFACES.md` /
+  `STRUCTURE.md` / `SECURITY.md` / `COMPATIBILITY.md` / `PITFALLS.md` / 根 README 双语同步；
+  `tests/ws-roots-frames.spec.ts` 新增，旧 REST 断言迁移到帧。
+- 验证：`pnpm check` 全绿（typecheck + 139 文件 / 1705 passed / 3 skipped + docs:check + build）；
+  配套客户端 `dsh-Chat` 3.4.0。
+
 ## 4.5.1 · 修复手机端 Git 工作区路径解析（2026-12-28 发布）
 
 - 真机验收发现：`ws-handler.ts` 给 `GitService` 注入的 `resolveCwd` 直接返回

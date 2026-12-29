@@ -53,19 +53,20 @@ jobs:
         # 全局稀缺（实测连续 7 次排队 15min 被平台 cancel，steps=[]/runner=none，
         # 从未执行），让整个 run 恒红、掩盖 core macOS 已绿的事实。
         os: [ubuntu-latest, windows-latest]
-        # 与 package.json 的 engines.dsh（>=0.3.0-rc.1 <0.4.0）对齐。
+        # 与 package.json 的 engines.dsh（>=0.3.0-rc.1）对齐。
         #
-        # 为什么现在只有一档：`0.3.0-rc.1` 是这条区间的**唯一**已发布版本 ——
-        # 模型目录搬到 `models` 命名空间是 0.3.0 才发生的破坏性变更，0.2.x 已不在
-        # engines 区间内（用 2.28.0）。等 0.3.0 正式版 / 后续 rc 出来再补第二档；
-        # 区间上限 `0.4.0` 目前靠「内核若再改端点，这一档会红」来守。
+        # 两档：下界 `0.3.0-rc.1`（模型目录搬到 `models` 命名空间发生处）与当前最新
+        # `0.4.0-rc.1`（`Workspace.path` 移除 / `session/searchStream` / 多目录环境）。
+        # 0.2.x 已不在 engines 区间内（用桥 2.28.0）。
         #
         # ref 钉 commit（不钉 tag）：tag 是可移动的引用，钉 commit 才能保证
         # 「今天这一档过」明天还指向同一份代码。该 commit 由
-        # `git ls-remote --tags upstream` 核对过，对应上游 tag dsh-v0.3.0-rc.1。
+        # `git ls-remote --tags upstream` 核对过。
         dsh:
           - version: 0.3.0-rc.1
             ref: bb6cdc38265d7e445b9ae6e18ff025cc918a9b87
+          - version: 0.4.0-rc.1
+            ref: a27af8b2726eccfcbdbffc1c79b5100248bb81bc
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -102,8 +103,8 @@ jobs:
           # 声明 >=0.2.2-rc.1 <0.3.0，矩阵却还停在 0.2.1-rc.2 ⇒ 「声明支持区间」
           # 与「实际测过的区间」不一致，后面任何 inject 改动都会在 CI 上骗人。
           #
-          # 2026-12-13（issue #36）区间换成 >=0.3.0-rc.1 <0.4.0，矩阵收回一档：
-          # 0.3.0-rc.1 是这条区间里唯一的已发布版本。等 0.3.0 正式版出来再补第二档。
+          # 2026-12-13（issue #36）区间换成 >=0.3.0-rc.1 <0.4.0，矩阵收回一档；
+          # 2026-12-29 去掉上界并补回 0.4.0-rc.1 档（LOCAL-08）。
           ref: ${{ matrix.dsh.ref }}
           path: deepseek-harness
       - working-directory: deepseek-harness

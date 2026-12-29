@@ -1,7 +1,7 @@
 /**
  * 授权根清单与绝对路径解析帧（/ws/mobile）：`roots-list` / `root-resolve`。
  *
- * 3.0.x REST 退役：原 `GET /api/v1/roots` 与 `GET /api/v1/roots/resolve` 已从 REST
+ * 4.5.x REST 退役：原 `GET /api/v1/roots` 与 `GET /api/v1/roots/resolve` 已从 REST
  * 面删除，这两帧是它们的唯一替代（新能力只进帧，见 AGENTS.md §1.1）。语义与 REST
  * 逐条对齐：
  *

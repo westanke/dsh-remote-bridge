@@ -5,12 +5,12 @@
 | 组件 | 支持范围 | 验证方式 |
 | --- | --- | --- |
 | Node.js | `^22.19.0 || >=24.0.0` | CI 22.19 和 24 |
-| DSH | `0.3.0-rc.1` 起（`engines.dsh` 声明 `>=0.3.0-rc.1`，含 `0.4.0-rc.1` 及后续）。**`0.2.x` 内核不再支持，请继续用桥 `2.28.0`** —— `0.3.0-rc.1` 把模型目录从 `session` 命名空间搬到 `models`、从 `SessionController` 搬到 `modelController`（issue #36），桥按破坏性变更处理，不做双端点回落；`0.4.0` 的 `Workspace.path` 移除、`session/search`→`session/searchStream`、`session/page` 移除、`workspace/follow` environments 已按运行时能力适配 | tarball profile 安装、配置组合和真实启动；CI 内核档位 `0.3.0-rc.1` 与 `0.4.0-rc.1` |
+| DSH | `0.3.0-rc.1` 起（`engines.dsh` 声明 `>=0.3.0-rc.1`，含 `0.4.0-rc.1` 及后续）。**`0.2.x` 内核不再支持，请继续用桥 `2.28.0`** —— `0.3.0-rc.1` 把模型目录从 `session` 命名空间搬到 `models`、从 `SessionController` 搬到 `modelController`（issue #36），桥按破坏性变更处理，不做双端点回落；`0.4.0` 的 `Workspace.path` 移除、`session/search`→`session/searchStream`、`session/page` 移除、`workspace/follow` environments 已按运行时能力适配 | tarball profile 安装、配置组合和真实启动；CI 内核档位 `0.3.0-rc.1` 与 `0.4.0-rc.1`（0.4.0-rc.1 已本地单测/类型验证，真机激活待验） |
 | Windows | Windows Server 2022 / Windows 11 | `windows-latest` |
 | macOS | GitHub 当前 macOS runner | `macos-latest` |
 | Linux | Ubuntu 当前 LTS runner | `ubuntu-latest` |
 | Android | Android 7.0（API 24，Flutter `minSdk`）及以上；compile/target SDK 36 | 真机装机（vivo / 华为）、签到与聊天端到端；CI `flutter analyze` + `flutter test` |
-| dsh-Chat | Flutter `app/`：**1.0.64+65 已发版**（Android；iOS 由 GitHub Actions 出未签名 IPA；HarmonyOS 走 Flutter-OH 同一套 Dart 代码） | 与 bridge **2.28.0** 联调通过：局域网 / 公网隧道 / iroh 三路、App 三档语言、`X-DSH-Client` 简报；鸿蒙与 Android 均真机验证。桥 `3.0.0`（内核 0.3.0-rc.1）侧的联调见下方「内核版本门槛」 |
+| dsh-Chat | Flutter `app/`：**当前 3.4.x**（Android；iOS 由 GitHub Actions 出未签名 IPA；HarmonyOS 走 Flutter-OH 同一套 Dart 代码） | 与 bridge **≥ 4.5.2** 配合（局域网 / 公网隧道 / iroh 三路、三档语言、`X-DSH-Client` 简报）；鸿蒙与 Android 均真机验证 |
 | dsh-Go | 原生插件协议 `v: 1`；开发基线 App `1.2.0+1`（清单未写 `minApp`，桥接按自身能力裁决） | 清单与中英视图过 App 侧 `node sdk/plugin-kit/bin/check.mjs`；**真机联调待实测** |
 
 dsh-Chat 的协议基线为 bridge ≥ 2.10.0（协议 v3，子协议 `dsh-mobile-v1`），Android 产物名 `dsh-Chat-v<VER>.apk`；下载页见 [GitHub Releases](https://github.com/westanke/dsh-Chat/releases) · [Gitee Releases](https://gitee.com/westanke/dsh-Chat/releases)。收录本身不新增协议能力，也不代表上表之外已完成实测。
@@ -48,7 +48,7 @@ dsh-Chat 的协议基线为 bridge ≥ 2.10.0（协议 v3，子协议 `dsh-mobil
 | --- | --- | --- |
 | REST 已弃用端点 **47 个** + 有帧替代的活跃端点 **5 个**（工作区写、子会话历史、会话模型别名） | 3.0.x 已从 `openapi.yaml`、路由 handler 与文档中一并删除，旧路径返回 404；替代帧逐条见 [API.md](API.md) §1。迁移窗口已随 3.0.0 结束 | **已移除（3.0.x）** |
 | REST 暂缓删除 **2 个**：`POST /chat/sessions/{sessionId}/messages`（大消息）、`GET /settings/namespaces` | 3.0.x 已删除，改走 `message-open`/`message-chunk`/`message-finish` 与 `settings-namespaces` 帧 | **已移除（3.0.x）** |
-| `GET /roots`、`GET /roots/resolve`、`GET /debug/host-services` | 3.0.x 已从 `openapi.yaml`、路由 handler 与文档删除，旧路径返回 404/401；替代帧 `roots-list` / `root-resolve` → `root-resolved` / `host-diagnostics`（见 [API.md](API.md) §1） | **已移除（3.0.x）** |
+| `GET /roots`、`GET /roots/resolve`、`GET /debug/host-services`、`/trash`、`/trash/{id}/restore`、`GET`/`PATCH /settings/plugins` | 4.5.x 已从 `openapi.yaml`、路由 handler 与文档删除，旧路径返回 404；替代帧 `roots-list` / `root-resolve` → `root-resolved` / `host-diagnostics` / `trash-list` / `trash-restore` 与插件帧或 `kernel-call`（见 [API.md](API.md) §1） | **已移除（4.5.x）** |
 | `/api/v1/events`（广播 WS，非 SSE） | 只作 `/ws/mobile` 断线兜底 | 不早于 3.0.0，与 REST 同步评估 |
 | 例外（`/manage/*`、图片与裸路由、roots 字节读写 `entries`/`content`、附件字节、`healthz` 探针、配对交换与 auto-pair） | 没有帧等价物，或 HTTP 语义本身就是需求，保留；roots 清单/解析与 debug 探针已改走帧，设置面/子会话历史/工作区写已随本次删除出表 | 不计划移除 |
 
@@ -57,8 +57,9 @@ dsh-Chat 的协议基线为 bridge ≥ 2.10.0（协议 v3，子协议 `dsh-mobil
 （历史 `dsh-companion` 安装不作为阻塞，见 `AGENTS.md` §3.5）。2026-12-29 复核发现 `dsh-Chat` 里仍保留
 5 处**对已删端点的死回落**（`PATCH /chat/workspaces/{id}`、`GET /chat/sessions/{id}/questions`、
 `GET /chat/sessions/{lead}/subagents/{id}/messages`、`agent-presets`、`settings/plugins`），一律返回 404，
-已在 `dsh-Chat` 侧同步删除；桥侧 `openapi.yaml` 登记的 10 条路径全部为永久例外（见 `API.md` §3），
-没有可继续下线的 REST。
+已在 `dsh-Chat` 侧同步删除；桥侧 `openapi.yaml` 登记的 7 条路径全部为永久例外（见 `API.md` §3）：`/healthz`、`/pairings/exchange`、
+`/devices/auto-pair`、`/roots/{rootId}/entries`、`/roots/{rootId}/content`、`/image-handoff`、
+`/attachments/{attachmentId}`，没有可继续下线的 REST。
 
 当前 npm 上的旧版 DSH 包存在未发布的内部依赖，独立插件开发仓库设置 `auto-install-peers=false`；插件不在运行时导入这些包，而由已启动的 DSH Host 通过 Cordis service 注入 `apiProxy` 和 `webServer`。
 

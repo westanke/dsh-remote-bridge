@@ -1,12 +1,23 @@
 ## 当前版本 / 当前基线
 
-- **当前版本**：`4.1.1`（2026-12-18 发布）；上一版 `4.1.0`（2026-12-18）。本版修复 DevBridge 勾选后自动取消（默认隧道名含点号被 CLI 拒绝）与 settings 响应回显完整 API Key；内核基线仍为 DSH `0.3.0-rc.1`（issue #36，
-  **破坏性**：`engines.dsh` 抬到 `>=0.3.0-rc.1`（LOCAL-08 起不再设 `<0.4.0` 上界），内核 `0.2.x` 请留在 `2.28.0`）
-- **DSH 内核基线**：`dsh-v0.3.0-rc.1`（commit `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`）
-- **测试集**：139 个测试文件 / **1682 个用例**（`pnpm check` 全绿，另 3 skip）
+- **当前版本**：`4.5.2`（2026-12-29 发布）；上一版 `4.5.1`（2026-12-28）。本版要点：
+  适配 DSH `0.4.0-rc.1`（`engines.dsh` 去 `<0.4.0` 上界、`defaultEnvironmentId` +
+  `environments` 取工作区路径、`session/search` → `session/searchStream` 兼容别名）；
+  新增 `environment-view` / `environment-set` / `environment-check` 三帧（能力位
+  `workspace-environments-v1`）；`GET /roots`、`/roots/resolve`、`/debug/host-services`
+  改走 `roots-list` / `root-resolve` → `root-resolved` / `host-diagnostics` 帧；
+  `client-brief` 从用户消息首行迁到 `systemPrompt.context` runtime-context
+  （内核快照 diff 去重）；REST 再退役 `/trash`、`/trash/{id}/restore` 与插件清单
+  `GET/PATCH /settings/plugins`（改走 `trash-list`/`trash-restore` 帧与插件帧 / `kernel-call`）。
+  详见 `CHANGELOG-DEV.md` 的 4.5.2 条目。
+- **DSH 内核基线**：开发基线最小 `0.3.0-rc.1`（`dsh-v0.3.0-rc.1`），`0.4.0-rc.1` 已适配
+  （本地单测/类型验证，真机激活待验）；内核 `0.2.x` 请留在桥 `2.28.0`
+- **测试集**：139 个测试文件 / **1705 个用例**（`pnpm check` 全绿，另 3 skip）
 
 ## 版本流水（新在前）
 
+- **v4.5.2 · 适配 DSH 0.4.0-rc.1 + REST 继续退役 + client-brief 迁 systemPrompt.context（2026-12-29 发布）**：
+  见顶部当前版本条目与 `CHANGELOG-DEV.md` 的 4.5.2 条。
 - **v3.0.0 · DSH 0.3.0-rc.1 适配（破坏性）**：三条端点随内核迁移
   （`session/modelCatalog` → `models/catalog`、`session/initializeDefaultModel` → `models/initializeDefaultModel`、
   `session/canOpenWorkspacePath` → `desktopFiles/canOpen`），只认新端点、不做双端点回落；

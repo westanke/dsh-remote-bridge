@@ -238,7 +238,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/provider-url-policy.ts` | ≈190 行 | 供应商 baseURL 地址策略（纯函数） |
 | `src/host/device-identity.ts` | ≈200 行 | 设备身份探测（纯函数） |
 | `src/host/cloudflared.ts` | ≈430 行 | 隧道与二进制下载 |
-| `src/host/client-brief.ts` | ≈250 行 | 客户端环境申报（`X-DSH-Client`）解析、一行简报（含屏幕/语言适配指令）与会话级去重；纯函数 + 一个小 Map |
+| `src/host/client-brief.ts` | 353 行 | 客户端环境申报（`X-DSH-Client`）解析；按会话存画像与语言，经 `systemPrompt.context`（`attachClientBriefContext`）注入 runtime-context；纯函数 + 一个小 Map |
 | `src/host/i18n.ts` | ≈40 行 | 主机侧语种判据（`Accept-Language` → zh/en）与 `pick`；图片交接与简报共用 |
 | `src/host/tunnel-listener.ts` | ≈215 行 | 隧道专用数据端口（issue #26 阶段 0.2）：端口分离的唯一落点，cloudflared 指向它 |
 | `src/client/workspace.tsx` | ≈473 行 | 面板外壳（拆卡前是 1308 行的巨型组件） |
@@ -283,7 +283,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/auth.ts` | file | 设备 token / loopback admin 鉴权与限流 |
 | `src/host/stat-metadata.ts` | file | 文件元数据对外取整（ADR-0013）：`modifiedAtOf(info)` 把 `mtimeMs` 的 100ns 小数 `Math.floor` 成整数毫秒，根解析/文件列表/内容/ETag/WS 传输六处共用 |
 | `src/host/capabilities.ts` | file | 能力位清单与 connection.ready 载荷 |
-| `src/host/client-brief.ts` | file | 客户端环境申报（`X-DSH-Client`）：解析画像、压成一行 `[client-brief]`（含屏幕/语言适配指令）、按会话去重；坏输入静默退化 |
+| `src/host/client-brief.ts` | file | 客户端环境申报（`X-DSH-Client`）：解析画像、按会话存画像与语言；`attachClientBriefContext` 经 `systemPrompt.context` 注入一行 `[client-brief]`（含屏幕/语言适配指令），由内核快照 diff 去重；坏输入静默退化 |
 | `src/host/i18n.ts` | file | 主机侧语种判据：`localeOf(accept-language)` → zh/en，`pick` 按语种取一句；图片交接与环境简报共用 |
 | `src/host/bff-rest.ts` | file | 历史遗留的 REST BFF 薄路由层（router 仍引用）；九条路由等 REST 对等端点 3.0 已退役，仅供内部 |
 | `src/host/bff-schedule.ts` | file | REST 定时任务（五段 Vixie cron 与 IANA 时区校验、内核记录↔REST cron 视图映射、PATCH 局部更新） |
@@ -313,7 +313,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/chat-contracts.ts` | file | 会话 adapter 的契约面（issue #26 阶段 9，597 行）：`DshApiProxy` 与全部视图类型/常量（原 13–482 行逐字搬入）+ `ChatAdapterInternals`（五族混入对象的 `this` 类型）+ `unwrapDsh`/`isRecord`/`approvalRisk`/`redactApprovalText`；根匹配（`matchRoot`/`matchRootResolved`）的**实现**在 `root-resolver.ts`，这里只**再导出**（导入路径不变） |
 | `src/host/chat/` | dir | 会话 adapter 按端点族拆的混入模块（issue #26 阶段 9，2026-11-19 自 chat-adapter.ts 拆出）：方法体逐字搬入，`this` 统一 `ChatAdapterInternals` |
 | `src/host/chat/assistant-images.ts` | file | 助手消息里的图片（258 行）：把正文里的 `[Image: source: …]` / `![](…)` 换成客户端认识的 `{type:'image', attachment:{attachmentId}}` 块，字节登记在桥侧索引（内核不认识桥合成 ref）；`registerAssistantImage`/`lookupSyntheticAttachment`/`splitImageMarkers`/`expandAssistantImages`。**认包装形状**（`{event:{…}}` 与 WS 的 `{type:'event',event:{…}}`）与**纯字符串正文** |
-| `src/host/chat/assistant-media.ts` | file | 助手消息里的媒体路径（视频/音频/svg）：把正文里的绝对路径换成 `{type:'media', mediaType, path, name}` 块（ADR-0012），**不碰文件系统**——客户端拿 path 走 `roots/resolve` + `roots/{id}/content`（带 Range）；`splitMediaPaths`/`expandAssistantMedia`。只认 `assistant/message`，包装形状与字符串正文同 `assistant-images.ts` |
+| `src/host/chat/assistant-media.ts` | file | 助手消息里的媒体路径（视频/音频/svg）：把正文里的绝对路径换成 `{type:'media', mediaType, path, name}` 块（ADR-0012），**不碰文件系统**——客户端拿 path 走 `root-resolve` 帧 + `roots/{id}/content`（带 Range）；`splitMediaPaths`/`expandAssistantMedia`。只认 `assistant/message`，包装形状与字符串正文同 `assistant-images.ts` |
 | `src/host/chat/session-cache.ts` | file | 会话列表 / 模型清单短 TTL 缓存（整改项 A/E）：`cachedSessions`(3s)/`cachedModels`(10s)/`invalidateSessions`/`invalidateModels`/`clearCaches`；键含排序后的会话/模型标识（3.0 起 rootIds 已取消）；同键单飞 + 失败退 10 分钟内的上一份（内核慢一拍时抽屉不整片报错） |
 | `src/host/chat/access.ts` | file | 可见性/授权根/事件接入（581 行）：`isSessionAuthorized`/`startEvents` + 私有 `requireSession`/`rememberVisibility`/`requireWorkspace`/`visibleWorkspaces`（async，根匹配走 `matchRootResolved`）/`requireAuthorizedRoot`/`authorizedRoots`/`sessionRootId`/`commandAgent` + `normalizeDshEvent`/`turnFailureOf`/`hasReplyContentOf` |
 | `src/host/chat/content.ts` | file | 会话内容：`prompt`/`uploadAttachment`/`uploadAttachmentStream`/`openAttachment`/`readAttachment`/`openHandoffImage`/`readHandoffImage`（`AttachmentSource` = 路径+size 或字节，ADR-0013） |
@@ -362,7 +362,7 @@ host services 之上重建 0.1.x 的 `apiProxy` 面容，让 `chat-adapter` / `s
 | `src/host/routes/devbridge.ts` | file | DevBridge 隧道域：manageDevbridge 路由块（status/settings/start/stop），start 搭车出配置码 |
 | `src/client/cards/iroh.tsx` | file | iroh 隧道分区（开关 / relay 选择 / 启动停止 / ticket），挂在「公网服务」卡内 |
 | `src/client/cards/devbridge.tsx` | file | DevBridge 隧道分区（开关 / 有效期 / 启动停止；隧道名一律用纯 ASCII 自动名），挂在「公网服务」卡内；不收 API Key |
-| `src/host/routes/devices.ts` | file | 设备域路由块：devices/self 与 /manage 设备、配对、访问面管理 |
+| `src/host/routes/devices.ts` | file | 设备域路由块：/manage 设备、配对、访问面管理（`devices/self` 已删，设备档案走 `hello`） |
 | `src/host/routes/files.ts` | file | 文件域：roots 字节读写（entries/content）+ image-handoff/attachments 路由块 + requireRoot/authorizedRoots/dispatchEntries/dispatchContent（`GET /roots`、`GET /roots/resolve` 已删，改走 ws-roots 帧） |
 | `src/host/routes/rendezvous.ts` | file | 会合服务管理面：/manage/rendezvous/status·login·logout·enable·publish |
 | `src/host/rendezvous/` | dir | 会合服务：把当前可达地址加密上报到公开 Gitee 文件（2026-12-06） |

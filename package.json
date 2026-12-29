@@ -1,6 +1,6 @@
 {
   "name": "dsh-remote-bridge",
-  "version": "4.5.1",
+  "version": "4.5.2",
   "description": "手机远程操控 DeepSeek Harness：看会话、继续聊、点审批、管文件，无需公网 IP。配 dsh-Chat 客户端（Android / iOS / 鸿蒙）。",
   "type": "module",
   "packageManager": "pnpm@11.19.0",

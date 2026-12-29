@@ -171,7 +171,7 @@ export type ClientFrameType =
   | 'file-download-cancel'
   | 'file-resolve'
   | 'file-list'
-  // 授权根清单与绝对路径解析（3.0.x REST GET /api/v1/roots、GET /api/v1/roots/resolve 退役后的唯一通道）。
+  // 授权根清单与绝对路径解析（4.5.x REST GET /api/v1/roots、GET /api/v1/roots/resolve 退役后的唯一通道）。
   // 只回 rootId / 根内相对路径与文件元数据，绝不回显宿主绝对路径。
   | 'roots-list'
   | 'root-resolve'
@@ -185,7 +185,7 @@ export type ClientFrameType =
   | 'trash-list'
   | 'trash-restore'
   | 'host'
-  // 宿主服务注入面诊断（3.0.x REST GET /api/v1/debug/host-services 退役后的唯一通道）。
+  // 宿主服务注入面诊断（4.5.x REST GET /api/v1/debug/host-services 退役后的唯一通道）。
   // 只在已鉴权连接上可用；本构建未注入报告时回 NOT_FOUND。
   | 'host-diagnostics'
   | 'default-model'

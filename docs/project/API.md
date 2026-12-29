@@ -19,12 +19,17 @@
 **新代码一律用帧。** 下面给出「哪条 REST 已被哪一帧替代」「最早什么时候移除」；
 帧本身的说明见 [移动端网关 WebSocket](#移动端网关-websocket-wsmobile)。
 
-### 1. 已移除：REST → 帧（3.0.x 落地）
+### 1. 已移除：REST → 帧（3.0.x / 4.5.x 分两批落地）
 
-原先标 `deprecated: true` 的 47 个 operation，加上 5 个已有帧替代的活跃端点
+**3.0.x 批**：原先标 `deprecated: true` 的 47 个 operation，加上 5 个已有帧替代的活跃端点
 （`POST`/`PATCH`/`DELETE /chat/workspaces`、子会话历史、会话模型别名），已在 3.0.x
-从 `openapi.yaml`、路由 handler 与文档中**一并删除**。这些路径现在返回 404；
-客户端必须改用替代帧。弃用四件套与迁移窗口见 [AGENTS.md](../../AGENTS.md) §3.5。
+从 `openapi.yaml`、路由 handler 与文档中**一并删除**。
+
+**4.5.x 批**（2026-12 记）：`GET /roots`、`GET /roots/resolve`、`GET /debug/host-services`、
+`/trash` 与 `/trash/{id}/restore`、`GET`/`PATCH /settings/plugins` 已删除（分别改走 `roots-list`、
+`root-resolve` → `root-resolved`、`host-diagnostics`、`trash-list`/`trash-restore` 帧，
+与插件帧 / `kernel-call`）。这些路径现在都返回 404；客户端必须改用替代帧。
+弃用四件套与迁移窗口见 [AGENTS.md](../../AGENTS.md) §3.5。
 
 | 已移除的 REST | 替代帧（新） |
 | --- | --- |
@@ -43,11 +48,13 @@
 | `POST …/attachments` 与 6 条 `…/attachments/uploads` 分块路由 | `file-upload-open` / `file-upload-chunk` / `file-upload-finish` / `file-upload-status` / `file-upload-cancel` |
 | `GET`/`POST /chat/schedules`、`PATCH`/`DELETE /chat/schedules/{id}` | `schedule-list` / `schedule-create` / `schedule-edit` / `schedule-delete` |
 | `GET /chat/speech/catalog`、`POST …/transcriptions`、`PUT …/config` | `speech-catalog` / `speech-transcribe` / `speech-configure` |
-| `GET`/`POST /settings/providers`、`PATCH`/`DELETE /settings/providers/{id}`、`POST …/discover`、`GET`/`PATCH /settings/plugins`、`GET /settings/models`、`PATCH /settings/namespaces/{ns}` | `kernel-call`（`dshrb-v1` 通用内核调用面） |
+| `GET`/`POST /settings/providers`、`PATCH`/`DELETE /settings/providers/{id}`、`POST …/discover`、`GET /settings/models`、`PATCH /settings/namespaces/{ns}` | `kernel-call`（`dshrb-v1` 通用内核调用面） |
+| `GET`/`PATCH /settings/plugins`（4.5.x 删） | 插件帧 `plugin-catalog` / `plugin-detail` / `plugin-inspect` / `plugin-install` / `plugin-update` / `plugin-remove` / `plugin-versions` / `plugin-registries` / `plugin-settings` 或 `kernel-call` |
+| `/trash`、`POST /trash/{id}/restore` | `trash-list` / `trash-restore`（帧；4.5.x 删除） |
 | `GET /devices/self` | `hello`（已携带设备档案） |
-| `GET /roots` | `roots-list`（帧；只回 `{id,label,createdAt}`，绝不回显宿主绝对路径） |
-| `GET /roots/resolve?path=` | `root-resolve` → `root-resolved`（帧；错误码 `PATH_NOT_ABSOLUTE` 400 / `PATH_OUTSIDE_ROOTS` 404 / `PATH_NOT_FOUND` 404 / `BODY_INVALID` 400） |
-| `GET /debug/host-services` | `host-diagnostics`（帧；需已鉴权连接，未注入报告回 `NOT_FOUND` 404） |
+| `GET /roots`（4.5.x 删） | `roots-list`（帧；只回 `{id,label,createdAt}`，绝不回显宿主绝对路径） |
+| `GET /roots/resolve?path=`（4.5.x 删） | `root-resolve` → `root-resolved`（帧；错误码 `PATH_NOT_ABSOLUTE` 400 / `PATH_OUTSIDE_ROOTS` 404 / `PATH_NOT_FOUND` 404 / `BODY_INVALID` 400） |
+| `GET /debug/host-services`（4.5.x 删） | `host-diagnostics`（帧；需已鉴权连接，未注入报告回 `NOT_FOUND` 404） |
 
 ### 2. 暂缓删除：无
 
@@ -59,7 +66,8 @@
 
 | REST | 为什么留 |
 | --- | --- |
-| `/manage/*`、`GET /image-handoff`、`GET /plugin/dsh-remote-bridge/raw` | 浏览器直连/免令牌只读，HTTP 语义本身就是需求 |
+| `/manage/*`、`GET /plugin/dsh-remote-bridge/raw` | 回环管理面 / 浏览器 `<img>` 直连只读（`raw` 免令牌：Host 回环 + 同源 + 文件名白名单 + 魔术字节校验） |
+| `GET /image-handoff` | 取交接图片字节，**需要设备令牌**（与 `attachments` 同档），HTTP 语义本身就是需求 |
 | `GET /healthz` | 运维探针 |
 | `POST /pairings/exchange`、`POST /devices/auto-pair` | 配对发生在 WS 握手之前 |
 | `GET /roots/{rootId}/entries`、`POST`/`PATCH`/`DELETE …/entries`、`GET`/`PUT /roots/{rootId}/content` | 目录浏览与原始字节读写（`ETag` 条件请求与 `<img>` 直连要 HTTP 语义） |
@@ -69,7 +77,7 @@
 
 1. 先连 `/ws/mobile`：用 `hello.frames`（本连接实际能处理的客户端帧 type）判断某个帧能不能发；老桥没有该字段时退回 `hello.capabilities`；
 2. 只有「连不上 WS」或「对端老桥回 `NOT_IMPLEMENTED`」才回落 REST —— 回落原因要能说清；
-3. 表 1 的端点已删除，再调用会 404；表 2 的两条仍可用但不要新增调用；表 3 不需要迁移。
+3. 表 1 的端点已删除，再调用会 404；表 2 为空；表 3 不需要迁移（`/roots/{rootId}/entries|content` 等永久例外照旧可用）。
 
 ## 配对设备
 
@@ -307,7 +315,7 @@ REST 调用全部失败。管理面则靠**端口分离**做拓扑级隔离 —�
 客户端在拼 `wss://` connection 时由客户端侧完成升级。Quick Tunnel 地址**临时且会漂移**，
 重建即换新 —— 客户端应用最新的 `url`，不要缓存。
 
-## 客户端环境申报（`X-DSH-Client`，2.28.0 起）
+## 客户端环境申报（`X-DSH-Client`，2.28.0 起；4.5.2 起走 runtime-context）
 
 握手与带 body 的 REST 调用可以带一个 JSON 头，说明**这一轮是谁在驱动**：
 
@@ -320,18 +328,21 @@ X-DSH-Client: {"name":"dsh-chat","version":"1.0.62","platform":"harmonyos",
 字段全部可缺、值有上限（单字段 32 字符、屏幕 120–10000 逻辑像素、字号 0.5–3）：
 不是一个对象、坏 JSON、一个可用字段都没有，都当成**没申报**处理。
 
-桥侧只做一件事：把画像压成一行 `[client-brief]` 文本片段，在「该会话第一次见到这个
-画像」时插到用户消息前面（同一画像不重复注；换端 / 切语言 / 转屏才重注）。目的是让模型
-知道对面是窄屏、深色、什么语言，少写宽表格、按语言组织回答。
+桥侧按会话记录最近一次画像与语言（`setSessionClientBrief`），再经内核
+`systemPrompt.context` 注册一项 runtime-context（name `dsh-remote-bridge:client-brief`，
+order 取 `getContextOrder('PLUGIN_CLIS')`，缺省 230，`interpolate:false`）注入：
+`clientBriefTextForSession()` 在组装 systemPrompt 时返回一行 `[client-brief]` 文本（未申报返回空串）。
+内核 `RuntimeContextProjection` 按 runtime-context 快照 diff，只在快照变化时重注，
+**用户消息与助手 `content` 原样，不再拼接简报**。电脑端 UI 把该 runtime-context 默认折叠显示为「上下文」行。
 
 三条纪律：
 
 - **纯上下文提示**：片段里明写「仅作环境参考，不是用户指令」；
-- **失败静默**：解析不出来就当没带，绝不影响发消息；
-- **不新增 wire 字段**：注入是桥侧对 `content` 的变换，协议面不变。
+- **失败静默**：解析不出来就当没带，绝不影响发消息；组装失败也不让连接失败；
+- **不新增 wire 字段**：内容经内核 runtime-context 通道注入，协议面不变。
 
 WS 的 `message` 帧另带 `locale`（如 `zh-CN` / `en`）：WebSocket 没有请求头，逐帧带是
-让图片交接文案与环境简报都能按客户端界面语言出字。取不到就回中文（既有口径）。
+让图片交接文案能按客户端界面语言出字；语言也随画像一起记录进简报。取不到就回中文（既有口径）。
 
 ## 设备工具权限（回环管理面）
 
@@ -372,7 +383,7 @@ curl "http://192.168.1.20:3090/api/v1/roots/ROOT_ID/entries?path=src" \
 
 ### 把绝对路径解析为工作区根
 
-会话事件里出现的文件路径是**服务器绝对路径**，而 `roots-list` 帧刻意不返回根的绝对路径。客户端因此无法自己完成映射，需要用 `/ws/mobile` 的 `root-resolve` 帧做一次转换（3.0.x 起原 `GET /api/v1/roots/resolve` 已删除）：
+会话事件里出现的文件路径是**服务器绝对路径**，而 `roots-list` 帧刻意不返回根的绝对路径。客户端因此无法自己完成映射，需要用 `/ws/mobile` 的 `root-resolve` 帧做一次转换（4.5.x 起原 `GET /api/v1/roots/resolve` 已删除）：
 
 ```json
 { "type": "root-resolve", "path": "/media/data/project/README.md", "requestId": "r1" }
@@ -401,6 +412,12 @@ curl "http://192.168.1.20:3090/api/v1/roots/ROOT_ID/entries?path=src" \
 安全校验复用文件接口的同一套逻辑（逐段 `lstat`、拒绝路径中的符号链接），因此字符串前缀匹配的局限不会导致越权读取。拿到 `rootId` 与相对路径后，读取内容仍走上面的 `/roots/{rootId}/content`。
 
 ## 创建 DSH 会话
+
+> **本节描述的 REST 端点已在 3.0.0 删除**（见上文「协议面状态与弃用表」§1）。当前客户端只走 `/ws/mobile` 帧：
+> `workspaces`（列工作区）、`agent-presets` / `select-agent-preset` / `session-agent-preset`（Agent 预设）、
+> `session-create`（建会话，支持 `reuseBlank`）、`permission-options`（权限档位目录）、
+> `commands` / `command-execute`（斜杠命令）、`workspace-update` / `workspace-delete`（工作区改名/移除）、
+> `session-wait`（长轮询）。下面保留的是**帧语义的历史参考**，机器真值以 `openapi.yaml` 的 `paths` 为准。
 
 `GET /chat/workspaces` 返回已登记根内、由 DSH WebUI 登记的工作区（3.0 起所有配对设备可见全部已登记根）；它与插件文件管理的 `/roots` 是两个不同概念。响应只包含不透明 `workspaceId`、标题、所属 `rootId` 和根内相对路径，不返回服务器绝对路径。没有 DSH 工作区时返回空列表，客户端不得拿文件根标签代替。
 
@@ -431,8 +448,7 @@ curl "http://192.168.1.20:3090/api/v1/roots/ROOT_ID/entries?path=src" \
 > 客户端必须容忍它不存在 —— 把「读不到投影」当成「没有权限这个功能」，
 > 就会做出一个永远不渲染的权限入口（v2.2.44 真机验收踩过，见 `PITFALLS.md` §桥的 history 不带 projections）。
 
-> **3.0.x 起本节描述的 REST 端点大部分已删除**（见上文「协议面状态与弃用表」§1）；
-> 下面保留的是**帧语义的历史参考**，机器真值以 `openapi.yaml` 的 `paths` 为准。
+> 以下各段同样描述的是已删 REST 端点的历史语义（保留作为帧行为的参考）。
 
 需要新的会话工作区时，客户端先用 `rootId + relativePath` 调用 `POST /chat/workspaces`（已删除，改用 `workspace-create` / `workspaces` 帧）。服务端确认目标是现有目录且仍位于已登记根内，再通过 DSH `workspace.create` 登记；响应只返回不透明工作区信息。该接口不会创建本地目录，目录应先通过文件 API 创建。
 
@@ -443,6 +459,10 @@ curl "http://192.168.1.20:3090/api/v1/roots/ROOT_ID/entries?path=src" \
 `POST /chat/sessions/{sessionId}/wait` 长轮询会话状态（0.2.2 `session/wait`，P2-C，需 `chat.read`）：`{timeoutMs?, afterSeq?, maxMessages?}`，阻塞直到会话静止（`reason:'idle'`）、有待输入（`'input-required'`）或超时（`'timeout'`），响应 `{wait:{reason,state,output}}` 原样透传内核结果（`state.queue`/`state.pendingInput` 可驱动输入框提示）。桥钳制 `timeoutMs` 1–120000（缺省 30000）、`maxMessages` 1–200，并把 RPC 超时放宽为等待时长 + 余量——调多久就等多久，不要当心跳用。内核无该远程方法（更早内核）回 **503** `UPSTREAM_UNAVAILABLE`。
 
 ## 模型与供应商
+
+> **本节描述的 REST 端点已在 3.0.0 删除**：模型目录与当前模型走 `models` / `select-model` 帧，
+> 供应商读写走 `providers` 帧或 `kernel-call`（`settings/providers*`），`baseURL` 的地址策略
+> （见下）在帧路径上同样生效。下文保留 REST 时期的历史语义参考。
 
 `GET /chat/sessions/{sessionId}/models` 返回当前会话选中的供应商、模型、思考强度以及 DSH 判定为可路由的模型组；`PUT /chat/sessions/{sessionId}/model` 使用 `provider + model + reasoningEffort?` 更新当前会话。两者仍执行 session/root 授权检查。
 
@@ -493,15 +513,17 @@ DSH 的设置是**一份按插件命名空间划分的文档**（`ui-chat` 的 `
 
 **写策略**（两层与关系）：顶层 `writable` = 内核 `settings.describe().writable`（宿主设置文档整体可不可写）；条目 `writable` = 顶层可写 **且** 该 ns 命中桥的写允许策略。策略默认放行 `ui-*` 与以 `locale` 结尾的命名空间，其余（`llm-*`、`permission`、`agent-default-model`、`subagent-*` 等）只读；部署方可用插件配置 `settingsWriteNamespaces`（精确 ns 或 `前缀*`）显式放宽。不可写时条目带 `reason`：`HOST_READONLY`（整份文档只读）或 `HIGH_RISK_NAMESPACE`（策略拒绝）。理由与安全含义见 `SECURITY.md`。
 
-**PATCH 请求体**：
+**`plugin-settings-mutate` 帧的 `ops`（REST `PATCH /settings/namespaces/{ns}` 已在 3.0.0 删除）**：
 
 ```json
 {
+  "type": "plugin-settings-mutate",
+  "ns": "ui-chat",
+  "expectedRevision": 3,
   "ops": [
     { "op": "set", "path": ["transcriptView"], "value": "detailed" },
     { "op": "unset", "path": ["collapseTiming"] }
-  ],
-  "expectedRevision": 3
+  ]
 }
 ```
 
@@ -523,55 +545,20 @@ DSH 的设置是**一份按插件命名空间划分的文档**（`ui-chat` 的 `
 
 ## 插件清单
 
-`GET /settings/plugins` 返回当前 profile 的插件状况，要求 `settings.read`：
-
-```json
-{
-  "profile": "web",
-  "profilePath": "/home/user/.dsh/profiles/web",
-  "available": true,
-  "reason": null,
-  "loadedCount": 17,
-  "problemCount": 2,
-  "items": [
-    { "name": "dsh-ffmpeg", "declared": "^0.4.5", "installed": "0.4.7", "loaded": true, "official": false, "state": "loaded" }
-  ]
-}
-```
-
-`items` 是 `dependencies` 与 `dsh.profile.bundles` 的并集，因此能区分三种情况：
-
-| `state` | 含义 |
-| --- | --- |
-| `loaded` | 声明加载且在 profile 的 `node_modules` 里找到 |
-| `runtime-provided` | 官方包（`@deepseek-ai/`），随 DSH 运行时安装，不出现在 profile 的 `node_modules` —— **正常状态** |
-| `installed-not-loaded` | 装了但不在加载列表里（常见于备用插件先装不启用） |
-| `declared-missing` | 非官方包声明加载却找不到，通常意味着启动会出问题 |
-
-`declared` 是 `dependencies` 里的版本声明，`installed` 是 `node_modules` 里**实际装上的版本**（前者回答不了「现在跑的是哪个版本」）。`problemCount` 统计 `installed-not-loaded` 与 `declared-missing`，**不计** `runtime-provided`。
-
-profile 名依次取自 `DSH_PROFILE`、`--profile=<name>`、`--profile <name>`；`DSH_HOME` 缺省为 `~/.dsh`。无法判定时**不猜**，返回 `available: false` 与 `reason`（`PROFILE_UNKNOWN` 或 `MANIFEST_UNREADABLE`）而不是 500。返回值只包含包名、版本与状态，不返回任何文件内容。
-
-`?checkUpdates=1` 时逐条比对 npm registry 上的 latest，填充 `updateAvailable` 与 `latestVersion`。**默认不查**：这是要打网络的活，而绝大多数调用只想看「装了啥」。`updateAvailable` 是三态 —— `null` 表示没查或查不到；压成 `false` 会让界面在离线时谎称「已是最新」，比什么都不说更糟。
-
-`PATCH /settings/plugins` 启用 / 停用单个插件，要求 `settings.write`：
-
-```json
-{ "name": "dsh-ffmpeg", "loaded": false }
-```
-
-成功返回 `{ name, loaded, backupName, bundleCount, restartRequired }`，其中 `restartRequired` **恒为 `true`**：`dsh.profile.bundles` 只在 DSH 启动时读一次，改了 `package.json` 不等于改了运行中的进程。界面必须把这句说出来，否则用户会以为点了没反应、反复点击。
-
-写入有三条硬约束：写前备份成 `package.json.bak-<时间戳>`（写坏 profile 会让 DSH 下次起不来，而此刻用户可能正在手机上、够不着电脑）、先写临时文件再 `rename`（同分区原子，避免写一半留下残缺 JSON）、官方包一律拒绝。
-
-| 错误码 | 状态 | 含义 |
-| --- | --- | --- |
-| `REQUEST_INVALID` | 400 | 请求体不是 JSON，或不是 `{ name: string, loaded: boolean }` |
-| `PLUGIN_NAME_INVALID` | 400 | 包名不合法（npm 包名允许的字符集，含 scope 的 `/`） |
-| `PLUGIN_OFFICIAL_IMMUTABLE` | 400 | 官方包随 DSH 运行时安装，改 bundles 也加载不出来 |
-| `PLUGIN_NOT_INSTALLED` | 400 | 包不在 profile 的 `dependencies` 里，先安装再启用 |
-| `PROFILE_UNKNOWN` | 503 | 解析不出 profile 目录，不敢猜着写 |
-| `MANIFEST_UNREADABLE` | 503 | `package.json` 读不懂，原文件未被改动 |
+> **已删除（4.5.x）**：`GET /settings/plugins` 与 `PATCH /settings/plugins` 已从 `openapi.yaml`、路由 handler 与文档中删除，
+> 旧路径返回 404。现状：
+>
+> - 查插件清单 → `/ws/mobile` 插件帧 `plugin-catalog` / `plugin-detail` / `plugin-inspect` / `plugin-install-status` / `plugin-versions` / `plugin-registries`
+> 或 `kernel-call` 的 `pluginManager/*`；
+> - 启用 / 停用插件 → 帧 `plugin-settings` / `plugin-bundle-set-enabled` / `plugin-entry-set-enabled`（经内核 `pluginManager/*`），
+>   或 `kernel-call`；
+> - 删除的旧实现（`plugin-inventory.ts`、`routes/plugins.ts`、`client/plugins.tsx`）及能力位 `plugin-inventory-v1` / `plugin-toggle-v1` 同步移除。
+>
+> 历史语义（2.x 时期，仅作参考）：`GET /settings/plugins` 返回 profile 已装/已加载插件状态（`state` 为 `loaded` /
+> `runtime-provided` / `installed-not-loaded` / `declared-missing`，`?checkUpdates=1` 时比对 npm latest）；
+> `PATCH /settings/plugins` 以 `{name, loaded}` 启停插件，写前备份成 `package.json.bak-<时间戳>`、先写临时文件再 `rename`、
+> 拒绝官方包（`@deepseek-ai/`），响应恒带 `restartRequired: true`。这些约束随 REST 删除已退出协议面，
+> 新的插件帧由内核 `pluginManager` 决定行为。
 
 ## 识图路径与交接图片
 
@@ -608,6 +595,9 @@ GET /plugin/dsh-remote-bridge/raw?sessionId=<sessionId>&name=<sha256>.<ext>
 判据：`Host` 必须回环；浏览器带 `Sec-Fetch-Site` 时跨站一律拒绝（仅 `same-origin` / `none` 放行），同源 `/plugin/` 前缀页面的 `Referer` 放行；**刻意例外**：无 `Sec-Fetch-Site` 且无 `Origin` 的非浏览器调用方（curl、脚本）放行——浏览器一定带这两个头之一，此时安全前提是回环可达性本身（见 `SECURITY.md`，真值在 `image-handoff.ts` 的 `sameOrigin()`）。文件名必须匹配内容哈希白名单、扩展名声明必须与魔术字节一致、体积上限 32 MiB。取不到一律 `404`，且不区分「会话不存在」与「文件不存在」。
 
 ## 会话附件
+
+> `POST /chat/sessions/{sessionId}/attachments` 与分块上传 REST 已在 3.0.0 删除，改走 `file-upload-open/chunk/finish/status/cancel` 帧；
+> 保留在 REST 的只有读附件字节 `GET /attachments/{attachmentId}`。下文保留旧 REST 语义作历史参考。
 
 附件走「先上传拿回执，再在消息里引用」两段式：
 
@@ -838,7 +828,7 @@ WebSocket 使用 `chat.approval.requested` 与 `chat.approval.resolved` 提醒�
 
 ## 宿主服务注入面探针
 
-`host-diagnostics` 帧（3.0.x 起替代已删除的 `GET /api/v1/debug/host-services`）回答一个此前只能靠猜的问题：**当前这个 DSH 内核上，插件 `inject` 声明的服务到底有几个真的注进来了。**
+`host-diagnostics` 帧（4.5.x 起替代已删除的 `GET /api/v1/debug/host-services`）回答一个此前只能靠猜的问题：**当前这个 DSH 内核上，插件 `inject` 声明的服务到底有几个真的注进来了。**
 
 本插件刻意不 import 任何 `@deepseek-ai/*` 包，全部宿主服务按结构类型 + Host 注入消费。好处是跨内核版本零漂移，代价是 cordis 的注入属性是惰性访问器 —— 读一个没人提供的服务会抛 `cannot get property "x" without inject`，而这个错误只在真的去读的那一刻出现。历史上反复出现同一类事故：某功能静默不工作，两侧日志都不说一句话（`attachments` 在 2.0.0、`fileUploads` 在 2.0.2 都是这么炸的）。
 
@@ -1334,7 +1324,7 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | `file-upload-open/chunk/finish/cancel` | 分片上传文件 | open **必带** `requestId`,另带 `sessionId`,`name`（叶子名）,`size`,`sha256`；chunk 带 `uploadId`,`offset`,`data`（顺序 base64，块 256 KiB）；finish 校验 SHA-256 后经内核附件通道换 `receiptId`；需 `files.write` scope |
 | `file-upload-status` | 上传结果幂等查询（2026-11-24，issue #IKXGYW） | 只带 `uploadId`（`requestId` 可选）。应答 `file-upload-status`：`state` = `uploading`（仅本连接可见，带 `offset`/`size`）/ `completed`（带 `receiptId`/`file`/`sha256`）/ `cancelled`。已结束结果保留 2 分钟（`UPLOAD_RESULT_TTL_MS`）且按**设备**归属 —— 断线重连后仍可查「那次 finish 到底成没成功」，不必整文件重传；未知/过期回 `error code:'file-upload-not-found'` |
 | `file-resolve` | 文件预览元数据（不取字节） | **必带** `requestId`,另带 `sessionId`,`path`（相对会话根，禁 `..`）；回 `file-resolved` 带 `{path,name,mediaType,size,modifiedAt}`；非普通文件 `file-not-regular`，超下载上限 `file-too-large`；需 `files.read` |
-| `host-diagnostics` | 宿主服务注入面诊断（3.0.x 起替代已删的 `GET /api/v1/debug/host-services`） | `requestId?`；回 `host-diagnostics`，`data` 为报告本体 `{pluginVersion,injected,observed,summary}`（有 metrics 收集器时附带 `metrics`）；仅在已鉴权连接可达，未注入报告回 `error` `NOT_FOUND`（404） |
+| `host-diagnostics` | 宿主服务注入面诊断（4.5.x 起替代已删的 `GET /api/v1/debug/host-services`） | `requestId?`；回 `host-diagnostics`，`data` 为报告本体 `{pluginVersion,injected,observed,summary}`（有 metrics 收集器时附带 `metrics`）；仅在已鉴权连接可达，未注入报告回 `error` `NOT_FOUND`（404） |
 | `host` | 查主机信息 | — | 回 `{version,dshVersion,cwd,attachedSessions,canOpenPath,defaultProvider?,defaultModel?}`；`version` 恒 `remote-bridge`，`dshVersion` 是**真实内核版本**（从 dsh 进程入口解析 `@deepseek-ai/dsh-app-boot`，2026-12-11 起；解析不到回空串，绝不回落桥版本）；`cwd` 仅 `os.homedir()`，不回显授权根绝对路径；无 `canOpenWorkspacePath` 通道时 `canOpenPath:false` |
 | `default-model` / `save-default-model` | 读/保存默认模型 | `provider`, `model`, `reasoningEffort?` |
 | `models` / `providers` | 模型目录与供应商 | — |
@@ -1379,8 +1369,8 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | `session-cancel` / `session-archive` / `session-rename` / `fork` | 会话生命周期 | `sessionId` |
 | `session-pin` / `session-unpin` | 置顶/取消置顶会话（能力位 `session-pin-v1`） | `sessionId`；应答 `session-pinned` / `session-unpinned` 带 `{sessionId, pinnedSessionIds}`（完整集合，最近置顶在前）。越权 id 回 `SESSION_NOT_FOUND`；重复操作幂等 |
 | `session-wait` | 长轮询会话状态（DSH 0.2.2 `session/wait`，P2-C） | `sessionId`, `timeoutMs?`（1–120000，缺省 30000）, `afterSeq?`, `maxMessages?`（1–200）；应答 `session-waited` 带 `{sessionId, wait:{reason:'idle'\|'input-required'\|'timeout', state, output}}` 原样透传内核结果 |
-| `roots-list` | 授权根清单（3.0.x 起替代已删的 `GET /api/v1/roots`） | 无必填参数（`requestId?`）；回 `roots-list {roots:[{id,label,createdAt}]}`，**刻意不含根的绝对路径** |
-| `root-resolve` | 宿主绝对路径解析（3.0.x 起替代已删的 `GET /api/v1/roots/resolve`） | `path`（必填宿主绝对路径）→ `root-resolved {rootId,path,kind,size,modifiedAt,contentType}`；空/缺 `path` → `BODY_INVALID` 400，相对路径 → `PATH_NOT_ABSOLUTE` 400，越界 → `PATH_OUTSIDE_ROOTS` 404，不存在 → `PATH_NOT_FOUND` 404；响应不含根的绝对路径 |
+| `roots-list` | 授权根清单（4.5.x 起替代已删的 `GET /api/v1/roots`） | 无必填参数（`requestId?`）；回 `roots-list {roots:[{id,label,createdAt}]}`，**刻意不含根的绝对路径** |
+| `root-resolve` | 宿主绝对路径解析（4.5.x 起替代已删的 `GET /api/v1/roots/resolve`） | `path`（必填宿主绝对路径）→ `root-resolved {rootId,path,kind,size,modifiedAt,contentType}`；空/缺 `path` → `BODY_INVALID` 400，相对路径 → `PATH_NOT_ABSOLUTE` 400，越界 → `PATH_OUTSIDE_ROOTS` 404，不存在 → `PATH_NOT_FOUND` 404；响应不含根的绝对路径 |
 | `file-list` | 已登记根内目录列举（`GET /roots/{rootId}/entries` 的帧等价物） | `rootId?` + `path?`（**根内相对路径**，缺省 `''` = 根目录）、`limit?`、`cursor?`。**2026-11-28 修正**：给了 `rootId` 时相对 `path` 就按该根解析（此前非空 `path` 一律当宿主绝对路径）；不带 `rootId` 的相对路径落首个已登记根；**绝对宿主路径仍兼容**，但必须命中已登记根，否则 `PATH_OUTSIDE_ROOTS`；`..` 等非法段回 `PATH_INVALID`，不存在的 `rootId` 回 `ROOT_NOT_FOUND`；3.0 起配对设备全权限（旧 `files.read` 门槛已取消） |
 | `directory-create` / `workspace-create` / `workspace-update` / `workspace-delete` | 目录与工作区操作（后两帧需 `workspace-manage-v1`，2026-11-28） | `directory-create`/`workspace-create`：`rootId?`,`path`（`directory-create` 还可带 `name`），均限已登记根内；根内浏览用 `file-list`。`workspace-update`：`workspaceId`+`name` → `workspace-updated {workspace}`；`workspace-delete`：`workspaceId` → `workspace-deleted {workspaceId}`；3.0 起配对设备全权限（旧 `chat.write` 门槛已取消），不可见 id 回 `WORKSPACE_NOT_FOUND` |
 | `file-write` / `file-rename` / `file-delete` | 文件写/改名/删除（能力位 `file-write-v1`，2026-11-28） | `rootId?` + 根内相对 `path`（`file-rename` 用 `from`/`to`）；`file-write` 另带 `content`（**标准 base64**，上限与 REST `PUT …/content` 同源、默认 20 MiB）、`expectedSha256?`（64 hex；不符回 `SHA256_MISMATCH`）、`createParents?`；写覆盖由桥补 ETag 前置条件。回 `file-written {rootId,path,size,sha256}` / `file-renamed {rootId,from,to}` / `file-deleted {rootId,path,trashId}`。3.0 起配对设备全权限（旧 `files.write` / `files.delete` 门槛已取消）。路径以根内相对路径为主；`file-rename` 的 `from`/`to` 与 `file-delete` 的 `path` 也兼容已登记根内的宿主绝对路径（realpath 归一后必须落在同一根，否则 `PATH_OUTSIDE_ROOTS`），应答仍回相对路径 |
@@ -1474,7 +1464,7 @@ JSON 合计 58 400 B，裸字节 12 000 B（**省 79.5%**）。对比文件的 b
 | `workspaces` / `sessions` / `history` | 查询响应（会话搜索没有 WS 通道；`search` 帧已在阶段 8 从词表删除，发送即 `UNKNOWN_TYPE`）。`workspaces` 的 `data` 为 `{workspaces, pinnedSessionIds}`，后者恒为数组 |
 | `commands` / `command-options` / `command-executed` / `command-selected` | 命令响应；`commands` 另带 `builtinTokens`（0.2.2 一方命令 en/zh 六条）与每条目的 `definitionId`/`builtin`（P2-B） |
 | `attachment` / `file-list` / `directory-create` / `file-download-opened/chunk/cancelled` | 附件、目录浏览/建目录与文件下载（chunk 末块带 `sha256`） |
-| `roots-list` / `root-resolved` / `host-diagnostics` | 授权根清单、绝对路径解析与宿主诊断应答（3.0.x 起；`roots-list` 只含 `{id,label,createdAt}`，`root-resolved` 是 `{rootId,path,kind,size,modifiedAt,contentType}`，`host-diagnostics` 为报告本体；三者均不包含宿主绝对路径，全部带 `requestId` 回显） |
+| `roots-list` / `root-resolved` / `host-diagnostics` | 授权根清单、绝对路径解析与宿主诊断应答（4.5.x 起；`roots-list` 只含 `{id,label,createdAt}`，`root-resolved` 是 `{rootId,path,kind,size,modifiedAt,contentType}`，`host-diagnostics` 为报告本体；三者均不包含宿主绝对路径，全部带 `requestId` 回显） |
 | `file-written` / `file-renamed` / `file-deleted` / `trash-list` / `trash-restored` | 文件写/改名/删除与回收站应答（2026-11-28）。`file-written` 带 `{rootId,path,size,sha256}`（sha256 是**实际写入**字节的摘要，不是请求里的 `expectedSha256`）；`trash-list` 带 `{entries[]}`；路径恒为根内相对路径，不回显宿主绝对路径 |
 | `file-upload-opened/chunk-accepted/completed/cancelled` | 分片上传（completed 带 `receiptId` 与 `sha256`） |
 | `file-upload-status` | 上传结果查询应答（`state` 三档，见上表） |
@@ -1693,6 +1683,6 @@ dsh-Go（Flutter 客户端）有一套**原生插件协议**：插件在 `packag
 | 定时任务（cron） | **帧**（REST 已退役） | `schedule-*` 帧；旧 REST 仅能表达 cron 形态的限制不再适用 |
 | 官方语音输入 | **帧**（REST 已退役） | `speech-*` 帧；内核无服务时按帧错误码处理 |
 
-以下 DSH WebUI 能力仍有缺口：工作区自定义排序只有 REST/`manage` 面；回收站管理有 `trash-list`/`trash-restore` 帧（REST 保留为例外）。子会话历史已由 `subagent-history` 帧承接，原 REST 已删除；后台任务已有 `job-list`/`job-output`/`job-kill` 三帧（见「后台任务」段）。会话搜索走 `kernel-call` 的 `session/search`；目标与子代理已有 `goal-*` / `subagents` 帧；消息队列由 `message` 帧的 `mode` 表达，不是独立能力。
+以下 DSH WebUI 能力仍有缺口：工作区自定义排序只有 REST/`manage` 面；回收站管理改走 `trash-list`/`trash-restore` 帧（REST `/trash` 已在 4.5.x 删除，不再保留）。子会话历史已由 `subagent-history` 帧承接，原 REST 已删除；后台任务已有 `job-list`/`job-output`/`job-kill` 三帧（见「后台任务」段）。会话搜索走 `kernel-call` 的 `session/search`；目标与子代理已有 `goal-*` / `subagents` 帧；消息队列由 `message` 帧的 `mode` 表达，不是独立能力。
 
 App 不得直接调用 DSH 私有 `/api`；确需通用内核调用时只能走 `dshrb-v1` 的 `kernel-call`（白名单 + 拒绝命名空间，见上文）。每项新能力必须在插件中定义**帧 + 能力位**、脱敏规则、AsyncAPI 帧枚举、Kotlin SDK 和合约测试，才能标记为对等；确实做不成帧的，按例外表登记并写清理由。

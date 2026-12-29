@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: DeepSeek Harness Mobile Events
-  version: 4.5.1
+  version: 4.5.2
   description: |
     Live file and authorized DSH chat events. Reconnect clients must refresh
     REST state; unbounded replay is not provided.
@@ -826,7 +826,7 @@ components:
         `directory-create` can finish file management without falling back to
         REST.
 
-        **Roots & host diagnostics** (3.0.x REST retirement):
+        **Roots & host diagnostics** (4.5.x REST retirement):
         - `roots-list` `{ requestId? }` → `roots-list` `{ roots: [{ id,
           label, createdAt }] }`. Lists the registered roots visible to the
           connection. Deliberately **never** includes a root's absolute host
@@ -1012,7 +1012,7 @@ components:
             # 文件浏览 / 目录（ws-files.ts）
             - file-list
             - directory-create
-            # 授权根清单与绝对路径解析（3.0.x REST GET /roots、GET /roots/resolve 退役后的唯一通道，
+            # 授权根清单与绝对路径解析（4.5.x REST GET /roots、GET /roots/resolve 退役后的唯一通道，
             # ws-roots.ts）。只回 rootId、根内相对路径与元数据，绝不回显宿主绝对路径。
             - roots-list
             - root-resolve
@@ -1091,7 +1091,7 @@ components:
             - approval-response
             # 主机快照（ws-host.ts）
             - host
-            # 宿主服务注入面诊断（3.0.x REST GET /debug/host-services 退役后的唯一通道，
+            # 宿主服务注入面诊断（4.5.x REST GET /debug/host-services 退役后的唯一通道，
             # ws-host.ts）。仅鉴权连接可达；未注入报告时回 NOT_FOUND。
             - host-diagnostics
             # 语音（ws-speech.ts）
@@ -1319,7 +1319,7 @@ components:
             - history-questions
             # 文件
             - file-list
-            # 授权根清单与解析应答（3.0.x 起替代已删的 GET /roots、GET /roots/resolve）
+            # 授权根清单与解析应答（4.5.x 起替代已删的 GET /roots、GET /roots/resolve）
             - roots-list
             - root-resolved
             - directory-create
@@ -1391,7 +1391,7 @@ components:
             # team-mode-set 的应答同名（team-mode-v1，2026-12-18）。
             - team-mode-set
             - host
-            # 宿主服务注入面诊断应答（3.0.x 起替代已删的 GET /debug/host-services）
+            # 宿主服务注入面诊断应答（4.5.x 起替代已删的 GET /debug/host-services）
             - host-diagnostics
             # 队列与目标 activation（issue IKX1ZM）。前两种是请求应答，
             # 后两种是**主动推送**（整份快照；进 REQUEST_ID_ECHO_EXCLUDED_KINDS）。

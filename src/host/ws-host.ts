@@ -76,7 +76,7 @@ export class HostHandler {
   }
 
   /**
-   * `host-diagnostics` 帧：宿主服务注入面诊断报告（3.0.x 起替代
+   * `host-diagnostics` 帧：宿主服务注入面诊断报告（4.5.x 起替代
    * `GET /api/v1/debug/host-services`）。
    *
    * 只在已鉴权的 `/ws/mobile` 连接上可达（建连前已经过 4001/AUTH_REQUIRED 鉴权）；

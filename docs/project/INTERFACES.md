@@ -82,11 +82,12 @@
 `auth` 列的取值：`—` 无鉴权 · `token` 设备 token · `admin` 回环 admin ·
 `scope:<x>` 需要该 scope · `root` 还需请求的 rootId 在该设备授权范围内。
 
-> **3.0.x REST 退役后只剩永久例外与暂缓删除项**：healthz / 配对与 auto-pair /
-> roots 字节读写 / image-handoff / attachments 字节。原 `GET /api/v1/roots`、
-> `GET /api/v1/roots/resolve`、`GET /api/v1/debug/host-services` 已改走帧
-> `roots-list` / `root-resolve` → `root-resolved` / `host-diagnostics`。
-> 其余 52 条已删除，替代帧与逐条清单见 [API.md](API.md) 的「协议面状态与弃用表」§1。
+> **3.0.x / 4.5.x REST 退役后只剩 7 条路径**（永久例外）：`/healthz`、`/pairings/exchange`、
+> `/devices/auto-pair`、`/roots/{rootId}/entries`（GET/POST/PATCH/DELETE）、`/roots/{rootId}/content`（GET/PUT）、
+> `/image-handoff`、`/attachments/{attachmentId}`。原 `GET /api/v1/roots`、`GET /api/v1/roots/resolve`、
+> `GET /api/v1/debug/host-services`、`/trash`、`GET`/`PATCH /settings/plugins` 已在 4.5.x 改走帧
+> `roots-list` / `root-resolve` → `root-resolved` / `host-diagnostics` / `trash-list`·`trash-restore`
+> 与插件帧或 `kernel-call`；3.0.x 另有 52 条删除，逐条清单见 [API.md](API.md) 的「协议面状态与弃用表」§1。
 
 | 方法 | 路径 | auth | 说明 | handler |
 | --- | --- | --- | --- | --- |
@@ -99,11 +100,8 @@
 | DELETE | `/api/v1/roots/{rootId}/entries?path=` | `scope:files.delete`+root | 移入回收站 | `dispatchEntries` |
 | GET | `/api/v1/roots/{rootId}/content?path=` | `scope:files.read`+root | 读文件（支持 Range / ETag） | `dispatchContent` |
 | PUT | `/api/v1/roots/{rootId}/content?path=` | `scope:files.write`+root | 写文件（`If-Match` / `If-None-Match`） | `dispatchContent` |
-| GET | `/api/v1/trash` | `scope:files.read` | 回收站列表（按设备 root 过滤） | `router.ts` dispatch trash 分支 |
-| POST | `/api/v1/trash/{trashId}/restore` | `scope:files.delete` | 恢复 | `router.ts` dispatch restore 分支 |
 | GET | `/api/v1/image-handoff?sessionId=&name=` | `scope:files.read` | 取交接图片字节（`name` 为裸文件名，哈希+扩展白名单） | `router.ts` dispatch image-handoff 分支 |
 | GET | `/api/v1/attachments/{attachmentId}?sessionId=` | `scope:files.read` | 取会话附件字节。attachmentId 通常是 `sha256:<hex>`，冒号必须 percent-encode（`sha256%3A…`） | `router.ts` dispatch attachment 分支 |
-| POST | `/api/v1/chat/sessions/{sessionId}/messages` | `scope:chat.write` | **暂缓删除**：发消息 / prompt（`queue` 或 `steer`），大消息客户端主路径仍依赖 | `routes/chat.ts` messagesRoute 块 |
 
 **隧道入口（2.6.0 起，2026-12-10 起并入 `/remote tunnel`）** 与工具 `open_tunnel_config` 都不在上表里：它不是 REST 路由，而是注册进内核命令表
 （`ctx.commands.register`，全局层）的一条人类命令，供 IM 适配器（`@xmanrui/dsh-im`）在聊天窗口里直接执行。
@@ -263,7 +261,7 @@
   `kernel-call` 帧同源（同一份 `KernelCallService`）。这十帧在**任何**子协议下都收，但未协商
   `dshrb-v1` 或内核服务缺席时回 `NOT_IMPLEMENTED`。
 - 连接即推 `hello`：`{kind:'hello', protocol:3, capabilities, frames, authenticated, device, port, clients, maxFrameBytes}`；能力位与 §3.4 同源（`src/host/capabilities.ts`）。`frames`（2026-11-28）是**本连接实际能处理的客户端帧 type**，去重 + 字典序（`availableClientFrames()`；`dsh-mobile-v1` 连接不含 `kernel-call`/`kernel-call-cancel`），给客户端一个帧级可用性判据，不必拿能力位反推 REST 面。协商到 `dshrb-v1` 时，`hello` **之后**再推一帧 `kernel-endpoints`（白名单 ∩ 目录，含每个端点的 `scope`/`stream`/`wires`/`summary`）。
-- **根清单 / 路径解析 / 宿主诊断（3.0.x）**：`roots-list` `{requestId?}` → `roots-list {roots:[{id,label,createdAt}]}`（**只含 id/label/createdAt，绝不回显宿主绝对路径**）；`root-resolve {path}` → `root-resolved {rootId,path,kind,size,modifiedAt,contentType}`（复用 `matchAuthorizedRootResolved` + `inspectResolvedPath`；空/缺 `path` → `BODY_INVALID` 400、相对路径 → `PATH_NOT_ABSOLUTE` 400、越界 → `PATH_OUTSIDE_ROOTS` 404）；`host-diagnostics` → `host-diagnostics`（报告本体 `{pluginVersion,injected,observed,summary}`，有 metrics 时附 `metrics`；仅在已鉴权连接可达，未注入报告回 `NOT_FOUND` 404）。落在 `ws-roots.ts`（RootsHandler）与 `ws-host.ts`（HostHandler）；旧 REST `GET /roots`、`GET /roots/resolve`、`GET /debug/host-services` 已删除。
+- **根清单 / 路径解析 / 宿主诊断（4.5.x）**：`roots-list` `{requestId?}` → `roots-list {roots:[{id,label,createdAt}]}`（**只含 id/label/createdAt，绝不回显宿主绝对路径**）；`root-resolve {path}` → `root-resolved {rootId,path,kind,size,modifiedAt,contentType}`（复用 `matchAuthorizedRootResolved` + `inspectResolvedPath`；空/缺 `path` → `BODY_INVALID` 400、相对路径 → `PATH_NOT_ABSOLUTE` 400、越界 → `PATH_OUTSIDE_ROOTS` 404）；`host-diagnostics` → `host-diagnostics`（报告本体 `{pluginVersion,injected,observed,summary}`，有 metrics 时附 `metrics`；仅在已鉴权连接可达，未注入报告回 `NOT_FOUND` 404）。落在 `ws-roots.ts`（RootsHandler）与 `ws-host.ts`（HostHandler）；旧 REST `GET /roots`、`GET /roots/resolve`、`GET /debug/host-services` 已删除。
 - **帧面补齐（2026-11-28）**：`file-write` / `file-rename` / `file-delete`（能力位 `file-write-v1`）、`trash-list` / `trash-restore`（`file-trash-v1`）、`workspace-update` / `workspace-delete`（`workspace-manage-v1`）、`subagent-history`（`subagent-history-v1`）全部落在既有域处理器里（`ws-files.ts` / `ws-sessions.ts` / `ws-team.ts`，不新增文件），背后与（现已删除的）REST 端点共用同一套 `FileService`/`chat.*Workspace`/`chat.subagentHistory`。写类帧只收根内相对路径；`file-list` 以「`rootId` + 相对 `path`」为主，宿主绝对路径仅作兼容且仍过授权根 realpath 校验。`SHA256_MISMATCH` 是 `file-write` 的 `expectedSha256` 前置条件不满足码（`error-codes.ts` 的 state 组）。
 - **团队动作会话开关（2026-12-18）**：`agent-team` 回包新增布尔 `data.enabled`（镜像在 `data.agentTeam.enabled`，缺省 false、非布尔按 false，三态投影语义不变）；写帧 `team-mode-set {sessionId, enabled, requestId?}` → 同名应答（`error` 帧回 `MISSING_PARAMS` / `INVALID_PARAMS` / `SESSION_FORBIDDEN` / `team-mode-set/unavailable` / `team-mode-set/failed`），落在既有 `TeamHandler`（`src/host/ws-team.ts`，仍不新增源文件）。该帧以 owner peer 调内核 `agentTeams/setEnabled`（`agentTeams` 在 kernel-call 拒绝名单里，无通用调用面），会话可见性在桥侧先判。能力位 `team-mode-v1` 由 `AgentTeamsProbe` 每 15s 现读：cordis 服务 `agentTeams` 在场 +（内核有 remotes 注册表时）`agentTeams/setEnabled` 在 **`typert.remotes`** 里才发位（Remote 面不是 local 面；写方法不能拿来探活，避免真改用户设置）。
 - 客户端帧 `{type:…}`：**清单不在此抄第二份**（抄了必漂 —— 本行此前就漏过 file-upload-*、agent-team/subagents、speech-* 与 schedule-* 家族）。权威是
